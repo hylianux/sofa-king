@@ -221,6 +221,7 @@ function loadConfig() {
     live: cleanLive(merged.live),
     history: Array.isArray(merged.history)
       ? merged.history.filter((h) => h && (h.kind === 'movie' || h.kind === 'tv') && Number.isInteger(h.id)).slice(0, 30) : [],
+    tried: cleanTried(merged.tried),
   };
 }
 
@@ -1509,13 +1510,73 @@ tmdbHandler('tmdb:genre-art', async (id) => {
 
 // ---------------------------------------------------------------- browsing rows and pages
 
-// Titles you've opened to watch (newest first), for "Inspired by what you've watched".
-ipcMain.on('ui:remember', (event, kind, id, title) => {
+// Titles you've opened to watch (newest first), for "Inspired by what you've watched", and for
+// "Jump back in" (see triedCards) with what the card needs and where you tried it.
+ipcMain.on('ui:remember', (event, kind, id, title, card) => {
   if (!fromHome(event) || (kind !== 'movie' && kind !== 'tv') || !Number.isInteger(Number(id))) return;
   const entry = { kind, id: Number(id), title: String(title || '').slice(0, 200), at: Date.now() };
   CONFIG.history = [entry, ...(CONFIG.history || []).filter((h) => !(h.kind === kind && h.id === entry.id))].slice(0, 30);
-  saveUserConfig({ history: CONFIG.history });
+  const tried = cleanTried([{ ...(card || {}), ...entry }])[0];
+  if (tried) { CONFIG.tried = [tried, ...CONFIG.tried.filter((t) => !(t.kind === kind && t.id === entry.id))].slice(0, TRIED_MAX); triedCheck = { at: 0 }; }
+  saveUserConfig({ history: CONFIG.history, tried: CONFIG.tried });
   seedCache = null;
+});
+
+// ---- "Jump back in" also holds titles you went to watch somewhere (a service's button, a
+// website, YouTube), so one that wouldn't play can be found again. A film leaves once your
+// servers or Trakt say you've watched it since you tried it (so trying it again later, to
+// rewatch, puts it back); a series stays until you take it out on its page. Either goes after
+// TRIED_DAYS without being tried again.
+const TRIED_MAX = 20;
+const TRIED_DAYS = 60;
+const TMDB_PATH = /^\/[A-Za-z0-9._-]+$/;
+function cleanTried(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((t) => t && (t.kind === 'movie' || t.kind === 'tv') && Number.isInteger(Number(t.id)) && Number(t.at) > 0).map((t) => ({
+    kind: t.kind, id: Number(t.id), at: Number(t.at),
+    title: String(t.title || '').slice(0, 200),
+    image: TMDB_PATH.test(t.image || '') ? t.image : null,
+    backdrop: TMDB_PATH.test(t.backdrop || '') ? t.backdrop : null,
+    year: /^\d{4}$/.test(String(t.year || '')) ? String(t.year) : '',
+    overview: String(t.overview || '').slice(0, 320),
+    rating: Number.isFinite(Number(t.rating)) && t.rating != null ? Number(t.rating) : null,
+    where: String(t.where || '').slice(0, 60),
+  })).slice(0, TRIED_MAX);
+}
+let triedCheck = { at: 0 }; // (asked again at most every 2 minutes, or when the list changes)
+async function watchedFilmsSince(since) {
+  if (Date.now() - triedCheck.at < 2 * 60 * 1000 && triedCheck.since <= since) return triedCheck.list;
+  const lists = await Promise.all([
+    CONFIG.trakt.accessToken ? trakt.watchedMoviesSince(since).catch(() => []) : [],
+    ...mediaServers().map((s) => (be(s).watchedMoviesSince ? be(s).watchedMoviesSince(s, since).catch(() => []) : [])),
+  ]);
+  triedCheck = { at: Date.now(), since, list: lists.flat() };
+  return triedCheck.list;
+}
+async function triedCards() {
+  const now = Date.now();
+  let list = CONFIG.tried.filter((t) => now - t.at < TRIED_DAYS * 24 * 60 * 60 * 1000);
+  const films = list.filter((t) => t.kind === 'movie');
+  if (films.length) {
+    const watched = await watchedFilmsSince(Math.min(...films.map((t) => t.at)));
+    const seenAfter = (t) => watched.some((w) => w.id === t.id && w.at > t.at);
+    const gone = list.filter((t) => t.kind === 'movie' && seenAfter(t));
+    if (gone.length) log.debug('[tried] watched since, out of Jump back in:', gone.map((t) => t.title).join(', '));
+    list = list.filter((t) => !gone.includes(t));
+  }
+  if (list.length !== CONFIG.tried.length) { CONFIG.tried = list; saveUserConfig({ tried: list }); }
+  return list.map((t) => ({
+    kind: t.kind, id: t.id, title: t.title, image: t.image, backdrop: t.backdrop, rating: t.rating,
+    overview: t.overview, year: t.year, tried: t.at,
+    sub: [t.year, t.where ? `Tried on ${t.where}` : (t.kind === 'tv' ? 'Series' : 'Film')].filter(Boolean).join(' · '),
+  }));
+}
+ipcMain.handle('tried:has', (event, kind, id) => fromHome(event) && CONFIG.tried.some((t) => t.kind === kind && t.id === Number(id)));
+ipcMain.handle('tried:remove', (event, kind, id) => {
+  if (!fromHome(event)) return false;
+  CONFIG.tried = CONFIG.tried.filter((t) => !(t.kind === kind && t.id === Number(id)));
+  saveUserConfig({ tried: CONFIG.tried });
+  return true;
 });
 
 // What you've watched lately: played titles on your Jellyfin servers, plus titles opened here.
@@ -1570,6 +1631,7 @@ async function attachShows(server, cards) {
 // "Jump back in" and "Up next", across every server, most recently watched first.
 async function jellyfinRows() {
   const servers = mediaServers();
+  const triedP = triedCards().catch(() => []);
   const got = await Promise.all(servers.map(async (s) => {
     const [resume, next] = await Promise.all([be(s).resumeItems(s).catch(() => []), be(s).nextUpItems(s).catch(() => [])]);
     await enrichEpisodes(s, [...resume, ...next], { plots: false }).catch(() => {});
@@ -1580,8 +1642,13 @@ async function jellyfinRows() {
   const resumeIds = new Set(resume.map((c) => c.serverId + c.item.id));
   const next = got.flatMap(({ next: n }) => n).filter((c) => !resumeIds.has(c.serverId + c.item.id));
   for (const c of next) c.upNext = true;
+  // Titles you tried elsewhere join in by when (unless your server already has them here).
+  const onServer = new Set([...resume, ...next].filter((c) => c.tmdb).map((c) => c.tmdb.kind + c.tmdb.id));
+  const tried = (await triedP).filter((t) => !onServer.has(t.kind + t.id));
+  const when = (c) => (c.tried ? c.tried : Date.parse(c.item && c.item.lastPlayed || '') || 0);
+  const jump = [...resume, ...tried].sort((a, b) => when(b) - when(a));
   const rows = [];
-  if (resume.length) rows.push({ title: 'Jump back in', items: resume, more: false });
+  if (jump.length) rows.push({ title: 'Jump back in', items: jump, more: false });
   if (next.length) rows.push({ title: 'Up next', items: next, more: false });
   return rows;
 }
@@ -2460,7 +2527,13 @@ const mpvCommon = () => ({
   // The theme's colours, for the menus and panels drawn on mpv's screen.
   colors: (() => { const l = currentLook(); const c = { ...themes.scheme(l.colors).colors }; if (l.accent) c.accent = l.accent; return c; })(),
   // (Shown once when something starts, when the app reads the controller.)
-  padHint: triggerNames().length ? ['Press any button for the menu', `Hold ${triggerNames().join(' or ')} for every control`] : ['Press any button for the menu'],
+  padHint: (() => {
+    const b = CONFIG.mpvBindings;
+    const menu = [b.menu2, b.menu].filter((x) => x != null).map(buttonName).join(' or ');
+    const plain = [0, 1, 14, 15].filter((btn) => Object.keys(b).some((a) => b[a] === btn && !['menu', 'menu2'].includes(a))).map(buttonName).join(' ');
+    return [menu ? `${menu} for the menu${plain ? ` · ${plain} work as usual` : ''}` : `${plain} work as usual`,
+      ...(triggerNames().length ? [`Hold ${triggerNames().join(' or ')} for every control`] : [])];
+  })(),
   seeks: CONFIG.playback.seek,
   sound: CONFIG.mpvSound,
   motion: CONFIG.motion,

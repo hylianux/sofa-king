@@ -312,6 +312,23 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
   }
 
   // What you've watched lately, as TMDB ids: seeds for "Inspired by what you've watched".
+  // Films watched since a moment (ms), with when: [{ kind: 'movie', id (TMDB), at (ms) }].
+  // ("Jump back in" keeps a title you tried until you've watched it since.)
+  async function watchedMoviesSince(server, since, limit = 60) {
+    const r = await itemsQuery(server, {
+      recursive: 'true', includeItemTypes: 'Movie', filters: 'IsPlayed',
+      sortBy: 'DatePlayed', sortOrder: 'Descending', limit: String(limit), fields: 'ProviderIds',
+    });
+    const out = [];
+    for (const it of (r && r.Items) || []) {
+      const ids = it.ProviderIds || {};
+      const id = Number(ids.Tmdb || ids.tmdb || ids.TMDB) || null;
+      const at = Date.parse((it.UserData && it.UserData.LastPlayedDate) || '');
+      if (id && at >= since) out.push({ kind: 'movie', id, at });
+    }
+    return out;
+  }
+
   async function recentlyPlayedTmdb(server, limit = 12) {
     const r = await itemsQuery(server, {
       recursive: 'true', includeItemTypes: 'Movie,Episode', filters: 'IsPlayed',
@@ -595,7 +612,7 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
     musicAlbums, musicAlbum, musicRecent, musicSongs,
     normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find,
     showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report,
-    allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,
+    allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,
   };
 }
 

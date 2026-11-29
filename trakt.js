@@ -184,6 +184,13 @@ function createTrakt({ getAuth, saveAuth, version = '0.1.0' }) {
   }
 
   // Recently watched titles (anywhere you track with Trakt): seeds for suggestions.
+  // Films watched since a moment (ms), with when.
+  async function watchedMoviesSince(since, limit = 100) {
+    const items = await call('GET', '/sync/history/movies', { query: { start_at: new Date(since).toISOString(), limit: String(limit) } });
+    return (items || []).map((h) => ({ kind: 'movie', id: Number(h.movie && h.movie.ids && h.movie.ids.tmdb) || null, at: Date.parse(h.watched_at || '') }))
+      .filter((h) => h.id && h.at >= since);
+  }
+
   async function recentlyWatched(limit = 12) {
     const items = await call('GET', '/sync/history', { query: { limit: String(limit * 3) } });
     const seen = new Set();
@@ -220,7 +227,7 @@ function createTrakt({ getAuth, saveAuth, version = '0.1.0' }) {
 
   return {
     deviceCode, checkDevice, user, recommendations, watchlist, onWatchlist, setWatchlist, markWatched,
-    recentlyWatched, scrobble, findCredentials, forget: () => { watchlistCache = null; },
+    recentlyWatched, watchedMoviesSince, scrobble, findCredentials, forget: () => { watchlistCache = null; },
   };
 }
 

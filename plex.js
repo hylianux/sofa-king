@@ -234,6 +234,22 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
     return (await onDeck(server, limit)).filter((it) => !it.viewOffset && it.type === 'episode').slice(0, limit).map(playable);
   }
   // (Seeds for "Inspired by what you've watched": the films and shows you're watching now.)
+  // Films watched since a moment (ms), with when (Plex's lastViewedAt is in seconds).
+  async function watchedMoviesSince(server, since, limit = 60) {
+    const out = [];
+    for (const d of await sections(server, 'movie')) {
+      const r = await get(server, `/library/sections/${d.key}/all`, {
+        type: '1', sort: 'lastViewedAt:desc', 'viewCount>>': '0', includeGuids: '1',
+        'X-Plex-Container-Start': '0', 'X-Plex-Container-Size': String(limit),
+      }).catch(() => null);
+      for (const it of mc(r).Metadata || []) {
+        const id = tmdbOf(it); const at = Number(it.lastViewedAt) * 1000;
+        if (id && at >= since) out.push({ kind: 'movie', id, at });
+      }
+    }
+    return out;
+  }
+
   async function recentlyPlayedTmdb(server, limit = 12) {
     const items = await onDeck(server, limit);
     const seeds = [];
@@ -397,7 +413,7 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
 
   return {
     pinStart, pinCheck, account, servers, reconnect, find, getItem, seasons, episodes, allEpisodes, nextUp, seriesTmdbId,
-    resumeItems, nextUpItems, recentlyPlayedTmdb, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath,
+    resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath,
     headers, musicAlbums, musicAlbum, musicRecent, musicSongs,
   };
 }

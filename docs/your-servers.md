@@ -26,27 +26,28 @@ With **mpv** installed, titles play straight from your server: the original file
 
 A show plays as a playlist, so the next episode follows on.
 
-Two ways to control it:
+How to control it:
 
-- **Press any button** for **the menu** along the bottom (below).
-- **Hold L2 or R2** for **the trigger menu**: a panel with what's playing, how far in, and every button. While you hold it, the buttons do this:
+- **A, B and D-pad ◀ ▶ always work:** pause, stop, and back 10 / ahead 30 seconds.
+- **D-pad ▲ or Start** opens **the menu** along the bottom (below).
+- **Hold L2 or R2** for **the trigger menu**: a panel with what's playing, how far in, and every button. While you hold it, every button works:
 
-| Button (with L2 or R2 held) | Does |
+| Button | Does |
 |---|---|
-| A | Pause / play |
-| B | Stop (press twice: the first press asks first) |
+| A (works without a trigger too) | Pause / play |
+| B (works without a trigger too) | Stop (press twice: the first press asks first) |
 | Y | Skip the intro or credits |
 | L1 / R1 | Previous / next episode |
 | X | Next subtitles |
 | Select | Next audio track |
-| D-pad ◀ ▶ | Back 10 seconds / ahead 30 seconds (how far is up to you, see below) |
+| D-pad ◀ ▶ (work without a trigger too) | Back 10 seconds / ahead 30 seconds (how far is up to you, see below) |
 | D-pad ▲ ▼ | Volume (kept for whatever plays next) |
 | L3 (press the left stick) | Speakers: Automatic, Stereo, 5.1 or 7.1 (the one you pick is kept for next time) |
 | R3 (press the right stick) | Music and radio: the next picture (cover or visualiser; see [Music](music.md#pictures-while-music-plays)) |
 
 Let go and the panel goes. **Trigger lock:** press L2 and R2 together, and the buttons keep working this way with nothing held and no panel in the way; press both again to go back.
 
-**The menu** (any button, with nothing held) runs along the bottom, with what's playing and how far in. **◀ ▶** choose, **A** picks, **B** closes it.
+**The menu** (▲ or Start) runs along the bottom, with what's playing and how far in. **◀ ▶** choose (while it's up they only choose: nothing skips behind it), **A** picks, **B** closes it (without stopping).
 
 Both menus, and everything else the app draws over mpv, take their colours from your theme (Settings → Look), so they match the rest of the app.
 

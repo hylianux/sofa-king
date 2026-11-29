@@ -927,7 +927,7 @@ async function addJellyfinButtons(d, seq, early) {
   const placeholderFocused = untouched || (placeholder && document.activeElement === placeholder);
   const buttons = res.ok.matches.map((m) => el('button', {
     class: `watch-btn jellyfin${String(m.serverId).startsWith('plex-') ? ' plex' : ''}`, nav: true, textContent: m.serverName,
-    onclick: () => { remember(d); openOnJellyfin(m); },
+    onclick: () => { remember(d, m.serverName); openOnJellyfin(m); },
   }));
   if (buttons.length) {
     if (placeholder) placeholder.remove();
@@ -1159,6 +1159,22 @@ function whenOn(p) {
 function tuneIn(c) { playLive([c], c); }
 
 // A title's page: the same title on your live channels, now or in the next two days.
+// A title you went to watch somewhere waits in Jump back in; this takes it out by hand (a film
+// leaves by itself once you've watched it; a series only this way).
+async function renderTried(d, seq) {
+  const has = await tv.triedHas(d.kind, d.id);
+  if (screen !== 'detail' || seq !== detailSeq) return;
+  $('d-tried').hidden = !has;
+  $('d-tried-out').onclick = async () => {
+    const at = document.activeElement === $('d-tried-out');
+    await tv.triedRemove(d.kind, d.id);
+    $('d-tried').hidden = true;
+    toast(`${d.title} is out of Jump back in.`, 3000);
+    if (at) { const first = $('d-watch').querySelector('[data-nav]'); if (first) first.focus(); }
+    loadRows();
+  };
+}
+
 async function renderOnAir(title, seq) {
   const found = await tv.liveOnAir(title);
   if (screen !== 'detail' || seq !== detailSeq || !Array.isArray(found) || !found.length) return;
@@ -1185,7 +1201,7 @@ async function openDetail(item) {
   $('d-backdrop').style.backgroundImage = '';
   $('d-watch').replaceChildren(el('button', { class: 'watch-btn plain loading', nav: true }, el('span', { class: 'wb-name', textContent: 'Finding where to watch…' }), bar('9rem')));
   $('d-watch-label').textContent = 'Watch on';
-  for (const id of ['d-phone', 'd-live', 'd-elsewhere', 'd-other', 'd-free', 'd-trakt', 'd-people-box', 'd-yt']) $(id).hidden = true;
+  for (const id of ['d-phone', 'd-live', 'd-elsewhere', 'd-other', 'd-free', 'd-trakt', 'd-tried', 'd-people-box', 'd-yt']) $(id).hidden = true;
   $('d-side-loading').hidden = false;
   $('d-watch').firstElementChild.focus();
 
@@ -1222,7 +1238,7 @@ async function openDetail(item) {
     watch.append(el('button', {
       class: 'watch-btn', nav: true,
       style: { '--svc': s.color, '--svc-text': textFor(s.color) },
-      onclick: () => { remember(d); if (d.links && d.links[s.id]) tv.openLink(d.links[s.id], s.id); else tv.open(s.id, d.title); },
+      onclick: () => { remember(d, s.name); if (d.links && d.links[s.id]) tv.openLink(d.links[s.id], s.id); else tv.open(s.id, d.title); },
     }, el('span', { class: 'wb-name', textContent: s.name }), el('small', { textContent: HOW_TEXT[(d.serviceHow || {})[s.id]] || 'Included' })));
   }
   for (const { r, s } of sellers) {
@@ -1230,7 +1246,7 @@ async function openDetail(item) {
       class: 'watch-btn sells', nav: true,
       style: { '--svc': s.color },
       onclick: () => {
-        remember(d);
+        remember(d, s.name);
         if (r.url) tv.openLink(r.url, r.storeId || s.id);
         else tv.open(r.storeId || s.id, d.title);
       },
@@ -1247,6 +1263,7 @@ async function openDetail(item) {
   $('d-free').hidden = true;
   renderFreeSearch(d);
   renderOnAir(d.title, seq);
+  renderTried(d, seq);
   // QR codes for its TMDB and IMDb pages.
   detailQr = d;
   $('d-qr').querySelector('small').textContent = d.imdbId ? 'TMDB · IMDb' : 'TMDB';
@@ -1278,7 +1295,7 @@ async function openDetail(item) {
 // this title. Not YouTube's own rent / buy (that's under "Rent or buy").
 function renderYouTubeFind(d) {
   const q = [d.title, d.year, d.kind === 'movie' ? 'full movie' : ''].filter(Boolean).join(' ');
-  const b = el('button', { class: 'pill', nav: true, onclick: () => { remember(d); tv.findOnYouTube(q); } },
+  const b = el('button', { class: 'pill', nav: true, onclick: () => { remember(d, 'YouTube'); tv.findOnYouTube(q); } },
     el('span', { textContent: `Search YouTube for “${q}”` }));
   $('d-yt-row').replaceChildren(b);
   $('d-yt').hidden = false;
@@ -1338,7 +1355,7 @@ function renderElsewhere(d) {
   const open = (e) => {
     const target = matches(services, e.name) || matches(stores, e.name);
     return () => {
-      remember(d);
+      remember(d, target ? target.name : e.name);
       if (e.url) tv.openLink(e.url, target ? target.id : null);
       else if (target) tv.open(target.id, d.title);
       else tv.openWatchPage(d.kind, d.id);
@@ -1359,7 +1376,7 @@ function renderFreeSearch(d) {
   const free = services.filter((s) => s.free && !d.onServices.includes(s.id) && !d.elsewhere.some((e) => new RegExp(s.match, 'i').test(e.name)));
   $('d-free').querySelector('.eyebrow').textContent = d.watchmode ? 'Not listed? Search your free services anyway' : 'Not listed? Search your free services';
   $('d-free-row').replaceChildren(...free.map((s) => el('button', {
-    class: 'pill', nav: true, textContent: s.name, onclick: () => { remember(d); tv.open(s.id, d.title); },
+    class: 'pill', nav: true, textContent: s.name, onclick: () => { remember(d, s.name); tv.open(s.id, d.title); },
   })));
   $('d-free').hidden = !free.length;
 }
@@ -1420,9 +1437,13 @@ async function renderTrakt(d, seq) {
   $('d-trakt').hidden = false;
 }
 
-// Titles you open to watch feed "Inspired by what you've watched".
-function remember(d) {
-  tv.remember(d.kind, d.id, d.title);
+// Titles you open to watch feed "Inspired by what you've watched", and wait in "Jump back in"
+// (where: the service it was tried on) until you've watched them.
+function remember(d, where) {
+  tv.remember(d.kind, d.id, d.title, {
+    image: d.poster, backdrop: d.backdrop, year: d.year, overview: d.overview, rating: d.rating, where: where || '',
+  });
+  setTimeout(loadRows, 1500); // (so it's there when you come back to Home)
 }
 
 $('d-vt-more').addEventListener('click', () => tv.open('vacuumtube-info'));
@@ -2290,7 +2311,7 @@ const MPV_ACTIONS = [
   ['volup', 'Volume up'], ['voldown', 'Volume down'], ['sound', 'Speakers: automatic, stereo, 5.1, 7.1'], ['visual', 'Music and radio: the next picture'],
   ['time', 'Show the time and the buttons'],
   ['menu', 'Open the menu'], ['menu2', 'Open the menu (another button)'],
-  ['meta', 'Trigger menu: hold for these buttons (▲ ▼ volume); both together lock it'], ['meta2', 'Trigger menu (another button)'],
+  ['meta', 'Trigger menu: hold for every button (A, B, ◀ ▶ work without it; ▲ ▼ volume); both together lock it'], ['meta2', 'Trigger menu (another button)'],
 ];
 const mpvName = Object.fromEntries(MPV_ACTIONS);
 let mpvBindings = {};

@@ -3,11 +3,14 @@
 // The controller in mpv: the app reads it and tells mpv what to do (mpv doesn't read it itself),
 // which makes these possible:
 //
-//   - The trigger menu: while L2 or R2 is held, a panel shows every button, and they do what
-//     Settings → Controller → In mpv says (pause, stop, skip and so on); ▲ ▼ change the volume.
-//     Letting go hides it. Pressing both together is the trigger lock: the buttons keep working
-//     that way with nothing held and no panel; both again turns it off.
-//   - Otherwise, any button opens the menu along the bottom: ◀ ▶ choose, A picks, B closes. Its
+//   - A, B, ◀ and ▶ always do what Settings → Controller → In mpv says (pause, stop, back and
+//     ahead), held trigger or not; ▲ and Start (menu, menu2) open the menu.
+//   - The trigger menu: while L2 or R2 is held, a panel shows every button, and they all do what
+//     they're set to (subtitles, skip and so on); ▲ ▼ change the volume. Letting go hides it.
+//     Pressing both together is the trigger lock: the buttons keep working that way with nothing
+//     held and no panel; both again turns it off.
+//   - The menu along the bottom: ◀ ▶ choose (and only choose: nothing skips behind it), A picks,
+//     B closes. Its
 //     Playhead moves through the film with ◀ ▶ (A jumps there, B puts it back); Subtitles, Audio,
 //     Speakers and Picture open a short list (▲ ▼, A); QR codes shows the title's TMDB and IMDb pages.
 //
@@ -22,6 +25,8 @@ const POP_ID = 66;
 const DPAD = { up: 12, down: 13, left: 14, right: 15 };
 const A = 0;
 const B = 1;
+// Buttons that work without a trigger held (as they're set in Settings).
+const ALWAYS = [A, B, DPAD.left, DPAD.right];
 
 // Seconds as 1:05:30 or 4:07.
 const clock = (s) => {
@@ -286,6 +291,15 @@ function createControls(opts) {
     draw(MENU_ID, null); draw(POP_ID, null);
   }
 
+  // A button's action, as set in Settings → Controller → In mpv.
+  function act(action, phase) {
+    if (phase === 'repeat' && !/^(back|fwd|vol)/.test(action)) return; // (only skipping and volume repeat)
+    if (action === 'time') { send('show-progress'); return; }
+    if (['stop', 'skip', 'sound', 'visual'].includes(action)) { opts.run(action); return; }
+    const cmd = opts.command(action);
+    if (cmd) send(cmd);
+  }
+
   // ---- a button: phase 'down' (just pressed), 'repeat' (held: the D-pad repeats) or 'up'
   function input(button, phase) {
     if (metaButtons().includes(button)) {
@@ -306,32 +320,33 @@ function createControls(opts) {
     if (phase === 'up') return;
 
     if (mode === 'normal') {
-      // Nothing held: any button brings up the menu (and does nothing else).
-      if (!triggerOn()) { if (phase === 'down') open(); return; }
+      const action = actionOf(button);
+      // Nothing held: A, B, ◀ ▶ do what they're set to; the menu buttons open the menu; the rest
+      // need a trigger.
+      if (!triggerOn()) {
+        if (action === 'menu' || action === 'menu2') { if (phase === 'down') open(); return; }
+        if (ALWAYS.includes(button) && action) act(action, phase);
+        return;
+      }
       // The trigger menu: each button does what it's set to. ▲ and ▼ (unless set to something
       // else) change the volume.
-      const action = actionOf(button);
       if ((button === DPAD.up || button === DPAD.down) && (!action || ['menu', 'menu2', 'time'].includes(action))) {
         send(`add volume ${button === DPAD.up ? 5 : -5}`); send('show-text "Volume: ${volume}%" 900');
         return;
       }
       if (!action || action === 'menu' || action === 'menu2') return;
-      if (phase === 'repeat' && !/^(back|fwd|vol)/.test(action)) return; // (only skipping and volume repeat)
-      if (action === 'time') { send('show-progress'); return; }
-      if (['stop', 'skip', 'sound', 'visual'].includes(action)) { opts.run(action); return; }
-      const cmd = opts.command(action);
-      if (cmd) send(cmd);
+      act(action, phase);
       return;
     }
 
     // In the menu.
-    const act = actionOf(button);
+    const pressed = actionOf(button);
     if (mode === 'menu') {
       if (button === DPAD.left || button === DPAD.right) {
         pick = Math.max(0, Math.min(items.length - 1, pick + (button === DPAD.right ? 1 : -1)));
         drawMenu();
       } else if (button === A && phase === 'down') choose(items[pick]);
-      else if (phase === 'down' && (button === B || act === 'menu' || act === 'menu2')) close();
+      else if (phase === 'down' && (button === B || pressed === 'menu' || pressed === 'menu2')) close();
       return;
     }
     if (mode === 'playhead') {

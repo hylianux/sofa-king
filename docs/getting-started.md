@@ -14,7 +14,7 @@ Search, title pages and the suggestion rows use a free key from TMDB (themoviedb
 
 **L1 / R1** switch between the tabs at the top of the home screen:
 
-- **Home:** your rows. **Jump back in** (what you're partway through on Jellyfin and Plex), **Up next**, **Inspired by what you've watched**, then **Trending** and what's popular on your services. The selected title fills the top of the screen with its picture and where you can watch it. **More**, at the end of a row, opens the whole list.
+- **Home:** your rows. **Jump back in** (what you're partway through on Jellyfin and Plex, and anything you went to watch on a service, so a title that wouldn't play is easy to find again; a film leaves once your server or Trakt says you've watched it, a series when you choose *Take it out of Jump back in* on its page), **Up next**, **Inspired by what you've watched**, then **Trending** and what's popular on your services. The selected title fills the top of the screen with its picture and where you can watch it. **More**, at the end of a row, opens the whole list.
 - **Live:** live TV channels and their guide. See [Live TV](live-tv.md).
 - **Genres:** the usual genres, plus **See all genres** for 50-odd more (holidays, superheroes, anime, K-dramas, the '80s…).
 - **Music:** see [Music and radio](music.md).

@@ -1,6 +1,7 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
 // The controller in mpv, read by the app: holding L2 or R2 is the trigger menu (the buttons do what
-// they're set to, ▲ ▼ volume), both together lock it; otherwise any button opens the menu
+// they're set to, ▲ ▼ volume), both together lock it; with nothing held A, B, ◀ ▶ still work and
+// ▲ / Start open the menu
 // (playhead, subtitles list, QR codes).
 // Buttons saved before the menu make way for it. Needs mpv and ffmpeg (a test film, no sound).
 const path = require('path'); const fs = require('fs'); const { execFileSync } = require('child_process');
@@ -56,27 +57,31 @@ app.whenReady().then(async () => {
   await ask(['seek', 120, 'absolute+exact']); await wait(500);
   await ask(['set_property', 'volume', 50]);
 
-  // Holding L2: the trigger menu. ▶ goes ahead 30 s (as set), ▲ turns it up. Let go: ▶ only
-  // brings up the menu (nothing skips), and B closes it.
+  // Holding L2: the trigger menu. ▶ goes ahead 30 s (as set), ▲ turns it up. Let go: ▶ still
+  // goes ahead 30 s (A, B, ◀ ▶ always work).
   let p0 = await pos();
   await pad(L2, 'down', 700); await shot('trigger');
   await tap(RIGHT, 600); const p1 = await pos();
   await tap(UP); const v1 = await ask(['get_property', 'volume']);
   await pad(L2, 'up', 500);
   await tap(RIGHT, 600); const p2 = await pos(); await shot('plain');
-  await tap(B, 400);
-  say(`holding L2: ▶ ${p0}→${p1}, ▲ volume 50→${v1}; let go, ▶ ${p1}→${p2} (menu instead)`, p1 - p0 === 30 && v1 === 55 && p2 === p1 ? 'PASS' : 'FAIL');
+  say(`holding L2: ▶ ${p0}→${p1}, ▲ volume 50→${v1}; let go, ▶ ${p1}→${p2} (still ahead 30)`, p1 - p0 === 30 && v1 === 55 && p2 - p1 >= 30 && p2 - p1 < 33 ? 'PASS' : 'FAIL');
+  // ▲ opens the menu; while it's up ◀ ▶ only choose (nothing skips), and B only closes it.
+  await tap(UP, 500); const q0 = await pos();
+  await tap(RIGHT); await tap(LEFT); await tap(LEFT, 500); const q1 = await pos(); // (back on Playhead)
+  await tap(B, 600); const q2 = await pos(); const alive = await ask(['get_property', 'path']);
+  say(`menu up: ◀ ▶ ${q0}→${q1}, B closed it and kept playing (${alive ? 'still playing' : 'stopped'}, ${q2})`, q1 - q0 < 3 && alive && q2 >= q1 ? 'PASS' : 'FAIL');
 
   // Both together: the trigger lock. With nothing held: ◀ goes back 10 s, ▼ turns it down, A pauses.
-  // Both again: back to normal (◀ then only brings up the menu).
+  // Both again: back to normal (◀ still goes back 10 s; ▼ needs a trigger again).
   await pad(L2, 'down', 40); await pad(R2, 'down', 40); await pad(L2, 'up', 40); await pad(R2, 'up', 600);
   p0 = await pos(); await tap(LEFT, 600); const p3 = await pos();
   await tap(DOWN); const v2 = await ask(['get_property', 'volume']);
   await shot('locked');
   const pz = await ask(['get_property', 'pause']); await tap(A, 500); const pz2 = await ask(['get_property', 'pause']); await tap(A, 500);
   await pad(L2, 'down', 40); await pad(R2, 'down', 40); await pad(L2, 'up', 40); await pad(R2, 'up', 600);
-  await tap(LEFT, 600); const p4 = await pos(); await tap(B, 400);
-  say(`locked: ◀ ${p0}→${p3}, ▼ volume →${v2}, A: paused ${pz}→${pz2}; unlocked, ◀ ${p3}→${p4}`, p0 - p3 === 10 && v2 === 50 && pz !== pz2 && p4 >= p3 && p4 - p3 < 3 ? 'PASS' : 'FAIL');
+  await tap(LEFT, 600); const p4 = await pos(); await tap(DOWN, 400); const v3 = await ask(['get_property', 'volume']);
+  say(`locked: ◀ ${p0}→${p3}, ▼ volume →${v2}, A: paused ${pz}→${pz2}; unlocked, ◀ ${p3}→${p4}, ▼ volume ${v3}`, p0 - p3 === 10 && v2 === 50 && pz !== pz2 && p3 - p4 > 7 && p3 - p4 <= 10 && v3 === 50 ? 'PASS' : 'FAIL');
 
   // The menu (▲): Playhead first. A, ▶ three times, A: half a minute on.
   await tap(UP, 500); await shot('menu');
@@ -100,14 +105,13 @@ app.whenReady().then(async () => {
   // QR codes (three further along): TMDB's page for this film.
   for (let i = 0; i < 3; i++) await tap(RIGHT, 120);
   await tap(A, 1500); await shot('qr');
-  // B: back to the menu; B again closes it. Then A (nothing held) only brings the menu back: it
-  // doesn't pause. Start opens it too, and closes it.
+  // B: back to the menu; B again closes it. Then A (nothing held) pauses, and again carries on.
+  // Start opens the menu too, and closes it.
   await tap(B); await tap(B, 500);
   const paused0 = await ask(['get_property', 'pause']);
-  await tap(A, 500); await shot('a-plain'); const paused1 = await ask(['get_property', 'pause']); await tap(B, 400);
+  await tap(A, 500); await shot('a-plain'); const paused1 = await ask(['get_property', 'pause']); await tap(A, 400);
   await tap(START, 400); await shot('start'); await tap(START, 400);
-  await tap(A, 500); await tap(B, 400);
-  say(`menu closed, A brings it back without pausing: ${paused0} → ${paused1}, after Start twice: ${await ask(['get_property', 'pause'])}`, paused0 === paused1 && (await ask(['get_property', 'pause'])) === paused0 ? 'PASS' : 'FAIL');
+  say(`menu closed, A pauses: ${paused0} → ${paused1}, A again and Start twice: ${await ask(['get_property', 'pause'])}`, paused0 !== paused1 && (await ask(['get_property', 'pause'])) === paused0 ? 'PASS' : 'FAIL');
   await ask(['quit']); await wait(1500);
   // The volume carries over to the next thing played.
   const vol = JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8')).mpvVolume;
