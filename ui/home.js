@@ -2259,6 +2259,8 @@ function renderGamescope(g) {
     : 'You\'re not in Steam\'s Game Mode now: these fixes only do anything there.';
   $('gs-steam').classList.toggle('on', g.steamDim);
   $('gs-person').classList.toggle('on', g.person);
+  $('gs-websize').textContent = `Websites drawn at: ${WEB_SIZE_NAMES[g.webSize] || WEB_SIZE_NAMES[0]}`;
+  $('gs-websize').dataset.size = g.webSize || 0;
   $('gs-person-how').textContent = `Pretends with: ${g.personHow === 'keyboard' ? 'a keyboard' : 'a controller'}`;
   $('gs-person-how-row').hidden = !g.person;
   let steam = '';
@@ -2291,11 +2293,17 @@ function renderGamescope(g) {
   $('gs-other').textContent = other;
   $('gs-other').hidden = !other;
 }
+const WEB_SIZE_NAMES = { 0: 'full size', 720: '1280×720 (720p)', 900: '1600×900', 1080: '1920×1080 (1080p, for a 4K screen)' };
 async function refreshGamescope() { renderGamescope(await tv.gamescopeState()); }
 $('gs-decky').addEventListener('click', () => tv.open('decky'));
 $('gs-plugin').addEventListener('click', () => tv.open('decky-inhibit'));
 $('gs-steam').addEventListener('click', async () => renderGamescope(await tv.gamescopeSet('steamDim', !$('gs-steam').classList.contains('on'))));
 $('gs-person').addEventListener('click', async () => renderGamescope(await tv.gamescopeSet('person', !$('gs-person').classList.contains('on'))));
+$('gs-websize').addEventListener('click', async () => {
+  const sizes = [0, 720, 900, 1080];
+  const next = sizes[(sizes.indexOf(Number($('gs-websize').dataset.size) || 0) + 1) % sizes.length];
+  renderGamescope(await tv.gamescopeSet('webSize', next));
+});
 $('gs-person-how').addEventListener('click', async () => {
   const now = /keyboard/.test($('gs-person-how').textContent) ? 'keyboard' : 'controller';
   renderGamescope(await tv.gamescopeSet('personHow', now === 'keyboard' ? 'controller' : 'keyboard'));

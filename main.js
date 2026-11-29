@@ -473,6 +473,8 @@ let homeOverService = false; // Settings opened from the menu, shown over the we
 let resumeOnClose = false;   // the menu paused a video (only with "pause when the menu opens" on)
 let hints = null;            // the controls strip shown over websites
 let servicePlaying = false;  // a video is playing on the website
+let webWin = null;           // Game Mode, "sharper websites": the website's own smaller window
+let webWinClosing = false;   // (we're closing it ourselves)
 
 // ---------------------------------------------------------------- phone remote
 
@@ -550,8 +552,11 @@ function makeView({ partition, transparent } = {}) {
 
 function layout() {
   if (!win) return;
-  const { width, height } = win.getContentBounds();
-  for (const v of [home, service, overlay]) if (v) v.setBounds({ x: 0, y: 0, width, height });
+  const big = win.getContentBounds();
+  if (home) home.setBounds({ x: 0, y: 0, width: big.width, height: big.height });
+  // The website and our layers over it fill whichever window holds them.
+  const { width, height } = host().getContentBounds();
+  for (const v of [service, overlay]) if (v) v.setBounds({ x: 0, y: 0, width, height });
   if (hints) {
     // A small strip at the bottom: it only covers its own area, so the site stays usable around it.
     const w = Math.min(1000, width - 40);
@@ -562,8 +567,58 @@ function layout() {
 
 // Keep our layers above the website: the controls strip, then the menu/keyboard on top.
 function restack() {
-  win.contentView.addChildView(hints);
-  win.contentView.addChildView(overlay);
+  host().contentView.addChildView(hints);
+  host().contentView.addChildView(overlay);
+}
+
+// ---- Sharper websites in Game Mode (Settings → Advanced → Gamescope fixes)
+//
+// Gamescope can only enlarge a whole window, with FSR or NIS when Steam's scaling filter says so.
+// So with this on, a website opens in a window of its own at 1280×720 (or the size chosen), and
+// our layers over it (the menu, the keyboard, the button hints) move in with it. Gamescope shows
+// it alone, enlarged to fill the screen; the app's own screens stay full size and sharp. Settings
+// opened from the menu shows the app's window again, with the website waiting behind it.
+
+const host = () => (webWin && !webWin.isDestroyed() ? webWin : win);
+const frontWin = () => (webWin && !webWin.isDestroyed() && !homeOverService ? webWin : win);
+
+function smallWebSize() {
+  const h = CONFIG.gamescope.webSize;
+  if (!h || !gamescope.inGameMode()) return null;
+  const screenH = electron.screen.getDisplayMatching(win.getBounds()).size.height;
+  if (screenH && screenH <= h) return null; // no smaller than the screen: nothing to enlarge
+  return { width: Math.round((h * 16) / 9), height: h };
+}
+
+function openWebWin() {
+  const size = smallWebSize();
+  if (!size) return;
+  if (webWin && !webWin.isDestroyed()) {
+    const [w, h] = webWin.getContentSize();
+    if (w === size.width && h === size.height) return;
+    webWin.setContentSize(size.width, size.height);
+    return;
+  }
+  webWin = new BaseWindow({ ...size, useContentSize: true, frame: false, resizable: false, backgroundColor: '#000000', title: 'SOFA King' });
+  for (const v of [hints, overlay]) { win.contentView.removeChildView(v); webWin.contentView.addChildView(v); }
+  webWin.on('resize', layout);
+  webWin.on('closed', () => {
+    const ours = webWinClosing;
+    webWin = null; webWinClosing = false;
+    if (!ours && service) goHome(); // closed by something else: back to the app
+  });
+  log.debug(`[gamescope] website in its own ${size.width}×${size.height} window, for gamescope to enlarge`);
+}
+
+function closeWebWin() {
+  if (!webWin) return;
+  const w = webWin;
+  for (const v of [hints, overlay]) { w.contentView.removeChildView(v); win.contentView.addChildView(v); }
+  webWinClosing = true;
+  if (!w.isDestroyed()) w.close();
+  webWin = null;
+  layout();
+  win.focus();
 }
 
 // The controls strip shows over a website you're browsing, but not over a playing video,
@@ -668,10 +723,11 @@ function openService(id, query) {
   const url = query && def.searchUrl ? def.searchUrl.replace('{q}', encodeURIComponent(query)) : def.url;
   log.debug('[web] opening', def.id, url);
 
-  closeService();
+  closeService(true);
   homeOverService = false;
   current = def;
   service = makeView({ partition: SERVICE_PARTITION });
+  openWebWin();
 
   // Sites that open pop-ups: keep everything in this one view.
   service.webContents.setWindowOpenHandler(({ url: target }) => {
@@ -715,10 +771,10 @@ function openService(id, query) {
   }
 
   servicePlaying = false;
-  win.contentView.addChildView(service);
+  host().contentView.addChildView(service);
   restack(); // re-adding moves our layers back above the website
   layout();
-  home.setVisible(false);
+  if (webWin) { webWin.show(); webWin.focus(); } else home.setVisible(false);
   hideOverlay();
 
   const view = service;
@@ -729,11 +785,13 @@ function openService(id, query) {
   updateHints();
 }
 
-function closeService() {
+// keepWindow: another website is about to open in the same small window.
+function closeService(keepWindow = false) {
   if (!service) return;
   closeKeyboard();
-  win.contentView.removeChildView(service);
+  host().contentView.removeChildView(service);
   service.webContents.close(); // stops playback and frees memory; login stays in the partition
+  if (!keepWindow || !smallWebSize()) closeWebWin();
   service = null;
   current = null;
   serviceField = null;
@@ -762,7 +820,7 @@ function showSettings() {
   if (service) {
     homeOverService = true;
     win.contentView.addChildView(home);
-    restack();
+    if (webWin) { webWin.hide(); win.focus(); } else restack();
     home.setVisible(true);
   }
   updateHints();
@@ -773,7 +831,7 @@ function showSettings() {
 function returnToService() {
   if (!homeOverService || !service) return;
   homeOverService = false;
-  home.setVisible(false);
+  if (webWin) { webWin.show(); webWin.focus(); } else home.setVisible(false);
   service.webContents.focus();
   updateHints();
 }
@@ -2046,7 +2104,7 @@ function stepAside(id) {
   // freshly shown window, which desktops do bring to the front.
   stepAsideHow = id === 'mpv' ? 'under' : 'hidden';
   stepAsideKiosk = false;
-  if (stepAsideHow === 'hidden') win.hide();
+  if (stepAsideHow === 'hidden') { win.hide(); if (webWin) webWin.hide(); }
   log.debug(`[apps] stepping aside for ${id} (${stepAsideHow === 'under' ? 'staying underneath' : 'hidden'})`);
 }
 
@@ -2059,10 +2117,12 @@ function stepBack() {
   // don't always let an app take focus, so: show, focus, ask for it outright, and (the trick most
   // of them respect) be "always on top" for a moment.
   win.show();
-  win.focus();
+  const front = frontWin();
+  front.show();
+  front.focus();
   try { app.focus({ steal: true }); } catch { /* not on this platform */ }
-  win.setAlwaysOnTop(true);
-  setTimeout(() => { if (!win.isDestroyed()) { win.setAlwaysOnTop(false); win.focus(); activeView().webContents.focus(); } }, 300);
+  front.setAlwaysOnTop(true);
+  setTimeout(() => { if (!front.isDestroyed()) { front.setAlwaysOnTop(false); front.focus(); activeView().webContents.focus(); } }, 300);
   activeView().webContents.focus();
   home.webContents.send('external:closed');
 }
@@ -2681,12 +2741,14 @@ function keepAwake(on) {
   else if (!on && awakeId != null) { powerSaveBlocker.stop(awakeId); awakeId = null; gamescopeWatching(false); }
 }
 // ---- Settings → Advanced → Gamescope fixes (only in Steam's Game Mode, only while a picture plays)
+const WEB_SIZES = [0, 720, 900, 1080];
 function cleanGamescope(saved) {
   const g = saved && typeof saved === 'object' ? saved : {};
   return {
     steamDim: g.steamDim === true, // turn Steam's dimming off while watching (Steam's debugging port)
     person: g.person === true, // a pretend controller or keyboard that keeps Steam's idle timer awake
     personHow: g.personHow === 'keyboard' ? 'keyboard' : 'controller',
+    webSize: WEB_SIZES.includes(g.webSize) ? g.webSize : 0, // websites in their own window this tall (0: off)
     madePort: g.madePort === true, // we opened Steam's debugging port (so we may close it again)
     dimmedOff: g.dimmedOff === true, // Steam's dimming is off right now, by us (put back on next start if we quit mid-film)
   };
@@ -4300,6 +4362,8 @@ ipcMain.handle('gamescope:set', async (event, key, value) => {
   } else if (key === 'person') {
     saveGamescope({ person: Boolean(value) });
     if (!value) pretendPerson.stop();
+  } else if (key === 'webSize') {
+    saveGamescope({ webSize: WEB_SIZES.includes(Number(value)) ? Number(value) : 0 });
   } else if (key === 'personHow') {
     saveGamescope({ personHow: value === 'keyboard' ? 'keyboard' : 'controller' });
     if (pretendPerson.running) { pretendPerson.stop(); pretendPerson.start(CONFIG.gamescope.personHow); }
