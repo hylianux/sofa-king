@@ -4440,6 +4440,53 @@ async function finishUpdateOffer(showMe) {
 $('uo-show').addEventListener('click', () => finishUpdateOffer(true));
 $('uo-later').addEventListener('click', () => finishUpdateOffer(false));
 tv.updateState().then(renderUpdate);
+
+// ------------------------------------------------------------ settings: General → Steam
+
+function renderSteam(st) {
+  if (!st) return;
+  const status = $('st-status');
+  const say = (cls, text) => { status.className = `status ${cls}`; status.textContent = text; };
+  const btn = $('st-add');
+  btn.disabled = false;
+  if (!st.appImage) { say('none', 'Only the AppImage can be added to Steam (this copy runs from its source code).'); btn.disabled = true; return; }
+  if (!st.steam) { say('none', 'Steam isn\'t installed on this computer (or hasn\'t been started yet).'); btn.disabled = true; return; }
+  if (st.unreadable) { say('none', 'Steam\'s list of non-Steam games couldn\'t be read, so it\'s been left alone.'); btn.disabled = true; return; }
+  if (st.added) { say('good', 'SOFA King is in your Steam library.'); btn.textContent = 'Put the pictures on it again'; return; }
+  say('none', st.running ? 'Not in your Steam library yet. Steam is open: it will close for a moment.' : 'Not in your Steam library yet.');
+  btn.textContent = 'Add to Steam';
+}
+const refreshSteam = async () => renderSteam(await tv.steamState());
+refreshSteam();
+$('st-add').addEventListener('focus', refreshSteam);
+$('st-add').addEventListener('click', async () => {
+  const btn = $('st-add');
+  if (btn.disabled) return;
+  let r = await tv.steamAdd();
+  if (r && r.error === 'running') {
+    const st = r.state || {};
+    if (st.gameMode) {
+      renderSteam(st);
+      toast('Steam can\'t close in Game Mode (it\'s the whole screen). Switch to Desktop Mode and press this again there.', 6000);
+      return;
+    }
+    const ok = await askSure({ eyebrow: 'Add to Steam', title: 'Close Steam for a moment?', yes: 'Yes, close it', no: 'No, not now', fine: 'Steam only takes new games while it\'s closed. It starts again by itself straight after, with SOFA King in your library. A game you\'re playing in Steam would close too.' });
+    if (!ok) { btn.focus(); return; }
+    $('st-status').className = 'status none';
+    $('st-status').textContent = 'Closing Steam…';
+    r = await tv.steamRestartAdd();
+    btn.focus();
+  }
+  if (!r) return;
+  renderSteam(r.state);
+  if (r.ok) {
+    toast(r.added ? (r.restarted ? 'Added to Steam. Steam is starting again.' : 'Added to Steam, with its pictures. It\'s there next time Steam starts.')
+      : 'The pictures are on it. Steam shows them after it restarts.', 5000);
+  } else {
+    const why = { 'still-running': 'Steam didn\'t close, so nothing was changed.', 'game-mode': 'Steam can\'t close in Game Mode. Switch to Desktop Mode and press this again there.', 'no-steam': 'Steam isn\'t installed on this computer.', unreadable: 'Steam\'s list of non-Steam games couldn\'t be read, so it\'s been left alone.' };
+    toast(why[r.error] || 'That didn\'t work. The log says why.', 6000);
+  }
+});
 $('up-go').addEventListener('click', async () => {
   const st = await tv.updateState();
   if (!st || ['checking', 'downloading'].includes(st.status)) return;

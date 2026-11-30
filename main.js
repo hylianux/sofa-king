@@ -17,6 +17,7 @@ const { createPhoneRemote } = require('./phone');
 const firewall = require('./firewall');
 const gamescope = require('./gamescope');
 const apps = require('./apps');
+const steam = require('./steam');
 const { watchMedia } = require('./medialog');
 const { createJellyfin } = require('./jellyfin');
 const { createWatchmode } = require('./watchmode');
@@ -4348,6 +4349,46 @@ async function gamescopeState() {
     plugin,
   };
 }
+// ---- Settings → General → Add to Steam (steam.js)
+// Only the AppImage can be added (it's the one file that stays put; the updater replaces it in place).
+const steamState = () => ({ ...steam.state({ exe: process.env.APPIMAGE }), appImage: Boolean(process.env.APPIMAGE), gameMode: gamescope.inGameMode() });
+function runSteam(args) {
+  if (process.env.SOFA_STEAM_RUNNING) { log.info(`[steam] (test) would run steam ${args.join(' ')}`); return; } // (tests: never the real Steam)
+  // (Steam from the Flathub, when there's no steam command.)
+  const child = require('child_process').spawn('steam', args, { detached: true, stdio: 'ignore', env: apps.cleanEnv() });
+  child.on('error', () => {
+    const f = require('child_process').spawn('flatpak', ['run', 'com.valvesoftware.Steam', ...args], { detached: true, stdio: 'ignore', env: apps.cleanEnv() });
+    f.on('error', () => {}); f.unref();
+  });
+  child.unref();
+}
+function steamAdd() {
+  try {
+    const r = steam.add({ exe: process.env.APPIMAGE });
+    log.info(`[steam] add to Steam: ${r.ok ? `added ${r.added}, updated ${r.updated}, pictures ${r.pictures}${r.waiting ? `, ${r.waiting} waiting for Steam to close` : ''}` : r.error}`);
+    return r;
+  } catch (err) {
+    log.warn(`[steam] add to Steam failed: ${err.message}`);
+    return { error: 'failed', detail: err.message };
+  }
+}
+ipcMain.handle('steam:state', (event) => (fromHome(event) ? steamState() : null));
+ipcMain.handle('steam:add', (event) => (fromHome(event) ? { ...steamAdd(), state: steamState() } : null));
+// Close Steam, add SOFA King, start Steam again (not in Game Mode: Steam is the whole screen there,
+// and closing it ends the session, this app included).
+ipcMain.handle('steam:restart-add', async (event) => {
+  if (!fromHome(event)) return null;
+  if (gamescope.inGameMode()) return { error: 'game-mode', state: steamState() };
+  log.info('[steam] closing Steam to add SOFA King');
+  runSteam(['-shutdown']);
+  for (let i = 0; i < 120 && steam.steamRunning(); i++) await new Promise((r) => setTimeout(r, 500));
+  if (steam.steamRunning()) return { error: 'still-running', state: steamState() };
+  await new Promise((r) => setTimeout(r, 1500)); // (Steam writes its files on the way out)
+  const r = steamAdd();
+  runSteam([]);
+  return { ...r, restarted: true, state: steamState() };
+});
+
 ipcMain.handle('gamescope:state', async (event) => (fromHome(event) ? gamescopeState() : null));
 ipcMain.handle('gamescope:set', async (event, key, value) => {
   if (!fromHome(event)) return null;

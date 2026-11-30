@@ -16,7 +16,9 @@ The first time it starts, Widevine (what Netflix and the like need) downloads in
 
 ## Adding it to Steam (and the Steam Deck)
 
-On the Steam Deck, do this in **Desktop Mode** (Steam's artwork options are only in its desktop window).
+**The easy way:** in SOFA King, Settings → General → Steam → **Add to Steam**. It adds itself to your Steam library with all its pictures (the tiles, the banner, the logo and the icon). Steam only takes new games while it's closed, so if Steam is open the app asks whether it can close it for a moment, and starts it again straight after. In Game Mode Steam can't close (it's the whole screen), so do it from Desktop Mode. Already added it by hand? The same button puts the pictures on it, and points it at the copy you pressed it in. Then do step 2 below (Steam Input) yourself.
+
+**By hand** (on the Steam Deck, in **Desktop Mode**: Steam's artwork options are only in its desktop window):
 
 1. In Steam: **Games → Add a Non-Steam Game to My Library → Browse**, pick the AppImage, then **Add Selected Programs**.
 2. Right-click it in your library → **Properties** → **Controller**: set it to **Disable Steam Input**. Otherwise Steam keeps the controller to itself and the app can't see it.
@@ -29,7 +31,7 @@ On the Steam Deck, do this in **Desktop Mode** (Steam's artwork options are only
 
 **Sharper websites (FSR or NIS).** Netflix, Hulu and the like send a Linux computer about 720p at most. Steam's scaling filter can enlarge that more sharply, but only for a window smaller than the screen, and it would blur the app's own screens if you shrank the whole app. So: Settings → Advanced → Gamescope fixes → *Websites drawn at*, pick 1280×720 (or 1600×900, or 1920×1080 for a 4K screen). Websites then open in their own window that size, which Game Mode enlarges to fill the screen; Home, Settings and the rest stay full size. Then, while SOFA King is running, open Steam's ⋯ menu → Performance → *Scaling filter* and pick FSR (or NIS), with sharpness to taste. The menu, the button hints and the keyboard come with the website; Settings opened from the menu shows full size, with the website waiting behind it. Only acts in Game Mode.
 
-**Its pictures.** Steam shows a plain grey tile for non-Steam games. Ready-made pictures are in the [build/steam](https://github.com/hylianux/sofa-king/tree/main/build/steam) folder (open each and use *Download raw file*):
+**Its pictures** (Add to Steam does all of this for you). Steam shows a plain grey tile for non-Steam games. Ready-made pictures are in the [build/steam](https://github.com/hylianux/sofa-king/tree/main/build/steam) folder (open each and use *Download raw file*):
 
 | Picture | Where Steam shows it | How to set it |
 |---|---|---|

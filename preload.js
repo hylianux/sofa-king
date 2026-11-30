@@ -199,6 +199,9 @@ if (location.protocol === 'file:') {
     onToast: listen('toast'),
     // Updates (the AppImage).
     updateState: () => ipcRenderer.invoke('update:state'),
+    steamState: () => ipcRenderer.invoke('steam:state'),
+    steamAdd: () => ipcRenderer.invoke('steam:add'),
+    steamRestartAdd: () => ipcRenderer.invoke('steam:restart-add'),
     updateCheck: () => ipcRenderer.invoke('update:check'),
     updateSet: (key, on) => ipcRenderer.invoke('update:set', String(key), Boolean(on)),
     updateInstall: () => ipcRenderer.invoke('update:install'),
