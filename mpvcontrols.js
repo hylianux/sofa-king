@@ -14,10 +14,11 @@
 //     Playhead moves through the film with ◀ ▶ (A jumps there, B puts it back); Subtitles, Audio,
 //     Speakers and Picture open a short list (▲ ▼, A); QR codes shows the title's TMDB and IMDb pages.
 //
-// Everything is drawn with mpv's osd-overlay on a 1280×720 canvas, in the style of the button panel.
+// Everything is drawn with mpv's osd-overlay on a 1280×720 canvas, with osd.js's parts (a modern
+// player's look: the title at the top, the progress bar and round buttons at the bottom).
 
 const QRCode = require('qrcode');
-const { escapeAss, roundRect, C, panel, scrim, icon } = require('./osd');
+const { roundRect, roundRectBack, circle, fill, text, textWidth, C, panel, scrimBottom, icon, hints, topBar, progress, DISPLAY } = require('./osd');
 
 const MENU_H = 180; // the menu's height (its bottom edge 40 above the screen's)
 const MENU_ID = 65;
@@ -28,15 +29,6 @@ const B = 1;
 // Buttons that work without a trigger held (as they're set in Settings).
 const ALWAYS = [A, B, DPAD.left, DPAD.right];
 
-// Seconds as 1:05:30 or 4:07.
-const clock = (s) => {
-  s = Math.max(0, Math.round(s || 0));
-  const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const x = s % 60;
-  return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
-};
-const length = (s) => (s < 60 ? `${s} s` : `${s / 60} min`);
-// Roughly how wide a line of text is at a size (ASS can't measure).
-const textWidth = (t, fs) => [...String(t)].reduce((w, ch) => w + (/[A-Z0-9MW]/.test(ch) ? 0.66 : /[il.,'· ]/.test(ch) ? 0.3 : 0.52), 0) * fs;
 
 // What the menu offers, by what's playing.
 const MENU_ITEMS = {
@@ -98,103 +90,95 @@ function createControls(opts) {
     audio: 'Audio', speakers: 'Speakers', picture: 'Picture', qr: 'QR codes', stop: 'Stop',
   };
   const labelOf = (id) => (id === 'pause' ? (state.paused ? 'Play' : 'Pause') : LABEL[id]);
-  // The highlight slides from item to item (unless Animations is off): where it's drawn now.
-  let glide = null; // { x, w } of the highlight as drawn
+  // The highlight slides from button to button (unless Animations is off): where it's drawn now.
+  let glide = null; // { x, r } of the highlight as drawn
   let glideTimer = null;
   const ICON_OF = { playhead: 'playhead', pause: null, skip: 'skip', whatson: 'whatson', prev: 'prev', next: 'next', subs: 'subs', audio: 'audio', speakers: 'speakers', picture: 'picture', qr: 'qr', stop: 'stop' };
+  // Buttons come in groups, a little apart: getting around, the picture and sound, stopping.
+  const GROUP = { playhead: 0, pause: 1, skip: 1, prev: 1, next: 1, whatson: 1, subs: 2, audio: 2, speakers: 2, picture: 2, qr: 2, stop: 3 };
+  const circleBack = (cx, cy, r) => roundRectBack(cx - r, cy - r, 2 * r, 2 * r, r);
+  const BAR_Y = 584; const ROW = 646;
+  const info = () => ({ title: opts.title(), kind, position: state.position, duration: state.duration });
+  const MENU_HINTS = { // (the plain menu needs none: the lit button says what it is)
+    playhead: [[['◀', '▶'], 'Move (hold to go faster)'], [['A'], 'Jump there'], [['B'], 'Put it back']],
+    qr: [[['B'], 'Back']],
+  };
   function drawMenu(fromGlide = false) {
     if (mode === 'normal') { draw(MENU_ID, null); glide = null; return; }
-    const X0 = 60; const W = 1160; const H = MENU_H; const Y0 = 720 - 40 - H;
-    const out = [scrim(380, 1), panel(X0, Y0, W, H, 22, 1, 0x30)];
-    // What's playing, and where it's got to.
-    const pos = mode === 'playhead' && target != null ? target : state.position || 0;
-    const dur = state.duration || 0;
-    out.push(`{\\an4\\pos(${X0 + 28},${Y0 + 30})\\bord0\\shad0\\fs22\\b1\\1c&H${C.text}&}${escapeAss(String(opts.title() || '').slice(0, 70))}`);
-    if (dur > 0 && kind !== 'live' && kind !== 'station') {
-      out.push(`{\\an6\\pos(${X0 + W - 28},${Y0 + 30})\\bord0\\shad0\\fs20\\1c&H${C.muted}&}${clock(state.position)} / ${clock(dur)}`);
-      const bx = X0 + 28; const bw = W - 56; const by = Y0 + 56;
-      out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.line}&\\p1}${roundRect(bx, by, bw, 6, 3)}{\\p0}`);
-      const now = Math.max(0, Math.min(1, (state.position || 0) / dur));
-      // (The part played glows a little.)
-      out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\blur4\\1c&H${C.accent}&\\1a&H90&\\p1}${roundRect(bx, by - 1, Math.max(6, bw * now), 8, 4)}{\\p0}`);
-      out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.accent}&\\p1}${roundRect(bx, by, Math.max(6, bw * now), 6, 3)}{\\p0}`);
-      out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.text}&\\p1}${roundRect(bx + Math.max(6, bw * now) - 6, by - 3, 12, 12, 6)}{\\p0}`);
-      if (mode === 'playhead' && target != null) {
-        const tx = bx + bw * Math.max(0, Math.min(1, target / dur));
-        const d = target - (state.position || 0);
-        out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\blur3\\1c&H${C.gold}&\\1a&H70&\\p1}${roundRect(tx - 5, by - 11, 10, 28, 5)}{\\p0}`);
-        out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.gold}&\\p1}${roundRect(tx - 3, by - 9, 6, 24, 3)}{\\p0}`);
-        const label = `${clock(target)}  (${d >= 0 ? '+' : '−'}${clock(Math.abs(d))})`;
-        const lx = Math.max(bx + textWidth(label, 20) / 2, Math.min(bx + bw - textWidth(label, 20) / 2, tx));
-        out.push(`{\\an2\\pos(${Math.round(lx)},${by - 12})\\bord2\\3c&H${C.bg}&\\shad0\\fs20\\b1\\1c&H${C.gold}&}${escapeAss(label)}`);
-      }
-    }
-    // The items: each with a small icon, the chosen one lit (the light slides between them).
+    const i0 = info();
+    const out = [topBar(i0), scrimBottom(360, 1)];
+    const hasBar = i0.duration > 0 && kind !== 'live' && kind !== 'station';
+    out.push(progress(i0, BAR_Y, 1, { target: mode === 'playhead' ? target : null, big: mode === 'playhead' }));
+    if (MENU_HINTS[mode]) out.push(hints(MENU_HINTS[mode], 640, hasBar ? BAR_Y + 24 : BAR_Y + 8, 1, 22));
+    // The buttons: round, icon only; the chosen one solid white with its name under it.
     const iconOf = (id) => (id === 'pause' ? (state.paused ? 'play' : 'pause') : ICON_OF[id]);
-    const measure = (fs, pad, iw, gap) => items.map((id) => textWidth(labelOf(id), fs) + pad * 2 + (iconOf(id) ? iw + 7 : 0)).reduce((a, b) => a + b, 0) + gap * (items.length - 1);
-    // As big as fits across the menu (a long list of items gets a little smaller).
-    const fit = Math.min(1, (W - 56) / measure(20, 16, 18, 10));
-    const FS = Math.round(20 * Math.max(0.8, fit)); const sc = FS / 20;
-    const PAD = 16 * fit; const GAP = 10 * fit; const PH = 44; const IW = Math.round(18 * sc);
-    const widths = items.map((id) => textWidth(labelOf(id), FS) + PAD * 2 + (iconOf(id) ? IW + 7 : 0));
-    const total = widths.reduce((a, b) => a + b, 0) + GAP * (items.length - 1);
-    const xs = []; let x = 640 - total / 2; const y = Y0 + 86;
-    items.forEach((id, i) => { xs[i] = x; x += widths[i] + GAP; });
-    items.x = xs.map((v, i) => v + widths[i] / 2);
-    const want = { x: xs[pick], w: widths[pick] };
+    const radius = (id) => (id === 'pause' ? 29 : 24);
+    const xs = []; let x = 0;
+    items.forEach((id, i) => {
+      if (i) x += (GROUP[id] !== GROUP[items[i - 1]] ? 34 : 14) + radius(items[i - 1]);
+      x += radius(id); xs.push(x);
+    });
+    // (Centred: the row's middle on the screen's.)
+    const left = xs[0] - radius(items[0]); const right = xs[xs.length - 1] + radius(items[items.length - 1]);
+    const centreBy = 640 - (left + right) / 2;
+    for (let i = 0; i < xs.length; i++) xs[i] += centreBy;
+    items.x = xs;
+    const want = { x: xs[pick], r: radius(items[pick]) + 3 };
     if (!glide || opts.motion === false) glide = { ...want };
-    else if (!fromGlide && (glide.x !== want.x || glide.w !== want.w)) {
-      // Move there over a few frames.
+    else if (!fromGlide && (glide.x !== want.x || glide.r !== want.r)) {
       clearInterval(glideTimer);
       const from = { ...glide }; let f = 0;
       glideTimer = setInterval(() => {
-        f += 1; const t = 1 - (1 - f / 4) ** 2; // (eases out)
-        glide = { x: from.x + (want.x - from.x) * t, w: from.w + (want.w - from.w) * t };
-        if (f >= 4) { clearInterval(glideTimer); glide = { ...want }; }
+        f += 1; const t = 1 - (1 - f / 5) ** 3; // (eases out)
+        glide = { x: from.x + (want.x - from.x) * t, r: from.r + (want.r - from.r) * t };
+        if (f >= 5) { clearInterval(glideTimer); glide = { ...want }; }
         if (mode !== 'normal') drawMenu(true);
-      }, 30);
+      }, 24);
     }
     const dimAll = mode !== 'menu';
+    // Unlit: dark glass with a hairline edge, so they show on any picture.
     items.forEach((id, i) => {
-      if (!(i === pick)) out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.surface}&\\1a&H${dimAll ? 'A0' : '30'}&\\p1}${roundRect(xs[i], y, widths[i], PH, 13)}{\\p0}`);
+      out.push(fill(circle(xs[i], ROW, radius(id)), '000000', dimAll ? '&HA8&' : '&H80&'));
+      out.push(fill(`${circle(xs[i], ROW, radius(id))} ${circleBack(xs[i], ROW, radius(id) - 1)}`, C.white, dimAll ? '&HE8&' : '&HD0&'));
     });
-    // The light: a soft glow, then the pill.
-    out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\blur8\\1c&H${C.focus}&\\1a&HA0&\\p1}${roundRect(glide.x - 3, y - 3, glide.w + 6, PH + 6, 16)}{\\p0}`);
-    out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.focus}&\\p1}${roundRect(glide.x - 2, y - 2, glide.w + 4, PH + 4, 15)}{\\p0}`);
+    // The light: a soft glow, then the solid circle.
+    if (!dimAll || mode === 'playhead') {
+      out.push(fill(circle(glide.x, ROW, glide.r + 4), C.white, '&HC8&', '\\blur8'));
+      out.push(fill(circle(glide.x, ROW, glide.r), C.white));
+    }
     items.forEach((id, i) => {
-      const on = i === pick; const dim = dimAll && !on;
-      const col = on ? C.onFocus : C.text; const a = dim ? '&H90&' : '&H00&';
-      const ic = iconOf(id);
-      const tx = xs[i] + PAD + (ic ? IW + 7 : 0);
-      if (ic) out.push(icon(ic, xs[i] + PAD, y + (PH - IW) / 2, col, a, IW / 20));
-      out.push(`{\\an4\\pos(${Math.round(tx)},${y + PH / 2})\\bord0\\shad0\\fs${FS}\\b1\\1c&H${col}&\\alpha${a}}${escapeAss(labelOf(id))}`);
+      const on = i === pick && (!dimAll || mode === 'playhead');
+      const size = id === 'pause' ? 26 : 22;
+      out.push(icon(iconOf(id), xs[i] - size / 2, ROW - size / 2, on ? C.ink : C.white, on ? '&H00&' : (dimAll ? '&HA0&' : '&H18&'), size));
     });
-    const hint = mode === 'playhead' ? '◀ ▶ move (hold to go faster)   A  jump there   B  put it back'
-      : mode === 'list' ? '▲ ▼ choose   A  pick   B  back' : mode === 'qr' ? 'B  back'
-        : '◀ ▶ choose   A  pick   B  close   ·   hold L2 / R2 for every control';
-    out.push(`{\\an5\\pos(640,${Y0 + H - 24})\\bord0\\shad0\\fs16\\1c&H${C.muted}&}${escapeAss(hint)}`);
+    if (!dimAll || mode === 'playhead') out.push(text(labelOf(items[pick]), { x: glide.x, y: ROW + radius(items[pick]) + 17, an: 5, fs: 17, w: 600 }));
     draw(MENU_ID, out.join('\n'));
   }
 
-  // ---- a short list over the menu (subtitles, audio, speakers, picture)
+  // ---- a list sliding in from the right (subtitles, audio, speakers, picture)
+  const SHOW_ROWS = 8;
   function drawList() {
     if (mode !== 'list' || !list) { if (mode !== 'qr') draw(POP_ID, null); return; }
-    const FS = 21; const LINE = 40;
-    const w = Math.max(220, ...list.options.map((o) => textWidth(o.label, FS) + 70), textWidth(list.title, 18) + 40);
-    const h = 52 + list.options.length * LINE;
-    const cx = (items.x && items.x[pick]) || 640;
-    const x0 = Math.max(40, Math.min(1240 - w, cx - w / 2));
-    const y0 = 720 - 40 - MENU_H - 16 - h;
-    const out = [panel(x0, y0, w, h, 18, 1, 0x10)];
-    out.push(`{\\an4\\pos(${x0 + 22},${y0 + 26})\\bord0\\shad0\\fs18\\1c&H${C.muted}&}${escapeAss(list.title)}`);
-    list.options.forEach((o, i) => {
-      const y = y0 + 46 + i * LINE;
-      const on = i === list.at;
-      if (on) out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.focus}&\\p1}${roundRect(x0 + 10, y, w - 20, LINE - 4, 10)}{\\p0}`);
-      // The one in use: a dot in the accent colour.
-      if (o.on) out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${on ? C.onFocus : C.accent}&\\p1}${roundRect(x0 + 24, y + (LINE - 4) / 2 - 4, 8, 8, 4)}{\\p0}`);
-      out.push(`{\\an4\\pos(${x0 + 42},${y + (LINE - 4) / 2})\\bord0\\shad0\\fs${FS}${on ? '\\b1' : ''}\\1c&H${on ? C.onFocus : C.text}&}${escapeAss(o.label)}`);
+    const W = 440; const x0 = 1280 - W; const ROWH = 58; const y0 = 150;
+    const out = [fill(roundRect(x0 - 40, -20, 60, 760, 0), '000000', '&H70&', '\\blur24'),
+      fill(roundRect(x0, -20, W + 20, 760, 0), C.glass, '&H04&'),
+      fill(roundRect(x0, -20, 1, 760, 0), C.white, '&HE0&')];
+    out.push(text(list.title, { x: x0 + 44, y: 96, an: 4, fs: 30, w: 700, font: DISPLAY }));
+    // (A long list scrolls: the chosen one stays in view.)
+    const first = Math.max(0, Math.min(list.at - Math.floor(SHOW_ROWS / 2), list.options.length - SHOW_ROWS));
+    list.options.slice(first, first + SHOW_ROWS).forEach((o, j) => {
+      const i = first + j; const y = y0 + j * ROWH; const on = i === list.at;
+      if (on) out.push(fill(roundRect(x0 + 24, y, W - 48, ROWH - 8, 14), C.white));
+      const maxW = W - 48 - 80;
+      let label = o.label; while (label.length > 4 && textWidth(label, 21, on ? 600 : 500) > maxW) label = label.slice(0, -2);
+      if (label !== o.label) label = `${label.trimEnd()}…`;
+      out.push(text(label, { halo: !on, x: x0 + 46, y: y + (ROWH - 8) / 2, an: 4, fs: 21, w: on ? 600 : 500, color: on ? C.ink : C.white, a: on ? '&H00&' : '&H20&' }));
+      // The one in use: a tick.
+      if (o.on) out.push(icon('check', x0 + W - 24 - 44, y + (ROWH - 8) / 2 - 12, on ? C.ink : C.accent, '&H00&', 24));
     });
+    if (first > 0) out.push(icon('up', x0 + W / 2 - 9, y0 - 26, C.white, '&H80&', 18));
+    if (first + SHOW_ROWS < list.options.length) out.push(icon('down', x0 + W / 2 - 9, y0 + SHOW_ROWS * ROWH - 2, C.white, '&H80&', 18));
+    out.push(hints([[['▲', '▼'], 'Choose'], [['A'], 'Select'], [['B'], 'Back']], x0 + W / 2, 676, 1, 22));
     draw(POP_ID, out.join('\n'));
   }
 
@@ -202,7 +186,7 @@ function createControls(opts) {
   function qrDrawing(url, x0, y0, size) {
     const q = QRCode.create(url, { errorCorrectionLevel: 'M' });
     const n = q.modules.size; const data = q.modules.data;
-    const cell = Math.floor((size - 24) / n); const off = (size - cell * n) / 2;
+    const cell = Math.floor((size - 28) / n); const off = (size - cell * n) / 2;
     const parts = [];
     for (let r = 0; r < n; r++) {
       let c = 0;
@@ -214,22 +198,22 @@ function createControls(opts) {
         c = e;
       }
     }
-    return [`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&HFFFFFF&\\p1}${roundRect(x0, y0, size, size, 14)}{\\p0}`,
-      `{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H100B0B&\\p1}${parts.join(' ')}{\\p0}`].join('\n');
+    return [fill(roundRect(x0, y0, size, size, 18), 'FFFFFF'), fill(parts.join(' '), '100B0B')].join('\n');
   }
   async function showQr() {
     const links = (await Promise.resolve(opts.links()).catch(() => [])) || [];
     if (mode !== 'menu') return;
     if (!links.length) { say('No TMDB or IMDb page known for this one'); return; }
-    const SIZE = 250; const GAP = 60;
-    const w = links.length * SIZE + (links.length - 1) * GAP + 80; const h = SIZE + 120;
-    const x0 = (1280 - w) / 2; const y0 = 720 - 40 - MENU_H - 16 - h;
-    const out = [panel(x0, y0, w, h, 20, 1, 0x08),
-      `{\\an5\\pos(640,${y0 + 26})\\bord0\\shad0\\fs19\\1c&H${C.muted}&}Open on your phone: point its camera at a code`];
+    const SIZE = 240; const GAP = 56;
+    const w = links.length * SIZE + (links.length - 1) * GAP + 112; const h = SIZE + 190;
+    const x0 = (1280 - w) / 2; const y0 = Math.round((560 - h) / 2) + 10;
+    const out = [fill('m -20 -20 l 1300 -20 l 1300 740 l -20 740', '000000', '&H70&'), panel(x0, y0, w, h, 28, 1, 0x0C)];
+    out.push(text('Open on your phone', { x: 640, y: y0 + 48, an: 5, fs: 28, w: 700, font: DISPLAY }));
+    out.push(text('Point your phone\'s camera at a code', { x: 640, y: y0 + 82, an: 5, fs: 18, w: 500, color: C.dim }));
     links.forEach((l, i) => {
-      const x = x0 + 40 + i * (SIZE + GAP);
-      out.push(qrDrawing(l.url, x, y0 + 48, SIZE));
-      out.push(`{\\an5\\pos(${x + SIZE / 2},${y0 + 48 + SIZE + 26})\\bord0\\shad0\\fs22\\b1\\1c&H${C.text}&}${escapeAss(l.name)}`);
+      const x = x0 + 56 + i * (SIZE + GAP);
+      out.push(qrDrawing(l.url, x, y0 + 112, SIZE));
+      out.push(text(l.name, { x: x + SIZE / 2, y: y0 + 112 + SIZE + 30, an: 5, fs: 21, w: 600 }));
     });
     qr = out.join('\n');
     mode = 'qr';

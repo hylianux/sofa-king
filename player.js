@@ -54,21 +54,39 @@ const soundName = (v) => (SOUND_CHOICES.find((c) => c.value === v) || SOUND_CHOI
 // mpv doesn't, and mpv refuses to start at all when given an option it doesn't know). Asked once for
 // each way of starting mpv, in the background. When it can't, the app reads the controller and
 // passes each button on to mpv by name (see press() below), so your mpv buttons still work.
-const gamepadSupport = new Map();
-function canGamepad(how) {
+// (The options this mpv knows, asked once for each way of starting it: mpv --list-options.)
+const optionLists = new Map();
+function mpvOptions(how) {
   const key = [how.cmd, ...how.args].join(' ');
-  if (!gamepadSupport.has(key)) {
-    gamepadSupport.set(key, new Promise((resolve) => {
+  if (!optionLists.has(key)) {
+    optionLists.set(key, new Promise((resolve) => {
       let out = '';
       let child;
-      try { child = spawn(how.cmd, [...how.args, '--list-options'], { stdio: ['ignore', 'pipe', 'ignore'], env: require('./apps').cleanEnv() }); } catch { resolve(false); return; }
-      const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } resolve(false); }, 10000);
+      try { child = spawn(how.cmd, [...how.args, '--list-options'], { stdio: ['ignore', 'pipe', 'ignore'], env: require('./apps').cleanEnv() }); } catch { resolve(''); return; }
+      const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } resolve(out); }, 10000);
       child.stdout.on('data', (c) => { out += c; });
-      child.on('error', () => { clearTimeout(timer); resolve(false); });
-      child.on('close', () => { clearTimeout(timer); resolve(/--input-gamepad\b/.test(out)); });
+      child.on('error', () => { clearTimeout(timer); resolve(''); });
+      child.on('close', () => { clearTimeout(timer); resolve(out); });
     }));
   }
-  return gamepadSupport.get(key);
+  return optionLists.get(key);
+}
+const canGamepad = (how) => mpvOptions(how).then((out) => /--input-gamepad\b/.test(out));
+
+// The menus' lettering (Inter, in fonts/inter), for mpv's --osd-fonts-dir (mpv 0.38 and later).
+// Flathub's mpv can't see the app's own folder, so it gets a copy in the folder they share.
+const FONT_DIR = path.join(__dirname, 'fonts', 'inter');
+function fontsFor(how) {
+  if (how.via !== 'flatpak') return FONT_DIR;
+  const dir = path.join(sharedDir(how.via), 'sofa-king-fonts');
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of fs.readdirSync(FONT_DIR).filter((n) => n.endsWith('.ttf'))) {
+      const to = path.join(dir, f);
+      if (!fs.existsSync(to) || fs.statSync(to).size !== fs.statSync(path.join(FONT_DIR, f)).size) fs.copyFileSync(path.join(FONT_DIR, f), to);
+    }
+  } catch { return null; }
+  return dir;
 }
 
 // How far each skip button goes, in seconds (Settings → Servers → When playing in mpv).
@@ -97,89 +115,61 @@ function sharedDir(via) {
   return dir;
 }
 
-const { escapeAss, roundRect, alpha, capWidth, C, setColors, panel, scrim } = require('./osd');
+const { escapeAss, alpha, C, setColors, panel, scrimBottom, text, textWidth, badge, topBar, progress, FONT } = require('./osd');
 
-// ------------------------------------------------------------------ the buttons along the bottom
+// ------------------------------------------------------------------ the buttons, as a grid
 //
-// A panel drawn with mpv's osd-overlay (shapes and styled text on a 1280×720 canvas): each button
-// as a keycap with what it does beside it, four to a line, and how to bring it back underneath.
-// items: [{ keys: ['A'], label: 'Pause' }]. k: 0..1, how far it has faded in.
+// Each button as a controller badge with what it does beside it, four to a line, on the darkening
+// that rises from the bottom (osd.js). items: [{ keys: ['A'], label: 'Pause' }]. bottom: the grid's
+// lowest line. k: 0..1, how far it has faded in.
+function buttonGrid(items, bottom, k) {
+  const COLS = 4; const CELL = 288; const LINE = 46;
+  const rows = Math.ceil(items.length / COLS);
+  const out = [];
+  items.forEach((it, i) => {
+    let x = 64 + (i % COLS) * CELL;
+    const y = bottom - (rows - 1 - Math.floor(i / COLS)) * LINE;
+    for (const key of it.keys) { const b = badge(key, x, y, k, 28); out.push(b.ass); x += b.w + 6; }
+    out.push(text(it.label, { x: x + 6, y, an: 4, fs: 19, w: 500, a: alpha(0x00, k) }));
+  });
+  return { ass: out.join('\n'), top: bottom - (rows - 1) * LINE - 14 };
+}
 
+// The buttons along the bottom (when mpv reads the controller itself): the grid, and how to bring
+// it back underneath. Rises a little as it fades in.
 function helpPanel(items, footer, k) {
-  const COLS = 4;
-  const CELL = 272;
-  const LINE = 46;
-  const rows = Math.ceil(items.length / COLS);
-  const w = CELL * Math.min(COLS, items.length) + 40;
-  const h = 26 + rows * LINE + (footer ? 34 : 6);
-  const x0 = (1280 - w) / 2;
-  const y0 = 720 - 34 - h + Math.round((1 - k) * 10); // (rises a little as it fades in)
-  const out = [panel(x0, y0, w, h, 18, k, 0x28)];
-  items.forEach((it, i) => {
-    let x = x0 + 22 + (i % COLS) * CELL;
-    const y = y0 + 22 + Math.floor(i / COLS) * LINE + 15;
-    for (const key of it.keys) {
-      const cw = capWidth(key);
-      out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.text}&\\1a${alpha(0x00, k)}\\p1}${roundRect(x, y - 15, cw, 30, 8)}{\\p0}`);
-      out.push(`{\\an5\\pos(${Math.round(x + cw / 2)},${y})\\bord0\\shad0\\fs18\\b1\\1c&H${C.bg}&\\alpha${alpha(0x00, k)}}${escapeAss(key)}`);
-      x += cw + 6;
-    }
-    out.push(`{\\an4\\pos(${Math.round(x + 6)},${y})\\bord0\\shad0\\fs21\\1c&H${C.text}&\\alpha${alpha(0x00, k)}}${escapeAss(it.label)}`);
-  });
-  if (footer) out.push(`{\\an5\\pos(640,${y0 + h - 22})\\bord0\\shad0\\fs17\\1c&H${C.muted}&\\alpha${alpha(0x00, k)}}${escapeAss(footer)}`);
+  const lift = Math.round((1 - k) * 10);
+  const grid = buttonGrid(items, 640 + lift, k);
+  const out = [scrimBottom(grid.top - 140, k), grid.ass];
+  if (footer) out.push(text(footer, { x: 640, y: 690 + lift, an: 5, fs: 16, w: 500, color: C.dim, a: alpha(0x00, k) }));
   return out.join('\n');
 }
 
-// The trigger menu (while L2 or R2 is held): what's playing and how far in, then every button as a
-// keycap with what it does, and how to lock it. Sits on a soft shadow, with a thin line of light
-// along its top edge. info: { title, position, duration }.
+// The trigger menu (while L2 or R2 is held): what's playing at the top, the progress at the
+// bottom (as in the menu), and every button between, as a badge with what it does.
+// info: { title, kind, position, duration }.
 function triggerPanel(items, footer, info, k) {
-  const COLS = 4;
-  const CELL = 272;
-  const LINE = 46;
-  const rows = Math.ceil(items.length / COLS);
-  const w = CELL * COLS + 40;
-  const head = 64;
-  const h = head + 14 + rows * LINE + (footer ? 38 : 10);
-  const x0 = (1280 - w) / 2;
-  const y0 = 720 - 34 - h + Math.round((1 - k) * 14); // (rises a little as it fades in)
-  const clock = (t) => { t = Math.max(0, Math.round(t || 0)); const hh = Math.floor(t / 3600); const m = Math.floor((t % 3600) / 60); const x = t % 60; return hh ? `${hh}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
-  const out = [scrim(y0 - 90, k), panel(x0, y0, w, h, 20, k, 0x18)];
-  // What's playing, the time, and a thin progress line.
-  out.push(`{\\an4\\pos(${x0 + 24},${y0 + 28})\\bord0\\shad0\\fs22\\b1\\1c&H${C.text}&\\alpha${alpha(0x00, k)}}${escapeAss(String(info.title || '').slice(0, 64))}`);
-  if (info.duration > 0) {
-    out.push(`{\\an6\\pos(${x0 + w - 24},${y0 + 28})\\bord0\\shad0\\fs19\\1c&H${C.muted}&\\alpha${alpha(0x00, k)}}${clock(info.position)} / ${clock(info.duration)}`);
-    const bx = x0 + 24; const bw = w - 48; const by = y0 + 50; const f = Math.max(0, Math.min(1, (info.position || 0) / info.duration));
-    out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.line}&\\1a${alpha(0x00, k)}\\p1}${roundRect(bx, by, bw, 4, 2)}{\\p0}`);
-    out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.accent}&\\1a${alpha(0x00, k)}\\p1}${roundRect(bx, by, Math.max(4, bw * f), 4, 2)}{\\p0}`);
-  }
-  out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.text}&\\1a${alpha(0xE6, k)}\\p1}${roundRect(x0 + 20, y0 + head, w - 40, 1, 0)}{\\p0}`);
-  items.forEach((it, i) => {
-    let x = x0 + 22 + (i % COLS) * CELL;
-    const y = y0 + head + 14 + Math.floor(i / COLS) * LINE + 15;
-    for (const key of it.keys) {
-      const cw = capWidth(key);
-      // A keycap: a darker edge under a light top, so it looks pressable.
-      out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.muted}&\\1a${alpha(0x00, k)}\\p1}${roundRect(x, y - 14, cw, 31, 8)}{\\p0}`);
-      out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H${C.text}&\\1a${alpha(0x00, k)}\\p1}${roundRect(x, y - 15, cw, 28, 8)}{\\p0}`);
-      out.push(`{\\an5\\pos(${Math.round(x + cw / 2)},${y - 1})\\bord0\\shad0\\fs18\\b1\\1c&H${C.bg}&\\alpha${alpha(0x00, k)}}${escapeAss(key)}`);
-      x += cw + 6;
-    }
-    out.push(`{\\an4\\pos(${Math.round(x + 6)},${y})\\bord0\\shad0\\fs21\\1c&H${C.text}&\\alpha${alpha(0x00, k)}}${escapeAss(it.label)}`);
-  });
-  if (footer) out.push(`{\\an5\\pos(640,${y0 + h - 22})\\bord0\\shad0\\fs17\\1c&H${C.muted}&\\alpha${alpha(0x00, k)}}${escapeAss(footer)}`);
+  const hasBar = info.duration > 0 && info.kind !== 'live' && info.kind !== 'station';
+  const grid = buttonGrid(items, hasBar ? 532 : 610, k);
+  // (The whole picture dims a little behind it, as an info panel does in other players.)
+  const out = [`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\1a${alpha(0xA0, k)}\\p1}m -20 -20 l 1300 -20 l 1300 740 l -20 740{\\p0}`, topBar(info, k), scrimBottom(grid.top - 170, k), grid.ass];
+  if (hasBar) out.push(progress(info, 584, k));
+  if (footer) out.push(text(footer, { x: 640, y: 690, an: 5, fs: 16, w: 500, color: C.dim, a: alpha(0x00, k) }));
   return out.join('\n');
 }
 
-// A small note at the top in the same style (the speaker layout you just picked).
+// A short note at the top (the speaker layout you just picked): a pill of dark glass.
 function toastPanel(lines, k) {
-  const wide = Math.max(...lines.map((l, i) => l.length * (i ? 9.5 : 12.5)));
-  const w = Math.min(1100, Math.max(260, wide + 56));
-  const h = 30 + lines.length * 30;
+  const widths = lines.map((l, i) => textWidth(l, i ? 17 : 22, i ? 500 : 600));
+  const w = Math.min(1100, Math.max(240, ...widths) + 64);
+  const h = lines.length > 1 ? 30 + lines.length * 27 : 54;
   const x0 = (1280 - w) / 2;
-  const y0 = 40 - Math.round((1 - k) * 10);
-  const out = [panel(x0, y0, w, h, 18, k, 0x28)];
-  lines.forEach((l, i) => out.push(`{\\an5\\pos(640,${y0 + 30 + i * 30})\\bord0\\shad0\\fs${i ? 18 : 24}${i ? '' : '\\b1'}\\1c&H${i ? C.muted : C.text}&\\alpha${alpha(0x00, k)}}${escapeAss(l)}`));
+  const y0 = 36 - Math.round((1 - k) * 10);
+  const out = [panel(x0, y0, w, h, lines.length > 1 ? 22 : 27, k, 0x14)];
+  lines.forEach((l, i) => out.push(text(l, {
+    x: 640, y: lines.length > 1 ? y0 + 29 + i * 27 : y0 + h / 2, an: 5, fs: i ? 17 : 22, w: i ? 500 : 600,
+    color: i ? C.dim : C.white, a: alpha(0x00, k),
+  })));
   return out.join('\n');
 }
 
@@ -447,7 +437,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     clearInterval(triggerTick); triggerTick = null;
     if (!on) { hidePanel(HELP_ID); return; }
     hidePanel(TOAST_ID);
-    const draw = () => showPanel(HELP_ID, (k) => triggerPanel(help, helpFooter, { title: state.title, position: state.position, duration: kind === 'live' || kind === 'station' ? 0 : state.duration }, k), 0);
+    const draw = () => showPanel(HELP_ID, (k) => triggerPanel(help, helpFooter, { title: state.title, kind, position: state.position, duration: kind === 'live' || kind === 'station' ? 0 : state.duration }, k), 0);
     draw();
     triggerTick = setInterval(draw, 1000);
   }
@@ -584,8 +574,11 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     graphNow = visuals.graphFor(visualNow, p || null);
     args.splice(args.indexOf(`--playlist-start=${startIndex}`), 0, `--lavfi-complex=${graphNow}`);
   }
-  Promise.all([controls ? true : canGamepad(how), visualStart()]).then(([pad]) => {
+  Promise.all([controls ? true : canGamepad(how), visualStart(), mpvOptions(how)]).then(([pad, , known]) => {
     if (finished) return;
+    // The menus' lettering, when this mpv can be given fonts (older ones keep their own).
+    const fonts = /--osd-fonts-dir\b/.test(known) ? fontsFor(how) : null;
+    if (fonts) args.splice(how.args.length, 0, `--osd-fonts-dir=${fonts}`, `--osd-font=${FONT}`);
     if (controls) { if (onPadless) onPadless(); } // (the app reads the controller and drives mpv)
     else if (pad) args.splice(how.args.length, 0, '--input-gamepad=yes');
     else { if (log) log.debug('[mpv] this mpv can\'t read the controller itself: the app passes buttons on'); if (onPadless) onPadless(); }

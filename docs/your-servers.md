@@ -47,9 +47,9 @@ How to control it:
 
 mpv's volume only changes this way: the keyboard's volume keys, the mouse wheel and Steam's *Steam button + stick* shortcut change your computer's volume as usual, and leave mpv's alone. Let go and the panel goes. **Trigger lock:** press L2 and R2 together, and the buttons keep working this way with nothing held and no panel in the way; press both again to go back.
 
-**The menu** (▲ or Start) runs along the bottom, with what's playing and how far in. **◀ ▶** choose (while it's up they only choose: nothing skips behind it), **A** picks, **B** closes it (without stopping).
+**The menu** (▲ or Start) looks like a streaming app's: the picture darkens softly at the top and bottom, the title sits at the top left (an episode's show, with the episode under it), the time and when it'll end at the top right, and a progress bar runs across the bottom with the time so far and the time left. Under it, a row of round buttons; the lit one says what it is. **◀ ▶** choose (while it's up they only choose: nothing skips behind it), **A** picks, **B** closes it (without stopping). Subtitles, audio, speakers and the music picture open as a list down the right-hand side, with a tick by the one in use.
 
-Both menus, and everything else the app draws over mpv, take their colours from your theme (Settings → Look), so they match the rest of the app.
+Everything the app draws over mpv uses the Inter typeface (it comes with the app; mpv older than 0.38 uses its own font instead) and your theme's highlight colour on the progress bar (Settings → Look).
 
 - **Playhead:** **◀ ▶** move a marker along the bar, faster the longer you hold, showing the time you'd land on. **A** jumps there; **B** leaves it where it was.
 - **Play / Pause, Skip intro, Previous, Next, Stop.**
