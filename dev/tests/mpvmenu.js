@@ -13,8 +13,10 @@ const OUT = path.join(__dirname, 'out', 'mpvmenu.txt'); const log = []; const sa
 const FILM = path.join(UD, 'film.mkv');
 fs.writeFileSync(path.join(UD, 'en.srt'), '1\n00:00:00,000 --> 00:09:00,000\nHello\n');
 fs.writeFileSync(path.join(UD, 'fr.srt'), '1\n00:00:00,000 --> 00:09:00,000\nBonjour\n');
+// (Chapters, so the progress line shows its gaps: at 1:30, 4:00 and 7:20.)
+fs.writeFileSync(path.join(UD, 'chapters.txt'), ';FFMETADATA1\n' + [[0, 90], [90, 240], [240, 440], [440, 600]].map(([a, b], i) => `[CHAPTER]\nTIMEBASE=1/1\nSTART=${a}\nEND=${b}\ntitle=Part ${i + 1}\n`).join(''));
 execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'smptehdbars=s=640x360:r=24', '-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=48000',
-  '-i', path.join(UD, 'en.srt'), '-i', path.join(UD, 'fr.srt'), '-map', '0', '-map', '1', '-map', '2', '-map', '3', '-metadata:s:s:0', 'language=eng', '-metadata:s:s:1', 'language=fra',
+  '-i', path.join(UD, 'en.srt'), '-i', path.join(UD, 'fr.srt'), '-f', 'ffmetadata', '-i', path.join(UD, 'chapters.txt'), '-map', '0', '-map', '1', '-map', '2', '-map', '3', '-map_chapters', '4', '-metadata:s:s:0', 'language=eng', '-metadata:s:s:1', 'language=fra',
   '-t', '600', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '24', '-c:a', 'aac', '-c:s', 'srt', '-shortest', FILM]);
 process.env.JF_VIDEO_FILE = FILM;
 fs.writeFileSync(path.join(UD, 'config.json'), JSON.stringify({
@@ -64,7 +66,9 @@ app.whenReady().then(async () => {
   await tap(RIGHT, 600); const p1 = await pos();
   await tap(UP); const v1 = await ask(['get_property', 'volume']);
   await pad(L2, 'up', 500);
-  await tap(RIGHT, 600); const p2 = await pos(); await shot('plain');
+  await tap(RIGHT, 600); const p2 = await pos(); await shot('plain'); const subSeek = await ask(['get_property', 'sub-pos']);
+  await new Promise((r) => setTimeout(r, 2500)); const subAfter = await ask(['get_property', 'sub-pos']);
+  say(`skipping: mpv's own bar off (${await ask(['get_property', 'osd-bar'])}), subtitles up ${subSeek} then back ${subAfter}`, (await ask(['get_property', 'osd-bar'])) === false && subSeek < 100 && subAfter === 100 ? 'PASS' : 'FAIL');
   say(`holding L2: ▶ ${p0}→${p1}, ▲ volume 50→${v1}; let go, ▶ ${p1}→${p2} (still ahead 30)`, p1 - p0 === 30 && v1 === 55 && p2 - p1 >= 30 && p2 - p1 < 33 ? 'PASS' : 'FAIL');
   // ▲ opens the menu; while it's up ◀ ▶ only choose (nothing skips), and B only closes it.
   await tap(UP, 500); const q0 = await pos();
@@ -85,6 +89,7 @@ app.whenReady().then(async () => {
 
   // The menu (▲): Playhead first. A, ▶ three times, A: half a minute on.
   await tap(UP, 500); await shot('menu');
+  say(`menu: subtitles lifted to ${await ask(['get_property', 'sub-pos'])}`, (await ask(['get_property', 'sub-pos'])) < 100 ? 'PASS' : 'FAIL');
   p0 = await pos();
   await tap(A); await tap(RIGHT); await tap(RIGHT); await tap(RIGHT, 400); await shot('playhead');
   const stayed = await pos();

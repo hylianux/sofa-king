@@ -36,7 +36,7 @@ const MPV_COMMANDS = {
   fwd60: 'seek 60',
   volup: 'add volume 5',
   voldown: 'add volume -5',
-  time: 'show-progress; script-message tv-overlay-help', // the time, and the buttons along the bottom
+  time: 'script-message tv-overlay-time; script-message tv-overlay-help', // the time, and the buttons along the bottom
   sound: 'script-message tv-overlay-sound', // speakers: automatic, stereo, 5.1, 7.1
   visual: 'script-message tv-overlay-visual', // music and radio: the next picture (visualiser)
 };
@@ -115,7 +115,7 @@ function sharedDir(via) {
   return dir;
 }
 
-const { escapeAss, alpha, C, setColors, panel, scrimBottom, text, textWidth, badge, topBar, progress, FONT } = require('./osd');
+const { escapeAss, alpha, C, setColors, panel, scrimBottom, text, textWidth, badge, topBar, progress, seekPanel, FONT } = require('./osd');
 
 // ------------------------------------------------------------------ the buttons, as a grid
 //
@@ -279,6 +279,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     ...screenArgs, // the same screen as the TV app
     '--ontop', // above the TV app, which waits full screen underneath (and is there when mpv closes)
     '--force-window=immediate',
+    '--osd-bar=no', // (mpv's own seek bar: the app draws its own, see showSeek)
     `--input-conf=${confPath}`,
     `--input-ipc-server=${socketPath}`,
     // Jellyfin needs its token on every request; live channels from other places must not get it.
@@ -318,6 +319,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       else if (msg.name === 'duration' && typeof msg.data === 'number') state.duration = msg.data;
       else if (msg.name === 'volume') { if (typeof msg.data === 'number' && onVolume) onVolume(Math.round(msg.data)); return; }
       else if (msg.name === 'media-title') { state.title = typeof msg.data === 'string' ? msg.data : ''; return; }
+      else if (msg.name === 'chapter-list') { state.chapters = Array.isArray(msg.data) ? msg.data.map((c) => c && c.time).filter((t) => typeof t === 'number') : []; return; }
       else if (msg.name === 'height') state.height = typeof msg.data === 'number' ? msg.data : null;
       else if (msg.name === 'metadata') { if (onMetadata) onMetadata(msg.data && typeof msg.data === 'object' ? msg.data : {}); return; }
       else if (msg.name === 'playlist-pos' && typeof msg.data === 'number' && msg.data >= 0) {
@@ -343,8 +345,11 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
         onFileEnd(current, msg.reason, state.position, state.duration);
         current = null;
       }
+    } else if (msg.event === 'seek') {
+      showSeek(1800);
     } else if (msg.event === 'client-message') {
       const args = msg.args || [];
+      if (args[0] === 'tv-overlay-time') return showSeek(4000, true);
       if (args[0] === 'tv-overlay-help') return showHelp(state.paused ? 0 : HELP_MS);
       if (args[0] === 'tv-overlay-sound') return nextSound();
       if (args[0] === 'tv-overlay-visual') return nextVisual();
@@ -358,7 +363,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       visualLoaded(current);
       if (current != null && onPlaying) onPlaying(current);
     }
-  }, ['media-title', 'volume', ...(onMetadata ? ['metadata'] : [])]);
+  }, ['media-title', 'volume', 'chapter-list', ...(onMetadata ? ['metadata'] : [])]);
 
   // While a file (or a live channel) is opening, a little animation, so you know it's coming.
   // Drawn with mpv's osd-overlay (styled text straight to the screen). show-text can't be used for
@@ -431,13 +436,44 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     showPanel(HELP_ID, (k) => helpPanel(help, helpFooter, k), ms);
   }
   function hideHelp() { hidePanel(HELP_ID); }
+  // After skipping (and the time button): the progress line for a moment, kept up to date, in
+  // place of mpv's own bar. Not while the menu or the trigger menu already shows it.
+  // Subtitles move up while controls are along the bottom (and back down after), so the two
+  // don't sit on top of each other. who: what's showing ('seek', 'menu'). (Not the trigger menu: it leaves them room at the bottom.)
+  const subLift = new Set(); let lifted = false; let subBase = null;
+  async function liftSubs(who, on) {
+    if (on) subLift.add(who); else subLift.delete(who);
+    const want = subLift.size > 0;
+    if (want === lifted) return;
+    lifted = want;
+    if (subBase == null) { const v = await ipc.ask(['get_property', 'sub-pos']); subBase = typeof v === 'number' ? v : 100; }
+    ipc.send(['set_property', 'sub-pos', lifted ? Math.min(subBase, 74) : subBase]);
+  }
+  const SEEK_ID = 64;
+  let seekTick = null; let seekEnd = 0;
+  const seekInfo = () => ({ title: state.title, kind, position: state.position, duration: state.duration, chapters: state.chapters });
+  function showSeek(ms, always = false) {
+    if (kind === 'live' || kind === 'station' || !(state.duration > 0)) return;
+    if (triggerTick || (controls && controls.mode !== 'normal')) return;
+    if (!always && !controls && panels.get(HELP_ID) && panels.get(HELP_ID).k > 0) return;
+    seekEnd = Date.now() + ms;
+    showPanel(SEEK_ID, (k) => seekPanel(seekInfo(), k), ms);
+    liftSubs('seek', true);
+    clearInterval(seekTick);
+    seekTick = setInterval(() => {
+      if (Date.now() > seekEnd) { clearInterval(seekTick); seekTick = null; liftSubs('seek', false); return; }
+      const p = panels.get(SEEK_ID); if (p && p.k >= 1) drawPanel(SEEK_ID, p);
+    }, 250);
+  }
+  function hideSeek() { clearInterval(seekTick); seekTick = null; hidePanel(SEEK_ID); liftSubs('seek', false); }
+
   // The trigger menu: the same place as the button panel, kept up to date while it's showing.
   let triggerTick = null;
   function showTrigger(on) {
     clearInterval(triggerTick); triggerTick = null;
     if (!on) { hidePanel(HELP_ID); return; }
-    hidePanel(TOAST_ID);
-    const draw = () => showPanel(HELP_ID, (k) => triggerPanel(help, helpFooter, { title: state.title, kind, position: state.position, duration: kind === 'live' || kind === 'station' ? 0 : state.duration }, k), 0);
+    hidePanel(TOAST_ID); hideSeek();
+    const draw = () => showPanel(HELP_ID, (k) => triggerPanel(help, helpFooter, { title: state.title, kind, position: state.position, duration: kind === 'live' || kind === 'station' ? 0 : state.duration, chapters: state.chapters }, k), 0);
     draw();
     triggerTick = setInterval(draw, 1000);
   }
@@ -554,6 +590,8 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     setVisual,
     links: links ? () => links(current != null ? current : state.index) : null,
     hideHelp,
+    hideSeek,
+    liftSubs,
     showTrigger,
     motion,
     toast: (lines) => showPanel(TOAST_ID, (k) => toastPanel(lines, k), 3000),

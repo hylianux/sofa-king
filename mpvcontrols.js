@@ -98,7 +98,7 @@ function createControls(opts) {
   const GROUP = { playhead: 0, pause: 1, skip: 1, prev: 1, next: 1, whatson: 1, subs: 2, audio: 2, speakers: 2, picture: 2, qr: 2, stop: 3 };
   const circleBack = (cx, cy, r) => roundRectBack(cx - r, cy - r, 2 * r, 2 * r, r);
   const BAR_Y = 584; const ROW = 646;
-  const info = () => ({ title: opts.title(), kind, position: state.position, duration: state.duration });
+  const info = () => ({ title: opts.title(), kind, position: state.position, duration: state.duration, chapters: state.chapters });
   const MENU_HINTS = { // (the plain menu needs none: the lit button says what it is)
     playhead: [[['◀', '▶'], 'Move (hold to go faster)'], [['A'], 'Jump there'], [['B'], 'Put it back']],
     qr: [[['B'], 'Back']],
@@ -261,6 +261,8 @@ function createControls(opts) {
   }
 
   function open() {
+    if (opts.hideSeek) opts.hideSeek(); // (the menu has its own progress line)
+    if (opts.liftSubs) opts.liftSubs('menu', true);
     mode = 'menu';
     pick = Math.min(pick, items.length - 1);
     if (opts.hideHelp) opts.hideHelp();
@@ -273,12 +275,13 @@ function createControls(opts) {
     mode = 'normal'; list = null; qr = null; target = null;
     clearInterval(timer); timer = null; clearInterval(glideTimer); glide = null;
     draw(MENU_ID, null); draw(POP_ID, null);
+    if (opts.liftSubs) opts.liftSubs('menu', false);
   }
 
   // A button's action, as set in Settings → Controller → In mpv.
   function act(action, phase) {
     if (phase === 'repeat' && !/^(back|fwd|vol)/.test(action)) return; // (only skipping and volume repeat)
-    if (action === 'time') { send('show-progress'); return; }
+    if (action === 'time') { send('script-message tv-overlay-time'); return; }
     if (['stop', 'skip', 'sound', 'visual'].includes(action)) { opts.run(action); return; }
     const cmd = opts.command(action);
     if (cmd) send(cmd);

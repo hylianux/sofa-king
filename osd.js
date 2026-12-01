@@ -195,37 +195,62 @@ function topBar(info, k = 1) {
   return out.join('\n');
 }
 
-// The progress bar across the bottom, with the time so far and the time left under it.
-// y: the bar's middle. target: Playhead's marker (seconds), or null. big: drawn thicker (Playhead).
+// The progress line across the bottom: not a bar filling up, but a fine track with a glowing orb
+// travelling along it, a short fading trail behind. Chapters show as small gaps in the track.
+// The time so far under its left end, the time left under its right.
+// y: the line's middle. target: Playhead's marker (seconds), or null. big: drawn larger (Playhead).
 const BAR = { x: 64, w: 1152 };
+// A glowing orb at (cx, cy): a soft halo, a body shading from the theme's colour to white at its
+// top left, and a small bright highlight, so it reads as round. r: its radius.
+function orb(cx, cy, r, k = 1, color = C.accent) {
+  return [
+    fill(circle(cx, cy, r * 2.3), color, alpha(0xA8, k), `\\blur${(r * 1.2).toFixed(1)}`),
+    fill(circle(cx, cy + r * 0.25, r * 1.05), '000000', alpha(0x70, k), '\\blur2'),
+    fill(circle(cx, cy, r), color, alpha(0x00, k)),
+    fill(circle(cx - r * 0.22, cy - r * 0.22, r * 0.68), C.white, alpha(0x78, k), `\\blur${(r * 0.35).toFixed(1)}`),
+    fill(circle(cx - r * 0.34, cy - r * 0.36, r * 0.26), C.white, alpha(0x10, k), '\\blur1'),
+  ].join('\n');
+}
 function progress(info, y, k = 1, { target = null, big = false } = {}) {
   const dur = info.duration || 0;
   if (!(dur > 0) || info.kind === 'live' || info.kind === 'station') return '';
   const a = alpha(0x00, k);
-  const h = big ? 8 : 5; const { x, w } = BAR;
-  const f = Math.max(0, Math.min(1, (info.position || 0) / dur));
+  const h = big ? 4 : 3; const { x, w } = BAR;
+  const at = (t) => x + w * Math.max(0, Math.min(1, t / dur));
   const out = [];
-  out.push(fill(roundRect(x, y - h / 2, w, h, h / 2), C.white, alpha(0xB0, k)));
-  out.push(fill(roundRect(x, y - h / 2, Math.max(h, w * f), h, h / 2), C.accent, a));
-  // The knob: where it's got to.
-  const kx = x + w * f;
-  out.push(fill(circle(kx, y + 1.5, big ? 9 : 7.5), '000000', alpha(0x90, k), '\\blur3'));
-  out.push(fill(circle(kx, y, big ? 8 : 6.5), C.white, a));
+  // The track, in pieces between chapters (only chapters at least 0.6 % apart, not at the ends).
+  const cuts = (info.chapters || []).filter((t) => t > dur * 0.006 && t < dur * 0.994).map(at)
+    .filter((cx, i, all) => !i || cx - all[i - 1] > w * 0.006);
+  let from = x;
+  for (const cx of [...cuts, x + w]) {
+    const to = cx === x + w ? cx : cx - 2;
+    if (to - from > 1) out.push(fill(roundRect(from, y - h / 2, to - from, h, h / 2), C.white, alpha(0xA0, k)));
+    from = cx + 2;
+  }
+  // The trail: the last stretch behind the orb, warming up towards it.
+  const kx = at(info.position || 0);
+  const tail = Math.min(kx - x, big ? 150 : 120);
+  const N = 14;
+  for (let i = 0; i < N && tail > 2; i++) {
+    const f0 = i / N; const f1 = (i + 1) / N; // 0 far end .. 1 at the orb
+    const sx = kx - tail * (1 - f0); const ex = kx - tail * (1 - f1);
+    const th = h + (big ? 4 : 3) * f1;
+    out.push(fill(roundRect(sx, y - th / 2, ex - sx + 0.6, th, 0), C.accent, alpha(Math.round(0xF0 - 0xC8 * f1 * f1), k), '\\blur1'));
+  }
+  out.push(orb(kx, y, big ? 10 : 8, k));
   // Times: so far on the left, left to go on the right.
   const shown = target != null ? target : (info.position || 0);
-  out.push(text(clock(shown), { x, y: y + 24, an: 4, fs: 18, w: 600, a }));
-  out.push(text(`−${clock(dur - shown)}`, { x: x + w, y: y + 24, an: 6, fs: 18, w: 600, color: C.dim, a }));
+  out.push(text(clock(shown), { x, y: y + 26, an: 4, fs: 18, w: 600, a }));
+  out.push(text(`−${clock(dur - shown)}`, { x: x + w, y: y + 26, an: 6, fs: 18, w: 600, color: C.dim, a }));
   if (target != null) {
-    // Playhead: a marker where you'd land, and a bubble saying when (and how far from now).
-    const tx = x + w * Math.max(0, Math.min(1, target / dur));
-    out.push(fill(roundRect(Math.min(kx, tx), y - h / 2, Math.abs(tx - kx), h, h / 2), C.white, alpha(0x60, k)));
-    out.push(fill(circle(tx, y + 2, 13), '000000', alpha(0x80, k), '\\blur4'));
-    out.push(fill(circle(tx, y, 12), C.white, a));
-    out.push(fill(circle(tx, y, 6), C.accent, a));
+    // Playhead: a ring where you'd land, and a bubble saying when (and how far from now).
+    const tx = at(target);
+    out.push(fill(circle(tx, y, 13), '000000', alpha(0x98, k), '\\blur4'));
+    out.push(fill(`${roundRect(tx - 12, y - 12, 24, 24, 12)} ${roundRectBack(tx - 9, y - 9, 18, 18, 9)}`, C.white, a));
     const d = target - (info.position || 0);
     const main = clock(target); const diff = `${d >= 0 ? '+' : '−'}${clock(Math.abs(d))}`;
     const bw = textWidth(main, 22, 700) + textWidth(diff, 17, 500) + 44;
-    const bx = Math.max(x, Math.min(x + w - bw, tx - bw / 2)); const by = y - 58;
+    const bx = Math.max(x, Math.min(x + w - bw, tx - bw / 2)); const by = y - 60;
     out.push(fill(roundRect(bx, by, bw, 38, 19), C.glass, alpha(0x18, k)));
     out.push(fill(ring(bx, by, bw, 38, 19, 1), C.white, alpha(0xD8, k)));
     out.push(text(main, { halo: false, x: bx + 16, y: by + 19, an: 4, fs: 22, w: 700, a }));
@@ -234,7 +259,11 @@ function progress(info, y, k = 1, { target = null, big = false } = {}) {
   return out.join('\n');
 }
 
+// Shown for a moment after skipping back or ahead (in place of mpv's own bar): the darkening at
+// the bottom and the progress line, nothing else.
+const seekPanel = (info, k) => [scrimBottom(520, k, 200), progress(info, 652, k)].join('\n');
+
 module.exports = {
   escapeAss, roundRect, roundRectBack, circle, ring, alpha, fill, text, textWidth, capWidth, C, setColors,
-  shadow, panel, scrim, scrimTop, scrimBottom, icon, ICONS, badge, hints, clock, titleLines, topBar, progress, BAR, FONT, DISPLAY,
+  shadow, panel, scrim, scrimTop, scrimBottom, icon, ICONS, badge, hints, clock, titleLines, topBar, progress, orb, seekPanel, BAR, FONT, DISPLAY,
 };
