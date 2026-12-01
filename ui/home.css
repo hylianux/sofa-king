@@ -1424,6 +1424,16 @@ body:not(.big-cards) :where(#screen-home) .searchbar { margin-bottom: 1.6rem; pa
 .person:focus .face { transform: scale(1.08); box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--focus); }
 .person .p-name { font-size: 0.85rem; font-weight: 700; line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .person .p-role { font-size: 0.75rem; color: var(--muted); line-height: 1.2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.like-poster {
+  position: relative; width: 6.4rem; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden;
+  display: grid; place-items: center; padding: 0.4rem; background: var(--bg-raised); color: var(--muted);
+  font-size: 0.75rem; font-weight: 700; text-align: center; line-height: 1.2;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.like-poster img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.like .p-role { -webkit-line-clamp: 3; }
+.like:focus .like-poster { transform: scale(1.06); box-shadow: 0 0 0 3px var(--bg), 0 0 0 6px var(--focus); }
+body.less-motion .like-poster, body.less-motion .like:focus .like-poster { transition: none; transform: none; }
 
 /* ------------------------------------------------------------ Layout picker (Settings → General) */
 .layouts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.55rem; }

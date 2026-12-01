@@ -107,6 +107,8 @@ function back() {
   if (!prev) return false;
   if (screen === 'settings') leaveSettings();
   if (screen === 'setup') leaveSetup();
+  // Back from a title opened from another title's More like this: that title again, its card lit.
+  if (prev.reopen) { likeFocus = prev.reopenCard; openDetail(prev.reopen, { again: true }); return true; }
   show(prev.screen);
   if (settings.overService) {
     // Opened from the menu while watching: back to the menu (B again closes it).
@@ -884,6 +886,8 @@ document.addEventListener('keydown', (e) => {
 // ------------------------------------------------------------ detail
 
 let detailSeq = 0;
+let detailItem = null; // the title whose page is showing (B from a "More like this" title comes back to it)
+let likeFocus = null;  // { kind, id } of the More like this card to highlight once the row is drawn
 let appsState = { vacuumtube: false, jellyfin: false, mpv: false };
 let playerChoice = 'mpv';
 
@@ -1185,11 +1189,13 @@ async function renderOnAir(title, seq) {
   $('d-live').hidden = false;
 }
 
-async function openDetail(item) {
+// again: coming back to this page (B from a title opened from it), so no new step on the trail.
+async function openDetail(item, { again = false } = {}) {
   const seq = ++detailSeq;
+  detailItem = item;
   status('');
   $('d-vt').hidden = true;
-  go('detail');
+  if (again) show('detail'); else go('detail');
   $('d-kind').textContent = item.kind === 'tv' ? 'Series' : 'Film';
   $('d-title').textContent = item.title;
   // Shimmering placeholders where the details, the length and where to watch are on their way.
@@ -1201,7 +1207,7 @@ async function openDetail(item) {
   $('d-backdrop').style.backgroundImage = '';
   $('d-watch').replaceChildren(el('button', { class: 'watch-btn plain loading', nav: true }, el('span', { class: 'wb-name', textContent: 'Finding where to watch…' }), bar('9rem')));
   $('d-watch-label').textContent = 'Watch on';
-  for (const id of ['d-phone', 'd-live', 'd-elsewhere', 'd-other', 'd-free', 'd-trakt', 'd-tried', 'd-people-box', 'd-yt']) $(id).hidden = true;
+  for (const id of ['d-phone', 'd-live', 'd-elsewhere', 'd-other', 'd-free', 'd-trakt', 'd-tried', 'd-people-box', 'd-like-box', 'd-yt']) $(id).hidden = true;
   $('d-side-loading').hidden = false;
   $('d-watch').firstElementChild.focus();
 
@@ -1270,6 +1276,7 @@ async function openDetail(item) {
   $('d-phone').hidden = false;
   renderTrakt(d, seq);
   renderPeople(d);
+  renderMoreLike(d, seq);
   $('d-tagline').textContent = d.tagline || '';
   $('d-tagline').hidden = !d.tagline;
   // No description from TMDB? Use the one from your Jellyfin server, if this came from there.
@@ -5016,6 +5023,36 @@ function renderPeople(d) {
     return b;
   }));
   $('d-people').dataset.row = '';
+}
+
+// More like this: the rest of its series, more from a small studio, and TMDB's recommendations
+// (tmdb.js moreLike). Loaded after the rest of the page, so it never holds anything up.
+async function renderMoreLike(d, seq) {
+  const res = await tv.moreLike(d.kind, d.id).catch(() => null);
+  if (screen !== 'detail' || seq !== detailSeq) return;
+  const list = (res && res.ok) || [];
+  $('d-like-box').hidden = !list.length;
+  $('d-like').replaceChildren(...list.map((c) => {
+    const art = el('span', { class: 'like-poster' }, el('span', { textContent: c.title }));
+    if (c.image) {
+      const img = el('img', { alt: '', loading: 'lazy', src: `${IMG}w185${c.image}` });
+      img.addEventListener('error', () => img.remove());
+      art.append(img);
+    }
+    const b = el('button', { class: 'person like', nav: true, onclick: () => {
+      const from = detailItem;
+      openDetail(c);
+      Object.assign(trail[trail.length - 1], { reopen: from, reopenCard: { kind: c.kind, id: c.id } });
+    } }, art, el('span', { class: 'p-name', textContent: c.title }), el('span', { class: 'p-role', textContent: c.sub }));
+    b.dataset.like = `${c.kind}:${c.id}`;
+    return b;
+  }));
+  $('d-like').dataset.row = '';
+  if (likeFocus) {
+    const want = $('d-like').querySelector(`[data-like="${likeFocus.kind}:${likeFocus.id}"]`);
+    likeFocus = null;
+    if (want) { want.focus(); want.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: lessMotion() ? 'auto' : 'smooth' }); }
+  }
 }
 
 // Everything they've been in (the search screen's person view).

@@ -461,7 +461,54 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
 
   const genreArt = (id) => genrePage({ genre: id, kind: 'all', art: true }, 1).then((r) => r.art || null);
 
-  return { search, searchPage, person, details, home, page, genreList, genreArt, seasonEpisodes, cards, validate, reset: () => cache.clear() };
+  // A title page's "More like this". Three things, mixed:
+  //  - the rest of its series (a film collection), in order;
+  //  - more from the same studio, when it's a small one (Rankin/Bass: Rudolph beside Santa Claus
+  //    Is Comin' to Town), most popular first; big studios (thousands of titles) say nothing;
+  //  - TMDB's recommendations (what people who liked it also liked), then its "similar" titles
+  //    (shared genres and keywords) if that's short.
+  // Each card says why it's there when that's not obvious ("Same series", or the studio's name).
+  const SMALL_STUDIO = 250; // titles at most
+  async function moreLike(kind, id) {
+    if (kind !== 'movie' && kind !== 'tv') throw Object.assign(new Error('Bad kind'), { code: 'failed' });
+    const d = await get(`/${kind}/${id}`, { language: 'en-US', append_to_response: 'recommendations,similar' });
+    const seen = new Set([`${kind}:${id}`]);
+    const out = [];
+    const add = (item, k, why) => {
+      const c = card(item, k);
+      if (!c || seen.has(`${c.kind}:${c.id}`) || item.adult) return false;
+      seen.add(`${c.kind}:${c.id}`);
+      out.push(why ? { ...c, sub: [c.year, why].filter(Boolean).join(' · ') } : c);
+      return true;
+    };
+    if (kind === 'movie' && d.belongs_to_collection) {
+      const col = await get(`/collection/${d.belongs_to_collection.id}`, { language: 'en-US' }).catch(() => null);
+      const parts = ((col && col.parts) || []).slice().sort((a, b) => String(a.release_date || '9999').localeCompare(String(b.release_date || '9999')));
+      for (const p of parts) add(p, 'movie', 'Same series');
+    }
+    const studios = (await Promise.all((d.production_companies || []).slice(0, 4).map((c) =>
+      get(`/discover/${kind}`, { ...base, with_companies: String(c.id), sort_by: 'popularity.desc', 'vote_count.gte': '3' })
+        .then((json) => ({ name: c.name, total: json.total_results || 0, items: json.results || [] }))
+        .catch(() => null))))
+      .filter((x) => x && x.total > 1 && x.total <= SMALL_STUDIO)
+      .sort((a, b) => a.total - b.total); // the most particular studio first
+    const fromStudio = [];
+    // (Its short name, to fit under a poster: "Rankin/Bass Productions" → "Rankin/Bass".)
+    const short = (n) => n.replace(/[,.]?\s+(Productions?|Pictures|Studios?|Entertainment|Films?|Animation|Company|Inc\.?|Ltd\.?|LLC)\b.*$/i, '') || n;
+    for (const st of studios) for (const item of st.items) fromStudio.push({ item, why: short(st.name) });
+    const recs = ((d.recommendations && d.recommendations.results) || []).map((item) => ({ item }));
+    // Studio and recommendations taken in turn, so neither crowds out the other.
+    // (A turn passes over titles already shown, or the film itself, to the next it can use.)
+    let a = 0; let b = 0;
+    for (let turn = 0; out.length < 24 && (a < fromStudio.length || b < recs.length); turn++) {
+      if (turn % 2 === 0) { while (a < fromStudio.length && !add(fromStudio[a].item, kind, fromStudio[a].why)) a++; a++; }
+      else { while (b < recs.length && !add(recs[b].item, kind)) b++; b++; }
+    }
+    for (const item of (d.similar && d.similar.results) || []) { if (out.length >= 16) break; add(item, kind); }
+    return out.slice(0, 24);
+  }
+
+  return { search, searchPage, person, details, moreLike, home, page, genreList, genreArt, seasonEpisodes, cards, validate, reset: () => cache.clear() };
 }
 
 module.exports = { createTmdb };

@@ -1376,6 +1376,7 @@ async function titleQrs(kind, id, imdbId) {
 tmdbHandler('tmdb:qr', (kind, id, imdbId) => titleQrs(String(kind), String(id), imdbId ? String(imdbId) : null));
 tmdbHandler('tmdb:search-page', (query, page) => tmdb.searchPage(String(query).slice(0, 100), Math.max(1, Math.min(25, Number(page) || 1))));
 tmdbHandler('tmdb:person', (id) => tmdb.person(Number(id)));
+tmdbHandler('tmdb:more-like', (kind, id) => tmdb.moreLike(String(kind), Number(id)));
 tmdbHandler('tmdb:details', async (kind, id) => {
   const d = await tmdb.details(String(kind), Number(id));
   if (CONFIG.watchmodeKey) {

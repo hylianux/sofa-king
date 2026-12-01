@@ -92,6 +92,7 @@ if (location.protocol === 'file:') {
     titleQr: (kind, id, imdbId) => ipcRenderer.invoke('tmdb:qr', String(kind), String(id), imdbId ? String(imdbId) : ''),
     person: (id) => ipcRenderer.invoke('tmdb:person', Number(id)),
     details: (kind, id) => ipcRenderer.invoke('tmdb:details', String(kind), Number(id)),
+    moreLike: (kind, id) => ipcRenderer.invoke('tmdb:more-like', String(kind), Number(id)),
     home: () => ipcRenderer.invoke('tmdb:home'),
 
     // settings and phone remote (home page)
