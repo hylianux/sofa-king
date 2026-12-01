@@ -94,6 +94,7 @@ if (location.protocol === 'file:') {
     details: (kind, id) => ipcRenderer.invoke('tmdb:details', String(kind), Number(id)),
     moreLike: (kind, id) => ipcRenderer.invoke('tmdb:more-like', String(kind), Number(id)),
     watchedRecent: () => ipcRenderer.invoke('watched:recent'),
+    markWatched: (kind, id) => ipcRenderer.invoke('watched:mark', String(kind), Number(id)),
     hideWatched: (on) => ipcRenderer.invoke('watched:hide', on === true),
     home: () => ipcRenderer.invoke('tmdb:home'),
 
@@ -199,6 +200,7 @@ if (location.protocol === 'file:') {
     // other apps and Jellyfin (home page)
     apps: (again) => ipcRenderer.invoke('apps:status', Boolean(again)),
     onExternalClosed: listen('external:closed'),
+    onWatchedAsk: listen('watched:ask'),
     onToast: listen('toast'),
     // Updates (the AppImage).
     updateState: () => ipcRenderer.invoke('update:state'),

@@ -1236,6 +1236,8 @@ async function openDetail(item, { again = false } = {}) {
   $('d-backdrop').style.backgroundImage = '';
   $('d-watch').replaceChildren(el('button', { class: 'watch-btn plain loading', nav: true }, el('span', { class: 'wb-name', textContent: 'Finding where to watch…' }), bar('9rem')));
   $('d-watch-label').textContent = 'Watch on';
+  // (Before they're hidden: a hidden row can't be scrolled. Each title's rows start at their beginning, wherever the last title's were left.)
+  for (const id of ['d-people', 'd-like']) $(id).scrollLeft = 0;
   for (const id of ['d-phone', 'd-live', 'd-elsewhere', 'd-other', 'd-free', 'd-trakt', 'd-tried', 'd-people-box', 'd-like-box', 'd-yt']) $(id).hidden = true;
   $('d-side-loading').hidden = false;
   $('d-watch').firstElementChild.focus();
@@ -1442,36 +1444,81 @@ document.addEventListener('keydown', (e) => {
   if (window.tvSound) window.tvSound('move');
 }, true);
 
-// Trakt: put it on your watchlist (or take it off), or mark a film watched.
+// Trakt: put it on your watchlist (or take it off). And for a film, Mark as watched (with or
+// without Trakt: the app keeps its own record too).
 async function renderTrakt(d, seq) {
   $('d-trakt').hidden = true;
   // (Known once Settings has been drawn; straight after starting, ask.)
   if (!traktConnected) { const st = await tv.settings(); traktConnected = Boolean(st && st.trakt && st.trakt.connected); }
-  if (!traktConnected) return;
-  const r = await tv.traktTitle(d.kind, d.id);
-  if (seq !== detailSeq || screen !== 'detail' || !r || r.error) return;
-  let on = r.onWatchlist;
-  const list = el('button', { class: 'pill', nav: true });
-  const paint = () => { list.textContent = on ? '✓ On your watchlist' : '＋ Add to watchlist'; };
-  paint();
-  list.addEventListener('click', async () => {
-    const res = await tv.traktWatchlist(d.kind, d.id, !on);
-    if (res.ok) { on = !on; paint(); toast(on ? `Added ${d.title} to your Trakt watchlist.` : `Took ${d.title} off your Trakt watchlist.`); }
-    else toast('Couldn\'t reach Trakt. Try again in a moment.');
-  });
-  const row = [list];
+  if (!traktConnected && d.kind !== 'movie') return;
+  const r = traktConnected ? await tv.traktTitle(d.kind, d.id) : null;
+  if (seq !== detailSeq || screen !== 'detail') return;
+  const row = [];
+  if (r && !r.error) {
+    let on = r.onWatchlist;
+    const list = el('button', { class: 'pill', nav: true });
+    const paint = () => { list.textContent = on ? '✓ On your watchlist' : '＋ Add to watchlist'; };
+    paint();
+    list.addEventListener('click', async () => {
+      const res = await tv.traktWatchlist(d.kind, d.id, !on);
+      if (res.ok) { on = !on; paint(); toast(on ? `Added ${d.title} to your Trakt watchlist.` : `Took ${d.title} off your Trakt watchlist.`); }
+      else toast('Couldn\'t reach Trakt. Try again in a moment.');
+    });
+    row.push(list);
+  }
   if (d.kind === 'movie') {
     const seen = el('button', { class: 'pill', nav: true, textContent: 'Mark as watched' });
     seen.addEventListener('click', async () => {
-      const res = await tv.traktWatched(d.kind, d.id);
-      if (res.ok) { seen.textContent = '✓ Watched'; toast(`Marked ${d.title} as watched on Trakt.`); }
-      else toast('Couldn\'t reach Trakt. Try again in a moment.');
+      const res = await tv.markWatched(d.kind, d.id);
+      seen.textContent = '✓ Watched';
+      noteWatched(d.kind, d.id);
+      toast(res.trakt === 'ok' ? `Marked ${d.title} as watched, on Trakt too.`
+        : res.trakt === 'failed' ? `Marked ${d.title} as watched here. Couldn't reach Trakt, though.` : `Marked ${d.title} as watched.`);
     });
     row.push(seen);
   }
+  if (!row.length) return;
+  $('d-trakt-head').textContent = traktConnected ? 'Trakt' : 'Seen it?';
   $('d-trakt-row').replaceChildren(...row);
   $('d-trakt').hidden = false;
 }
+
+// A title was just marked watched: a genre's list hiding what you've watched drops it now, rather
+// than on the next visit (and B from the title's page lands on the card next to where it was).
+function noteWatched(kind, id) {
+  const key = `${kind}:${id}`;
+  more.watched.add(key);
+  if (!more.hide) return;
+  const gone = [...$('more-grid').querySelectorAll('.card')].filter((c) => c.dataset.key === key);
+  for (const card of gone) {
+    const next = card.nextElementSibling || card.previousElementSibling;
+    for (const step of trail) if (step.focus === card) step.focus = next;
+    card.remove();
+    moreFeed.skipped = (moreFeed.skipped || 0) + 1;
+  }
+  if (gone.length) moreFeed.onLoaded();
+}
+
+// Back from watching a film somewhere else, a while later: did you watch it?
+let watchAskWaiting = null;
+async function askWatched(a) {
+  if (['ask', 'setup', 'slots', 'choose', 'sure', 'update', 'qr'].includes(screen)) { watchAskWaiting = a; return; }
+  watchAskWaiting = null;
+  const where = a.where ? `Back from ${a.where}` : 'Welcome back';
+  const yes = await askSure({
+    eyebrow: `${where} · ${a.minutes} minutes`,
+    title: `Did you watch ${a.title}?`,
+    yes: 'Mark it as watched',
+    no: 'Leave it alone',
+    fine: traktConnected ? 'Marking it tells Trakt too.' : '',
+  });
+  if (!yes) return;
+  const res = await tv.markWatched(a.kind, a.id);
+  noteWatched(a.kind, a.id);
+  toast(res.trakt === 'failed' ? `Marked ${a.title} as watched here. Couldn't reach Trakt, though.` : `Marked ${a.title} as watched.`);
+  loadRows();
+}
+tv.onWatchedAsk((a) => askWatched(a));
 
 // Titles you open to watch feed "Inspired by what you've watched", and wait in "Jump back in"
 // (where: the service it was tried on) until you've watched them.
@@ -1775,6 +1822,7 @@ tv.onSettings((s) => {
 tv.onHomeShown(() => {
   settings.overService = false; // nothing paused underneath any more
   setTimeout(offerUpdate, 300); // a new version found while you were away
+  if (watchAskWaiting) setTimeout(() => { if (watchAskWaiting) askWatched(watchAskWaiting); }, 900); // (held back earlier)
   if (screen === 'setup') setupBack();
   if (screen === 'home' && view === 'home') loadRows();
   if (screen === 'settings') {

@@ -38,6 +38,6 @@ The listings often miss titles on Tubi, Pluto TV and other free services. A free
 
 Trakt keeps track of what you watch, wherever you watch it, and suggests what's next. **Settings → General → Trakt → Set up Trakt** guides you through it in three steps: an account, a "developer app" on your account (Trakt requires one, and asks you to connect a free GitHub account first), then signing in with a code.
 
-Once it's connected, Home gets **Your Trakt watchlist** and **Recommended for you**, and title pages get **Add to watchlist** and **Mark as watched** at the top of the right-hand side (Right from **Watch on** goes straight there). **Tell Trakt what I watch in mpv** is off by default. Leave it off if Jellyfin's Trakt plugin already does this, or plays count twice.
+Once it's connected, Home gets **Your Trakt watchlist** and **Recommended for you**, and title pages get **Add to watchlist** next to **Mark as watched** (which works without Trakt too, see *Did you watch it?* in Getting started) at the top of the right-hand side (Right from **Watch on** goes straight there). **Tell Trakt what I watch in mpv** is off by default. Leave it off if Jellyfin's Trakt plugin already does this, or plays count twice.
 
 Free Trakt accounts can have one connected app at a time.

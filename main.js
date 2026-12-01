@@ -180,6 +180,7 @@ function cleanPlexConfig(saved) {
   };
 }
 
+const MARKED_MAX = 500; // (films and series you marked watched here, newest first)
 function loadConfig() {
   const merged = { ...readJson(path.join(__dirname, 'config.json')), ...readJson(userConfigFile()) };
   const key = String(process.env.TMDB_KEY || merged.tmdbKey || '').trim();
@@ -224,6 +225,11 @@ function loadConfig() {
       ? merged.history.filter((h) => h && (h.kind === 'movie' || h.kind === 'tv') && Number.isInteger(h.id)).slice(0, 30) : [],
     tried: cleanTried(merged.tried),
     hideWatched: merged.hideWatched === true, // a genre's list leaves out what you watched in the past month
+    // Films you said you'd watched (the title's page, or "Did you watch it?" when you come back): the
+    // app's own record, so hiding what you've watched works without Trakt or a server too.
+    marked: Array.isArray(merged.marked)
+      ? merged.marked.filter((m) => m && (m.kind === 'movie' || m.kind === 'tv') && Number.isInteger(m.id) && Number(m.at) > 0)
+        .map((m) => ({ kind: m.kind, id: m.id, at: Number(m.at) })).slice(0, MARKED_MAX) : [],
   };
 }
 
@@ -810,6 +816,7 @@ function goHome() {
   home.webContents.focus();
   home.webContents.send('home:shown');
   updatePhoneState();
+  setTimeout(maybeAskWatched, 700);
 }
 
 // ---------------------------------------------------------------- settings from the menu
@@ -1542,10 +1549,53 @@ ipcMain.handle('trakt:watchlist', async (event, kind, id, on) => {
   if (!fromHome(event)) return { error: 'failed' };
   try { await trakt.setWatchlist(String(kind), Number(id), Boolean(on)); return { ok: true }; } catch (err) { return { error: err.code || 'failed' }; }
 });
+// Mark a title watched: kept by the app (so a genre's list hides it straight away, and it leaves
+// Jump back in), and on Trakt too when it's connected. trakt: 'ok', 'failed' or 'none'.
+async function markWatched(kind, id) {
+  const now = Date.now();
+  CONFIG.marked = [{ kind, id, at: now }, ...CONFIG.marked.filter((m) => !(m.kind === kind && m.id === id))].slice(0, MARKED_MAX);
+  if (kind === 'movie') CONFIG.tried = CONFIG.tried.filter((t) => !(t.kind === kind && t.id === id));
+  saveUserConfig({ marked: CONFIG.marked, tried: CONFIG.tried });
+  const key = `${kind}:${id}`;
+  if (!recentWatch.keys.includes(key)) recentWatch.keys = [key, ...recentWatch.keys];
+  triedCheck = { at: 0 }; seedCache = null;
+  if (watchAsk && watchAsk.kind === kind && watchAsk.id === id) watchAsk = null;
+  let onTrakt = 'none';
+  if (CONFIG.trakt.accessToken) {
+    try { await trakt.markWatched(kind, id); onTrakt = 'ok'; } catch { onTrakt = 'failed'; }
+  }
+  log.debug(`[watched] marked ${key} as watched (Trakt: ${onTrakt})`);
+  return { ok: true, trakt: onTrakt };
+}
+const okTitle = (kind, id) => (kind === 'movie' || kind === 'tv') && Number.isInteger(Number(id)) && Number(id) > 0;
 ipcMain.handle('trakt:watched', async (event, kind, id) => {
-  if (!fromHome(event)) return { error: 'failed' };
-  try { await trakt.markWatched(String(kind), Number(id)); seedCache = null; return { ok: true }; } catch (err) { return { error: err.code || 'failed' }; }
+  if (!fromHome(event) || !okTitle(kind, id)) return { error: 'failed' };
+  const r = await markWatched(String(kind), Number(id));
+  return r.trakt === 'failed' ? { error: 'failed' } : { ok: true };
 });
+ipcMain.handle('watched:mark', async (event, kind, id) => {
+  if (!fromHome(event) || !okTitle(kind, id)) return { error: 'failed' };
+  return markWatched(String(kind), Number(id));
+});
+
+// "Did you watch it?": after you go to watch a film somewhere else (a website, VacuumTube, mpv)
+// and come back AWAY_MS or more later, the home page asks, unless Trakt or your servers already say
+// you watched it. Back sooner: it isn't asked. (SOFA_AWAY_MS: tests only.)
+const AWAY_MS = Number(process.env.SOFA_AWAY_MS) > 0 ? Number(process.env.SOFA_AWAY_MS) : 20 * 60 * 1000;
+let watchAsk = null; // { kind, id, title, image, where, at }
+async function maybeAskWatched() {
+  const a = watchAsk;
+  if (!a || externalApp || service) return;
+  watchAsk = null;
+  const away = Date.now() - a.at;
+  if (away < AWAY_MS) return;
+  triedCheck = { at: 0 };
+  const seen = (await watchedFilmsSince(a.at).catch(() => [])).some((w) => w.id === a.id && w.at > a.at);
+  if (seen) { log.debug(`[watched] ${a.title}: already marked watched elsewhere, not asking`); return; }
+  log.debug(`[watched] back after ${Math.round(away / 60000)} min: asking whether ${a.title} was watched`);
+  home.webContents.send('watched:ask', { ...a, minutes: Math.round(away / 60000) });
+}
+
 
 // Trakt rows for the home screen: your watchlist, and Trakt's suggestions for you.
 async function traktRows() {
@@ -1581,6 +1631,8 @@ ipcMain.on('ui:remember', (event, kind, id, title, card) => {
   if (tried) { CONFIG.tried = [tried, ...CONFIG.tried.filter((t) => !(t.kind === kind && t.id === entry.id))].slice(0, TRIED_MAX); triedCheck = { at: 0 }; }
   saveUserConfig({ history: CONFIG.history, tried: CONFIG.tried });
   seedCache = null;
+  // (Films only: when you come back, maybe "Did you watch it?")
+  if (kind === 'movie') watchAsk = { kind, id: entry.id, title: entry.title, image: tried ? tried.image : null, where: tried ? tried.where : '', at: entry.at };
 });
 
 // ---- "Jump back in" also holds titles you went to watch somewhere (a service's button, a
@@ -1611,7 +1663,8 @@ async function watchedFilmsSince(since) {
     CONFIG.trakt.accessToken ? trakt.watchedMoviesSince(since).catch(() => []) : [],
     ...mediaServers().map((s) => (be(s).watchedMoviesSince ? be(s).watchedMoviesSince(s, since).catch(() => []) : [])),
   ]);
-  triedCheck = { at: Date.now(), since, list: lists.flat() };
+  const ours = CONFIG.marked.filter((m) => m.kind === 'movie' && m.at >= since); // (marked here)
+  triedCheck = { at: Date.now(), since, list: [...lists.flat(), ...ours] };
   return triedCheck.list;
 }
 // Films and series you've watched in the past month (Trakt, and your Jellyfin and Plex servers):
@@ -1629,15 +1682,17 @@ async function watchedRecently() {
     if (b.watchedShowsSince) asks.push(b.watchedShowsSince(s, since));
   }
   const lists = await Promise.all(asks.map((p) => Promise.resolve(p).catch(() => [])));
-  const keys = [...new Set(lists.flat().map((w) => `${w.kind}:${w.id}`))];
-  recentWatch = { at: Date.now(), keys, sources: (CONFIG.trakt.accessToken ? 1 : 0) + mediaServers().length };
+  const ours = CONFIG.marked.filter((m) => m.at >= since); // (marked here)
+  const keys = [...new Set([...lists.flat(), ...ours].map((w) => `${w.kind}:${w.id}`))];
+  recentWatch = { at: Date.now(), keys, sources: watchSources() };
   log.debug(`[watched] past ${WATCHED_DAYS} days: ${keys.length} titles from ${recentWatch.sources} source(s)`);
   return recentWatch;
 }
+// (What can say what you've watched: the app itself, Trakt, each server.)
+const watchSources = () => 1 + (CONFIG.trakt.accessToken ? 1 : 0) + mediaServers().length;
 ipcMain.handle('watched:recent', async (event) => {
   if (!fromHome(event)) return null;
-  const sources = (CONFIG.trakt.accessToken ? 1 : 0) + mediaServers().length;
-  if (!sources) return { on: CONFIG.hideWatched, sources: 0, keys: [] };
+  const sources = watchSources();
   const w = CONFIG.hideWatched ? await watchedRecently() : { keys: [] };
   return { on: CONFIG.hideWatched, sources, keys: w.keys };
 });
@@ -1646,7 +1701,7 @@ ipcMain.handle('watched:hide', async (event, on) => {
   CONFIG.hideWatched = on === true;
   saveUserConfig({ hideWatched: CONFIG.hideWatched });
   const w = CONFIG.hideWatched ? await watchedRecently() : { keys: [] };
-  return { on: CONFIG.hideWatched, sources: (CONFIG.trakt.accessToken ? 1 : 0) + mediaServers().length, keys: w.keys };
+  return { on: CONFIG.hideWatched, sources: watchSources(), keys: w.keys };
 });
 
 async function triedCards() {
@@ -2163,6 +2218,7 @@ function stepBack() {
   setTimeout(() => { if (!front.isDestroyed()) { front.setAlwaysOnTop(false); front.focus(); activeView().webContents.focus(); } }, 300);
   activeView().webContents.focus();
   home.webContents.send('external:closed');
+  setTimeout(maybeAskWatched, 700);
 }
 
 // Hand over to another app. If it never gets going (it quits straight away with an error), we
