@@ -329,6 +329,28 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
     return out;
   }
 
+  // Series with an episode played since then (by the series' TMDB id).
+  async function watchedShowsSince(server, since, limit = 300) {
+    const r = await itemsQuery(server, {
+      recursive: 'true', includeItemTypes: 'Episode', filters: 'IsPlayed',
+      sortBy: 'DatePlayed', sortOrder: 'Descending', limit: String(limit),
+    });
+    const when = new Map(); // series id -> newest play
+    for (const it of (r && r.Items) || []) {
+      const at = Date.parse((it.UserData && it.UserData.LastPlayedDate) || '');
+      if (it.SeriesId && at >= since && !when.has(it.SeriesId)) when.set(it.SeriesId, at);
+    }
+    if (!when.size) return [];
+    const sr = await itemsQuery(server, { ids: [...when.keys()].join(','), fields: 'ProviderIds' }).catch(() => null);
+    const out = [];
+    for (const show of (sr && sr.Items) || []) {
+      const ids = show.ProviderIds || {};
+      const id = Number(ids.Tmdb || ids.tmdb || ids.TMDB) || null;
+      if (id) out.push({ kind: 'tv', id, at: when.get(show.Id) });
+    }
+    return out;
+  }
+
   async function recentlyPlayedTmdb(server, limit = 12) {
     const r = await itemsQuery(server, {
       recursive: 'true', includeItemTypes: 'Movie,Episode', filters: 'IsPlayed',
@@ -612,7 +634,7 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
     musicAlbums, musicAlbum, musicRecent, musicSongs,
     normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find,
     showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report,
-    allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,
+    allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,
   };
 }
 

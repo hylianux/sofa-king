@@ -191,6 +191,13 @@ function createTrakt({ getAuth, saveAuth, version = '0.1.0' }) {
       .filter((h) => h.id && h.at >= since);
   }
 
+  // Series with an episode watched since then (newest watch per series).
+  async function watchedShowsSince(since, limit = 500) {
+    const items = await call('GET', '/sync/history/shows', { query: { start_at: new Date(since).toISOString(), limit: String(limit) } });
+    return (items || []).map((h) => ({ kind: 'tv', id: Number(h.show && h.show.ids && h.show.ids.tmdb) || null, at: Date.parse(h.watched_at || '') }))
+      .filter((h) => h.id && h.at >= since);
+  }
+
   async function recentlyWatched(limit = 12) {
     const items = await call('GET', '/sync/history', { query: { limit: String(limit * 3) } });
     const seen = new Set();
@@ -227,7 +234,7 @@ function createTrakt({ getAuth, saveAuth, version = '0.1.0' }) {
 
   return {
     deviceCode, checkDevice, user, recommendations, watchlist, onWatchlist, setWatchlist, markWatched,
-    recentlyWatched, watchedMoviesSince, scrobble, findCredentials, forget: () => { watchlistCache = null; },
+    recentlyWatched, watchedMoviesSince, watchedShowsSince, scrobble, findCredentials, forget: () => { watchlistCache = null; },
   };
 }
 

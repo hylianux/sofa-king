@@ -318,14 +318,15 @@ tv.onViewStep((dir) => {
 //
 // A grid that loads the next page when you get near the bottom. fetchPage(n) -> { ok: { items, more } }.
 
-function makeFeed(grid, fetchPage, { letters = false, onLetter = null } = {}) {
-  const f = { page: 0, more: true, loading: false, gen: 0, last: null, seen: new Set(), count: 0 };
+// skip(item): leave it out (counted in f.skipped); more pages load to make up for it.
+function makeFeed(grid, fetchPage, { letters = false, onLetter = null, skip = null } = {}) {
+  const f = { page: 0, more: true, loading: false, gen: 0, last: null, seen: new Set(), count: 0, skipped: 0 };
   const letterOf = (item) => {
     const ch = ((item.item && item.item.sortName) || item.title || '').trim().charAt(0).toUpperCase();
     return /[A-Z]/.test(ch) ? ch : '#';
   };
   f.reset = () => {
-    Object.assign(f, { page: 0, more: true, loading: false, last: null, seen: new Set(), count: 0, kinds: null });
+    Object.assign(f, { page: 0, more: true, loading: false, last: null, seen: new Set(), count: 0, skipped: 0, kinds: null });
     f.gen += 1;
     grid.replaceChildren();
     grid.scrollTop = 0;
@@ -353,6 +354,7 @@ function makeFeed(grid, fetchPage, { letters = false, onLetter = null } = {}) {
       const key = cardKey(item);
       if (f.seen.has(key)) continue; // lists shift a little between pages
       f.seen.add(key);
+      if (skip && skip(item)) { f.skipped += 1; continue; }
       const card = resultCard(item);
       card.style.setProperty('--i', String(nth++)); // (each page's pictures rise in one after another)
       if (letters) {
@@ -363,7 +365,8 @@ function makeFeed(grid, fetchPage, { letters = false, onLetter = null } = {}) {
       grid.append(card);
       f.count += 1;
     }
-    if (!f.count && !f.more) grid.append(el('p', { class: 'grid-note', textContent: 'Nothing here.' }));
+    if (f.onLoaded) f.onLoaded();
+    if (!f.count && !f.more) grid.append(el('p', { class: 'grid-note', textContent: f.skipped ? 'You\'ve watched everything here this month.' : 'Nothing here.' }));
     // Not enough to scroll yet? Keep going.
     if (f.more && grid.scrollHeight <= grid.clientHeight + 300) f.load();
   };
@@ -382,11 +385,30 @@ function makeFeed(grid, fetchPage, { letters = false, onLetter = null } = {}) {
 
 // ------------------------------------------------------------ More: a whole row as a big grid
 
-const more = { row: null, kind: 'all' };
+// A genre's list can leave out what you've watched in the past month (Trakt, your servers):
+// the switch at the top, remembered between visits.
+const more = { row: null, kind: 'all', hide: false, watched: new Set() };
 const moreFeed = makeFeed($('more-grid'), (n) => {
   if (!more.row.spec) return Promise.resolve({ ok: { items: n === 1 ? more.row.items : [], more: false } });
   const spec = more.row.spec.source === 'genre' ? { ...more.row.spec, kind: more.kind } : more.row.spec;
   return tv.browsePage(spec, n);
+}, { skip: (item) => more.hide && more.watched.has(cardKey(item)) });
+moreFeed.onLoaded = () => {
+  const n = moreFeed.skipped;
+  $('more-hidden-note').textContent = `Hiding ${n} you've watched this month`;
+  $('more-hidden-note').hidden = !(more.hide && n);
+};
+function setMoreWatched(w) {
+  more.hide = Boolean(w && w.on);
+  more.watched = new Set((w && w.keys) || []);
+  $('more-hide').classList.toggle('on', more.hide);
+}
+$('more-hide').addEventListener('click', async () => {
+  const w = await tv.hideWatched(!more.hide);
+  setMoreWatched(w);
+  moreFeed.reset();
+  moreFeed.onLoaded();
+  await moreFeed.load();
 });
 
 async function openMore(row, { eyebrow = 'More like this' } = {}) {
@@ -398,7 +420,14 @@ async function openMore(row, { eyebrow = 'More like this' } = {}) {
   const genre = Boolean(row.spec && row.spec.source === 'genre');
   $('more-kind').hidden = true;
   for (const b of $('more-kind').children) b.classList.toggle('chosen', b.dataset.kind === 'all');
+  // Hide what you've watched: only for a genre, and only when something can say what you watched.
+  const w = genre ? await tv.watchedRecent().catch(() => null) : null;
+  if (more.row !== row) return;
+  setMoreWatched(w);
+  if (!genre) more.hide = false;
+  $('more-hide').hidden = !(w && w.sources);
   moreFeed.reset();
+  moreFeed.onLoaded();
   await moreFeed.load();
   // Movies / Shows filter, when the genre has both (K-dramas, say, are only shows).
   $('more-kind').hidden = !genre || (moreFeed.kinds && moreFeed.kinds.length < 2);

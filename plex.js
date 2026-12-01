@@ -250,6 +250,22 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
     return out;
   }
 
+  // Series watched since then (Plex keeps when a show was last watched on the show itself).
+  async function watchedShowsSince(server, since, limit = 100) {
+    const out = [];
+    for (const d of await sections(server, 'show')) {
+      const r = await get(server, `/library/sections/${d.key}/all`, {
+        type: '2', sort: 'lastViewedAt:desc', includeGuids: '1',
+        'X-Plex-Container-Start': '0', 'X-Plex-Container-Size': String(limit),
+      }).catch(() => null);
+      for (const it of mc(r).Metadata || []) {
+        const id = tmdbOf(it); const at = Number(it.lastViewedAt) * 1000;
+        if (id && at >= since) out.push({ kind: 'tv', id, at });
+      }
+    }
+    return out;
+  }
+
   async function recentlyPlayedTmdb(server, limit = 12) {
     const items = await onDeck(server, limit);
     const seeds = [];
@@ -413,7 +429,7 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
 
   return {
     pinStart, pinCheck, account, servers, reconnect, find, getItem, seasons, episodes, allEpisodes, nextUp, seriesTmdbId,
-    resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath,
+    resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath,
     headers, musicAlbums, musicAlbum, musicRecent, musicSongs,
   };
 }

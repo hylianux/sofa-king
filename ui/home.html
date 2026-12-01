@@ -198,12 +198,16 @@
         <div>
           <p class="eyebrow" id="more-eyebrow"></p>
           <h1 id="more-title"></h1>
+          <p class="more-note" id="more-hidden-note" hidden></p>
         </div>
         <div class="segmented" id="more-kind" hidden>
           <button class="pill chosen" data-nav data-kind="all">All</button>
           <button class="pill" data-nav data-kind="movie">Movies</button>
           <button class="pill" data-nav data-kind="tv">Shows</button>
         </div>
+        <button class="pill toggle more-hide" data-nav id="more-hide" hidden>
+          <span>Hide what I've watched this month</span><span class="switch" aria-hidden="true"></span>
+        </button>
       </header>
       <div class="grid more-grid" id="more-grid"></div>
     </div>

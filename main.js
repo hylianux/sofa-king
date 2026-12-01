@@ -223,6 +223,7 @@ function loadConfig() {
     history: Array.isArray(merged.history)
       ? merged.history.filter((h) => h && (h.kind === 'movie' || h.kind === 'tv') && Number.isInteger(h.id)).slice(0, 30) : [],
     tried: cleanTried(merged.tried),
+    hideWatched: merged.hideWatched === true, // a genre's list leaves out what you watched in the past month
   };
 }
 
@@ -1613,6 +1614,41 @@ async function watchedFilmsSince(since) {
   triedCheck = { at: Date.now(), since, list: lists.flat() };
   return triedCheck.list;
 }
+// Films and series you've watched in the past month (Trakt, and your Jellyfin and Plex servers):
+// a genre's list can leave them out. Asked at most every 2 minutes.
+const WATCHED_DAYS = 30;
+let recentWatch = { at: 0, keys: [], sources: 0 };
+async function watchedRecently() {
+  if (Date.now() - recentWatch.at < 2 * 60 * 1000) return recentWatch;
+  const since = Date.now() - WATCHED_DAYS * 24 * 60 * 60 * 1000;
+  const asks = [];
+  if (CONFIG.trakt.accessToken) asks.push(trakt.watchedMoviesSince(since, 500), trakt.watchedShowsSince(since));
+  for (const s of mediaServers()) {
+    const b = be(s);
+    if (b.watchedMoviesSince) asks.push(b.watchedMoviesSince(s, since, 300));
+    if (b.watchedShowsSince) asks.push(b.watchedShowsSince(s, since));
+  }
+  const lists = await Promise.all(asks.map((p) => Promise.resolve(p).catch(() => [])));
+  const keys = [...new Set(lists.flat().map((w) => `${w.kind}:${w.id}`))];
+  recentWatch = { at: Date.now(), keys, sources: (CONFIG.trakt.accessToken ? 1 : 0) + mediaServers().length };
+  log.debug(`[watched] past ${WATCHED_DAYS} days: ${keys.length} titles from ${recentWatch.sources} source(s)`);
+  return recentWatch;
+}
+ipcMain.handle('watched:recent', async (event) => {
+  if (!fromHome(event)) return null;
+  const sources = (CONFIG.trakt.accessToken ? 1 : 0) + mediaServers().length;
+  if (!sources) return { on: CONFIG.hideWatched, sources: 0, keys: [] };
+  const w = CONFIG.hideWatched ? await watchedRecently() : { keys: [] };
+  return { on: CONFIG.hideWatched, sources, keys: w.keys };
+});
+ipcMain.handle('watched:hide', async (event, on) => {
+  if (!fromHome(event)) return null;
+  CONFIG.hideWatched = on === true;
+  saveUserConfig({ hideWatched: CONFIG.hideWatched });
+  const w = CONFIG.hideWatched ? await watchedRecently() : { keys: [] };
+  return { on: CONFIG.hideWatched, sources: (CONFIG.trakt.accessToken ? 1 : 0) + mediaServers().length, keys: w.keys };
+});
+
 async function triedCards() {
   const now = Date.now();
   let list = CONFIG.tried.filter((t) => now - t.at < TRIED_DAYS * 24 * 60 * 60 * 1000);

@@ -93,6 +93,8 @@ if (location.protocol === 'file:') {
     person: (id) => ipcRenderer.invoke('tmdb:person', Number(id)),
     details: (kind, id) => ipcRenderer.invoke('tmdb:details', String(kind), Number(id)),
     moreLike: (kind, id) => ipcRenderer.invoke('tmdb:more-like', String(kind), Number(id)),
+    watchedRecent: () => ipcRenderer.invoke('watched:recent'),
+    hideWatched: (on) => ipcRenderer.invoke('watched:hide', on === true),
     home: () => ipcRenderer.invoke('tmdb:home'),
 
     // settings and phone remote (home page)
