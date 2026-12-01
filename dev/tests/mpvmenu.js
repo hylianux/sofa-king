@@ -112,6 +112,12 @@ app.whenReady().then(async () => {
   await tap(A, 500); await shot('a-plain'); const paused1 = await ask(['get_property', 'pause']); await tap(A, 400);
   await tap(START, 400); await shot('start'); await tap(START, 400);
   say(`menu closed, A pauses: ${paused0} → ${paused1}, A again and Start twice: ${await ask(['get_property', 'pause'])}`, paused0 !== paused1 && (await ask(['get_property', 'pause'])) === paused0 ? 'PASS' : 'FAIL');
+  // The computer's volume keys (Steam's Steam button + stick sends them) and the wheel leave mpv's
+  // volume alone: only the controller (L2/R2 + ▲ ▼) changes it.
+  const vk0 = await ask(['get_property', 'volume']);
+  for (const k of ['VOLUME_UP', 'VOLUME_UP', 'WHEEL_UP', 'VOLUME_DOWN', 'VOLUME_DOWN', 'VOLUME_DOWN', 'WHEEL_DOWN', 'MUTE']) { await ask(['keypress', k]); await wait(120); }
+  const vk1 = await ask(['get_property', 'volume']); const mute = await ask(['get_property', 'mute']);
+  say(`volume keys and wheel: volume ${vk0} → ${vk1}, mute ${mute}`, vk0 === vk1 && mute === false ? 'PASS' : 'FAIL');
   await ask(['quit']); await wait(1500);
   // The volume carries over to the next thing played.
   const vol = JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8')).mpvVolume;

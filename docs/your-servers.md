@@ -45,7 +45,7 @@ How to control it:
 | L3 (press the left stick) | Speakers: Automatic, Stereo, 5.1 or 7.1 (the one you pick is kept for next time) |
 | R3 (press the right stick) | Music and radio: the next picture (cover or visualiser; see [Music](music.md#pictures-while-music-plays)) |
 
-Let go and the panel goes. **Trigger lock:** press L2 and R2 together, and the buttons keep working this way with nothing held and no panel in the way; press both again to go back.
+mpv's volume only changes this way: the keyboard's volume keys, the mouse wheel and Steam's *Steam button + stick* shortcut change your computer's volume as usual, and leave mpv's alone. Let go and the panel goes. **Trigger lock:** press L2 and R2 together, and the buttons keep working this way with nothing held and no panel in the way; press both again to go back.
 
 **The menu** (▲ or Start) runs along the bottom, with what's playing and how far in. **◀ ▶** choose (while it's up they only choose: nothing skips behind it), **A** picks, **B** closes it (without stopping).
 

@@ -76,10 +76,16 @@ const SEEK_DEFAULTS = { back10: 10, fwd30: 30, back60: 60, fwd60: 60 };
 const SEEK_STEPS = [5, 10, 15, 20, 30, 45, 60, 120, 300, 600];
 const seekCommand = (action, secs) => `seek ${action.startsWith('back') ? '-' : ''}${secs}`;
 
+// mpv's own volume shortcuts, switched off: the volume keys (and mute) are the computer's volume,
+// which Steam's "Steam button + stick" sends too, so mpv turned itself up or down as well; the
+// wheel (a Steam Deck trackpad can scroll) the same. mpv's volume is the controller's (L2/R2 + ▲ ▼).
+const NOT_MPV_VOLUME = ['VOLUME_UP', 'VOLUME_DOWN', 'MUTE', 'WHEEL_UP', 'WHEEL_DOWN', 'WHEEL_LEFT', 'WHEEL_RIGHT'];
+
 function inputConf(bindings, seeks = {}) {
   return Object.entries(bindings)
     .filter(([action, b]) => MPV_COMMANDS[action] && MPV_BUTTON[b])
     .map(([action, b]) => `${MPV_BUTTON[b]} ${action in SEEK_DEFAULTS ? seekCommand(action, SEEK_STEPS.includes(seeks[action]) ? seeks[action] : SEEK_DEFAULTS[action]) : MPV_COMMANDS[action]}`)
+    .concat(NOT_MPV_VOLUME.map((k) => `${k} ignore`))
     .join('\n') + '\n';
 }
 
