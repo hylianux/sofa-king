@@ -312,16 +312,19 @@ function createMusic({ getRegion = () => 'US', getServices = () => null, log = {
   // ---------------------------------------------------------------- related artists
 
   // Artists like this one: from Last.fm when there's a key, else ListenBrainz (needs the
-  // MusicBrainz id). Pictures come from Deezer.
+  // MusicBrainz id). Pictures come from Deezer. (Since December 2026 Last.fm only answers this for
+  // Pro accounts: once it refuses, it isn't asked again for a day, and ListenBrainz answers.)
+  let lastfmRefusedAt = 0;
   async function related({ mbid, name, lastfmKey }) {
     let list = [];
-    if (lastfmKey) {
+    if (lastfmKey && Date.now() - lastfmRefusedAt > 864e5) {
       const url = new URL(LASTFM);
       for (const [k, v] of Object.entries({ method: 'artist.getsimilar', ...(MBID.test(mbid || '') ? { mbid } : { artist: name }), limit: 20, autocorrect: 1, api_key: lastfmKey, format: 'json' })) url.searchParams.set(k, v);
       try {
         const j = await cached(url.toString(), () => getJson(url.toString()));
+        if (j.error) { lastfmRefusedAt = Date.now(); log.debug(`[music] last.fm related: refused (error ${j.error}), using ListenBrainz`); }
         list = ((j.similarartists && j.similarartists.artist) || []).map((a) => ({ name: a.name, mbid: MBID.test(a.mbid || '') ? a.mbid : null }));
-      } catch (err) { log.debug('[music] last.fm related:', err.code || err.message); }
+      } catch (err) { if (err.status === 403) lastfmRefusedAt = Date.now(); log.debug('[music] last.fm related:', err.code || err.message); }
     }
     if (!list.length && MBID.test(mbid || '')) {
       const url = `${LB_LABS}/similar-artists/json?artist_mbids=${mbid}&algorithm=session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30`;
@@ -331,17 +334,19 @@ function createMusic({ getRegion = () => 'US', getServices = () => null, log = {
     const pics = await Promise.all(list.map((a) => deezerArtistFor(a.name)));
     return list.map((a, i) => ({ kind: 'artist', name: a.name, mbid: a.mbid, deezerId: pics[i] ? pics[i].id : null, picture: pics[i] ? pics[i].picture_big || pics[i].picture_medium || '' : '' }));
   }
-  // Checks a Last.fm key (it answers an error for a wrong one).
+  // Checks a Last.fm key. Asks for a sign-in token without signing the request: Last.fm checks
+  // the key first (error 10 or 26 for a wrong or suspended one), then the signature (error 13).
+  // (A sign-in method, because those still work without Last.fm Pro; looking things up doesn't.)
   async function lastfmCheck(key) {
     const url = new URL(LASTFM);
-    for (const [k, v] of Object.entries({ method: 'artist.getinfo', artist: 'Nirvana', api_key: key, format: 'json' })) url.searchParams.set(k, v);
+    for (const [k, v] of Object.entries({ method: 'auth.getToken', api_key: key, format: 'json' })) url.searchParams.set(k, v);
     let res;
     try { res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) }); } catch { throw Object.assign(new Error('unreachable'), { code: 'unreachable' }); }
     const j = await res.json().catch(() => ({}));
     log.debug(`[music] last.fm key check -> ${res.status}`);
     if (j.error === 10 || j.error === 26 || res.status === 403) throw Object.assign(new Error('bad key'), { code: 'bad-key' });
-    if (!res.ok || j.error) throw Object.assign(new Error('failed'), { code: 'failed' });
-    return true;
+    if (j.error === 13 || j.token) return true;
+    throw Object.assign(new Error('failed'), { code: res.status === 503 || j.error === 11 || j.error === 29 ? 'busy' : 'failed' });
   }
 
   // ---------------------------------------------------------------- ListenBrainz: made for you

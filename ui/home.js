@@ -2650,10 +2650,10 @@ function lastfmStep(n) {
   if (n === 1) {
     suPage({
       steps: [1, 2],
-      title: 'Get a free Last.fm key',
-      body: `<p>Last.fm knows which artists people listen to together, so its <strong>related artists</strong> are often better than ListenBrainz's (which the app uses until you add a key). With it you can also <strong>scrobble</strong>: add what you play to your Last.fm profile. The key is free, for personal use.</p>
+      title: 'Get a Last.fm key',
+      body: `<p>With a Last.fm key you can <strong>scrobble</strong>: add what you play to your Last.fm profile (ListenBrainz, in Settings → Music → Scrobbling, does the same with no key). On a Last.fm Pro account it also gives Last.fm's <strong>related artists</strong>, which are often better than ListenBrainz's. <strong>Making a new key needs Last.fm Pro</strong> (since December 2026); a key you already have keeps scrobbling for free.</p>
         <p>Making one takes a minute: sign in to Last.fm, fill in a short form (only <strong>Application name</strong> is needed), and submit. The page that comes next shows two codes, the <strong>API key</strong> and the <strong>shared secret</strong>. <strong>Last.fm only ever shows the shared secret on that page</strong>, so bring both over before leaving it (scrobbling needs the secret).</p>
-        <p><strong>Easiest: on your phone.</strong> Scan the code, tap <strong>Get a free Last.fm key</strong>, then paste the API key and the shared secret into the page you scanned, one after the other.</p>
+        <p><strong>Easiest: on your phone.</strong> Scan the code, tap <strong>Get a Last.fm key</strong>, then paste the API key and the shared secret into the page you scanned, one after the other.</p>
         <p class="fine">Or do it here on the TV: once the codes show on Last.fm's page, press Start and choose Use the key on this page. Both are read off the page.</p>`,
       actions: [
         ['Do it on my phone', () => { setupStep(2); setupPhone(); }, 'primary'],

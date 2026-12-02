@@ -115,7 +115,7 @@ function sharedDir(via) {
   return dir;
 }
 
-const { escapeAss, alpha, C, setColors, panel, scrimBottom, text, textWidth, badge, hints, icon, fill, roundRect, topBar, progress, seekPanel, FONT, DISPLAY } = require('./osd');
+const { escapeAss, alpha, C, setColors, panel, scrimBottom, text, textWidth, badge, hints, icon, fill, roundRect, circle, ring, topBar, progress, seekPanel, FONT, DISPLAY } = require('./osd');
 
 // ------------------------------------------------------------------ the buttons, as a grid
 //
@@ -185,37 +185,68 @@ function asNote(note) {
 const hintsWidth = (list, size) => list.reduce((s, [keys, label]) => s + keys.length * (size + 5) + 6 + textWidth(label, Math.round(size * 0.68), 500), 0) + (list.length - 1) * 26;
 function notePanel(raw, k) {
   const n = asNote(raw);
-  const big = Boolean(n.center);
+  if (n.center) return askPanel(n, k);
   const sub = [].concat(n.sub || []).filter(Boolean);
   const keys = n.keys || [];
-  const tfs = big ? 34 : 22; const sfs = big ? 19 : 17; const ksz = big ? 30 : 26;
+  const ksz = 26;
   const lines = [];
-  if (n.title) lines.push({ s: n.title, fs: tfs, w: 600, color: C.white, h: big ? 44 : 30, font: big ? DISPLAY : undefined });
-  for (const l of sub) lines.push({ s: l, fs: sfs, w: 500, color: C.dim, h: big ? 28 : 24 });
+  if (n.title) lines.push({ s: n.title, fs: 22, w: 600, color: C.white, h: 30 });
+  for (const l of sub) lines.push({ s: l, fs: 17, w: 500, color: C.dim, h: 24 });
   const textW = Math.max(0, ...lines.map((l) => textWidth(l.s, l.fs, l.w)));
   const keysW = keys.length ? hintsWidth(keys, ksz) : 0;
-  const pad = big ? 40 : 24;
-  const w = Math.min(big ? 900 : 620, Math.max(big ? 420 : 0, textW, keysW) + pad * 2);
-  const h = lines.reduce((s, l) => s + l.h, 0) + (keys.length ? ksz + (lines.length ? (big ? 26 : 14) : 0) : 0) + (big ? 36 : 18) * 2 - (big ? 0 : 4);
-  const slide = Math.round((1 - k) * 12);
-  const x0 = big ? (1280 - w) / 2 : 1280 - 48 - w + slide;
-  const y0 = big ? (720 - h) / 2 + slide : 590 - h;
-  const out = [];
-  if (big) out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\1a${alpha(0x90, k)}\\p1}m -20 -20 l 1300 -20 l 1300 740 l -20 740{\\p0}`);
+  const pad = 24;
+  const w = Math.min(620, Math.max(textW, keysW) + pad * 2);
+  const h = lines.reduce((s, l) => s + l.h, 0) + (keys.length ? ksz + (lines.length ? 14 : 0) : 0) + 32;
+  const x0 = 1280 - 48 - w + Math.round((1 - k) * 12);
+  const y0 = 590 - h;
   const pill = !lines.length; // (just a button: "Y Skip the intro")
-  out.push(panel(x0, y0, w, h, big ? 26 : pill ? h / 2 : 20, k, 0x14));
+  const out = [panel(x0, y0, w, h, pill ? h / 2 : 20, k, 0x14)];
   // A thin line of the theme's colour down the left edge: it's a note, not part of the picture.
-  if (!big && !pill) out.push(fill(roundRect(x0 + 10, y0 + 14, 3, h - 28, 1.5), C.accent, alpha(0x10, k)));
-  let y = y0 + (big ? 36 : 16);
-  const tx = big ? 640 : x0 + pad;
+  if (!pill) out.push(fill(roundRect(x0 + 10, y0 + 14, 3, h - 28, 1.5), C.accent, alpha(0x10, k)));
+  let y = y0 + 16;
   for (const l of lines) {
-    out.push(text(l.s, { x: tx, y: y + l.h / 2, an: big ? 5 : 4, fs: l.fs, w: l.w, color: l.color, a: alpha(0x00, k), font: l.font }));
+    out.push(text(l.s, { x: x0 + pad, y: y + l.h / 2, an: 4, fs: l.fs, w: l.w, color: l.color, a: alpha(0x00, k) }));
     y += l.h;
   }
   if (keys.length) {
-    if (lines.length) y += big ? 26 : 14;
-    out.push(hints(keys, big ? 640 : x0 + pad + keysW / 2, y + ksz / 2, k, ksz));
+    if (lines.length) y += 14;
+    out.push(hints(keys, x0 + pad + keysW / 2, y + ksz / 2, k, ksz));
   }
+  return out.join('\n');
+}
+
+// A question that stops the picture ("Are you still watching?"): the picture dims well down, and a
+// big card in the middle says why it paused, with a large pause sign in the theme's colour and
+// the buttons to answer. note: { title, eyebrow, sub, keys, icon }.
+function askPanel(n, k) {
+  const sub = [].concat(n.sub || []).filter(Boolean);
+  const keys = n.keys || [];
+  const ksz = 34;
+  const keysW = keys.length ? hintsWidth(keys, ksz) : 0;
+  const textW = Math.max(textWidth(n.title || '', 44, 700), ...sub.map((l) => textWidth(l, 21, 500)));
+  const w = Math.min(980, Math.max(600, textW, keysW) + 112);
+  const iconR = 40;
+  const h = 44 + iconR * 2 + 26 + (n.eyebrow ? 30 : 0) + 56 + sub.length * 32 + (keys.length ? 34 + ksz : 0) + 44;
+  const x0 = (1280 - w) / 2;
+  const y0 = (720 - h) / 2 + Math.round((1 - k) * 14);
+  const a = alpha(0x00, k);
+  const out = [
+    `{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\1a${alpha(0x48, k)}\\p1}m -20 -20 l 1300 -20 l 1300 740 l -20 740{\\p0}`,
+    panel(x0, y0, w, h, 30, k, 0x08),
+    // (A ring of the theme's colour round the card, so it doesn't read as part of the film.)
+    fill(ring(x0 - 1, y0 - 1, w + 2, h + 2, 31, 2), C.accent, alpha(0x30, k)),
+  ];
+  let y = y0 + 44;
+  const cx = 640;
+  out.push(fill(circle(cx, y + iconR, iconR + 10), C.accent, alpha(0xC8, k), '\\blur6'));
+  out.push(fill(circle(cx, y + iconR, iconR), C.accent, a));
+  out.push(icon(n.icon || 'pause', cx - 22, y + iconR - 22, C.ink, a, 44));
+  y += iconR * 2 + 26;
+  if (n.eyebrow) { out.push(text(n.eyebrow.toUpperCase(), { x: cx, y: y + 12, an: 5, fs: 17, w: 700, color: C.accent, a, extra: '\\fsp3' })); y += 30; }
+  out.push(text(n.title || '', { x: cx, y: y + 26, an: 5, fs: 44, w: 700, color: C.white, a, font: DISPLAY }));
+  y += 56;
+  for (const l of sub) { out.push(text(l, { x: cx, y: y + 16, an: 5, fs: 21, w: 500, color: C.dim, a })); y += 32; }
+  if (keys.length) { y += 34; out.push(hints(keys, cx, y + ksz / 2, k, ksz)); }
   return out.join('\n');
 }
 

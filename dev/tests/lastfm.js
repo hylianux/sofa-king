@@ -43,6 +43,7 @@ globalThis.fetch = async (url, opts = {}) => {
   const signedOk = p.api_sig === sig(p);
   lf.push({ method: p.method, how: opts.method || 'GET', signed: p.api_sig ? (signedOk ? 'ok' : 'BAD') : 'none', p });
   if (p.method === 'artist.getinfo') return J(p.api_key === KEY ? { artist: { name: 'Nirvana' } } : { error: 10, message: 'Invalid API key' });
+  if (p.api_key !== KEY) return J({ error: 10, message: 'Invalid API key - You must be granted a valid key by last.fm' }); // (the key first, as Last.fm does)
   if (!signedOk) return J({ error: 13, message: 'Invalid method signature supplied' });
   if (p.method === 'auth.getToken') return J({ token: 'tok123' });
   if (p.method === 'auth.getSession') return J(allowed ? { session: { name: 'testlistener', key: SK, subscriber: 0 } } : { error: 14, message: 'Unauthorized Token' });

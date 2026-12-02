@@ -17,7 +17,7 @@ Music works the way films do: find an artist, album or song, then see where you 
 - **Subsonic servers:** Navidrome, Gonic, Airsonic, Ampache, LMS, Nextcloud Music, or anything else that speaks Subsonic. Give it the address, your name and password. Your password isn't kept, only a scrambled form the server can check, and it only ever goes to that server.
 - **Folders:** which of a server's libraries to use (none picked means all of them). To leave a pile of unsorted music out, make it a separate library on the server and don't pick it.
 - **Music services:** which services get a button on album pages, and whether your Jellyfin and Plex music shows.
-- **Recommendations:** your ListenBrainz name, for *Made for you*. *Related artists* come from ListenBrainz with no setup, or from Last.fm if you add a free Last.fm key (*Set up Last.fm* walks you through it).
+- **Recommendations:** your ListenBrainz name, for *Made for you*. *Related artists* come from ListenBrainz with no setup, or from Last.fm with a key on a Last.fm Pro account (*Set up Last.fm* walks you through it).
 - **Pictures:** what's on screen while music and radio play (see below).
 - **Artist pages:** switch off any of the slower shelves.
 
@@ -47,7 +47,7 @@ To connect it:
 
 That's it: no key, no secret, nothing to allow. If *Made for you* wasn't set up yet, it's filled in with the same name.
 
-**Last.fm too, if you already have a key.** Last.fm now asks for a paid Pro subscription to make (and use) API keys, so this is only worth it with a key that still works. It needs the key, the key's **shared secret** (Last.fm shows it only right after the key is made), and your permission once: *Sign in to Last.fm* opens Last.fm's page, where you press Allow. The easiest way to bring the key and secret over is your phone: scan the code during setup and paste each one into the page, in either order.
+**Last.fm too, if you already have a key.** Since December 1, 2026, making a new Last.fm API key needs a paid Pro subscription, but keys that already exist keep scrobbling for free (looking things up, such as Last.fm's related artists, needs Pro; without it the app uses ListenBrainz's). It needs the key, the key's **shared secret** (Last.fm shows it only right after the key is made), and your permission once: *Sign in to Last.fm* opens Last.fm's page, where you press Allow. The easiest way to bring the key and secret over is your phone: scan the code during setup and paste each one into the page, in either order.
 
 ListenBrainz can't pass plays on to Last.fm. If you want both, connect both and each song goes to each.
 

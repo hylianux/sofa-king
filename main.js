@@ -3069,12 +3069,24 @@ function stillWatchingDue(sess) {
 }
 
 const ASK_FOR = 20 * 60_000; // no answer in 20 minutes: stop
+// "3 hours", "1 hour 30 minutes", "45 minutes"
+function spanOf(minutes) {
+  const h = Math.floor(minutes / 60); const m = minutes % 60;
+  const part = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  return [h ? part(h, 'hour') : '', m ? part(m, 'minute') : ''].filter(Boolean).join(' ');
+}
 
 function askStillWatching(sess, ctl) {
   sess.asking = true;
   sess.sawPause = false;
   ctl.command(['set', 'pause', 'yes']);
-  ctl.say({ center: true, title: 'Are you still watching?', keys: [[[buttonName(CONFIG.mpvBindings.pause)], 'Keep watching'], [[buttonName(CONFIG.mpvBindings.stop)], 'Stop']] }, ASK_FOR);
+  const sw = CONFIG.playback.stillWatching;
+  const why = sw.mode === 'episodes' ? `You've watched ${sw.episodes} episode${sw.episodes === 1 ? '' : 's'} in a row` : `You've been watching for ${spanOf(sw.minutes)}`;
+  ctl.say({
+    center: true, eyebrow: 'Paused', title: 'Are you still watching?',
+    sub: [`${why} without pressing anything.`, `If there's no answer, it stops by itself at ${hhmm(Date.now() + ASK_FOR)}.`],
+    keys: [[[buttonName(CONFIG.mpvBindings.pause)], 'Keep watching'], [[buttonName(CONFIG.mpvBindings.stop)], 'Stop']],
+  }, ASK_FOR);
   clearTimeout(sess.askTimer);
   sess.askTimer = setTimeout(() => ctl.command(['quit']), ASK_FOR);
 }
@@ -4745,7 +4757,11 @@ async function playLive(ids, startId) {
       if (sw.mode !== 'off' && sw.minutes > 0 && Date.now() - sess.lastActivity > sw.minutes * 60000) {
         sess.asking = true;
         ctl.command(['set', 'pause', 'yes']);
-        ctl.say({ center: true, title: 'Are you still watching?', keys: [[[buttonName(CONFIG.mpvBindings.pause)], 'Keep watching']] }, 3600000);
+        ctl.say({
+          center: true, eyebrow: 'Paused', title: 'Are you still watching?',
+          sub: [`You've been on this channel for ${spanOf(sw.minutes)} without pressing anything.`],
+          keys: [[[buttonName(CONFIG.mpvBindings.pause)], 'Keep watching']],
+        }, 3600000);
       }
     },
     onMessage: (args) => {

@@ -270,7 +270,7 @@ const PAGE = `<!doctype html>
       notKey: 'That doesn\\'t look like a Client ID. Copy the code shown next to Client ID on your Trakt app.',
     },
     lastfm: {
-      title: 'Add your Last.fm key', name: 'Last.fm', link: 'https://www.last.fm/api/account/create', linkText: 'Get a free Last.fm key ↗',
+      title: 'Add your Last.fm key', name: 'Last.fm', link: 'https://www.last.fm/api/account/create', linkText: 'Get a Last.fm key ↗',
       how: '1. Tap the link below and sign in to Last.fm (or make a free account). 2. Fill in the form: only <b>Application name</b> is needed (say, <b>SOFA King</b>). 3. Submit. The next page shows your <b>API key</b> and <b>shared secret</b>, and Last.fm <b>only ever shows the secret on that page</b>, so keep it open. 4. Copy the API key, come back here and paste it (it saves by itself), then do the same with the shared secret (it\\'s needed for scrobbling). Either order works. <br><br>Already have a key but lost its secret? Make a new key the same way: the old one just stops being used.',
       done: 'Saved.', placeholder: 'Paste your Last.fm API key or shared secret',
       notKey: 'That doesn\\'t look like a Last.fm key or secret: 32 letters and numbers.',
