@@ -3026,6 +3026,7 @@ function playbackState(sess, ctl, st) {
       clearTimeout(sess.askTimer);
       sess.startedAt = Date.now();
       sess.started = 1;
+      log.debug('[mpv] still watching? answered (carried on)');
       ctl.say('', 1);
     }
   }
@@ -3077,6 +3078,7 @@ function spanOf(minutes) {
 }
 
 function askStillWatching(sess, ctl) {
+  log.debug(`[mpv] still watching? asked (episode ${sess.started})`);
   sess.asking = true;
   sess.sawPause = false;
   ctl.command(['set', 'pause', 'yes']);

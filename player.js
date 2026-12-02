@@ -391,6 +391,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
 
   const state = { position: null, paused: false, duration: null, index: startIndex };
   let current = null; // index of the file playing now
+  let closedEarly = false; // the file before was closed off when the next one started (see playlist-pos)
   let started = false; // mpv got as far as talking to us (so a later error exit isn't "failed to start")
 
   const ipc = connect(socketPath, (msg) => {
@@ -426,8 +427,9 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       else if (msg.name === 'playlist-pos' && typeof msg.data === 'number' && msg.data >= 0) {
         state.index = msg.data;
         if (current !== msg.data) {
-          // Normally mpv reports the old file ending first; if not, close it off here.
-          if (current != null) onFileEnd(current, 'stop', state.position, state.duration);
+          // Normally mpv reports the old file ending first; if not (skipping to another one), close
+          // it off here, and the late "ended" that follows is about the old one, not this one.
+          if (current != null) { onFileEnd(current, 'stop', state.position, state.duration); closedEarly = true; }
           current = msg.data;
           state.position = null;
           state.duration = null;
@@ -438,10 +440,13 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
         return;
       }
       if (current != null) onState({ ...state, index: current });
+    } else if (msg.event === 'start-file') {
+      closedEarly = false; // (from here on, an "ended" is about the file now playing)
     } else if (msg.event === 'end-file') {
-      if (log) log.debug(`[mpv] file ${current} ended: ${msg.reason}${msg.file_error ? ` (${msg.file_error})` : ''}`);
+      if (log) log.debug(`[mpv] file ${closedEarly ? '(the one before)' : current} ended: ${msg.reason}${msg.file_error ? ` (${msg.file_error})` : ''}`);
       // "redirect": mpv read it as a list and is opening what's in it; the file isn't done yet.
       if (msg.reason === 'redirect') return;
+      if (closedEarly) { closedEarly = false; return; }
       if (current != null) {
         onFileEnd(current, msg.reason, state.position, state.duration);
         current = null;
