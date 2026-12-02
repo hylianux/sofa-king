@@ -554,11 +554,25 @@ body {
      on the right. */
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   column-gap: 4.5rem;
   align-items: center;
 }
 .d-main, .d-side { display: flex; flex-direction: column; min-width: 0; }
+/* Each side scrolls by itself when it's taller than the screen, so a long right-hand side (lots of
+   places to watch, cast, More like this) moves on its own and the title on the left stays put.
+   (The padding gives the highlight room; the fades show there's more above or below.) */
+.d-main, .d-side {
+  max-height: calc(100% + 2rem);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 1rem 1.2rem;
+  margin: -1rem -1.2rem;
+}
 .d-side { align-self: center; }
+.d-side.more-up { mask-image: linear-gradient(to bottom, transparent 0, #000 3rem); }
+.d-side.more-down { mask-image: linear-gradient(to top, transparent 0, #000 3rem); }
+.d-side.more-up.more-down { mask-image: linear-gradient(to bottom, transparent 0, #000 3rem, #000 calc(100% - 3rem), transparent 100%); }
 .d-side > .elsewhere:first-child, .d-side > .people:first-child { margin-top: 0; }
 
 .detail h1 {
@@ -1409,8 +1423,8 @@ body:not(.big-cards) :where(#screen-home) .searchbar { margin-bottom: 1.6rem; pa
 .hero-chips span.jf::before { content: '▶'; font-size: 0.7rem; }
 .hero-chips span.rent { --chip: rgba(var(--ink), 0.07); --chip-text: var(--text-soft); }
 
-/* Title page: tagline, cast & crew; the page scrolls if it's too tall */
-.detail { overflow-y: auto; scrollbar-width: none; }
+/* Title page: tagline, cast & crew (each side scrolls by itself if it's too tall, see .d-side) */
+.detail { overflow: hidden; }
 .tagline { margin: -0.4rem 0 0.8rem; font-size: 1.1rem; font-style: italic; color: var(--text-soft); }
 .more-note { margin: 0.3rem 0 0; font-size: 0.85rem; color: var(--muted); }
 .more-hide { flex: none; align-self: center; width: auto; gap: 1rem; }

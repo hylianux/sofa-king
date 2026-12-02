@@ -1238,6 +1238,7 @@ async function openDetail(item, { again = false } = {}) {
   $('d-watch-label').textContent = 'Watch on';
   // (Before they're hidden: a hidden row can't be scrolled. Each title's rows start at their beginning, wherever the last title's were left.)
   for (const id of ['d-people', 'd-like']) $(id).scrollLeft = 0;
+  for (const box of document.querySelectorAll('#screen-detail .d-main, #screen-detail .d-side')) box.scrollTop = 0; // (each title starts at the top)
   for (const id of ['d-phone', 'd-live', 'd-elsewhere', 'd-other', 'd-free', 'd-trakt', 'd-tried', 'd-people-box', 'd-like-box', 'd-yt']) $(id).hidden = true;
   $('d-side-loading').hidden = false;
   $('d-watch').firstElementChild.focus();
@@ -4764,6 +4765,56 @@ for (const box of glideBoxes()) {
         if (glides.get(box) !== id) return;
         const k = Math.min(1, (now - start) / GLIDE_MS);
         box.scrollTop = from + (target - from) * ease(k);
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  });
+}
+
+// A title's page: the right-hand side scrolls by itself. Moving in it glides the section you're
+// on (its heading too) into view; the first section goes all the way to the top and the last to
+// the bottom. The fades at its edges say there's more above or below.
+{
+  const side = document.querySelector('#screen-detail .d-side');
+  side.dataset.ownScroll = '';
+  const edges = () => {
+    side.classList.toggle('more-up', side.scrollTop > 4);
+    side.classList.toggle('more-down', side.scrollTop < side.scrollHeight - side.clientHeight - 4);
+  };
+  side.addEventListener('scroll', edges, { passive: true });
+  new ResizeObserver(edges).observe(side);
+  new MutationObserver(() => requestAnimationFrame(edges)).observe(side, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
+  let sideGlide = 0;
+  side.addEventListener('focusin', (e) => {
+    const section = e.target.closest('.d-side > *');
+    if (!section) return;
+    requestAnimationFrame(() => {
+      const r = side.getBoundingClientRect();
+      const sec = section.getBoundingClientRect();
+      const t = e.target.getBoundingClientRect();
+      const max = side.scrollHeight - side.clientHeight;
+      if (max <= 0) return;
+      const shown = [...side.children].filter((x) => !x.hidden && x.getClientRects().length);
+      const pad = 24;
+      // The whole section when it fits, else the highlighted button with the section's heading if it can.
+      let top = (sec.height + pad * 2 <= r.height ? sec.top : Math.min(t.top, Math.max(sec.top, t.bottom - r.height + pad * 2))) - r.top + side.scrollTop - pad;
+      let bottom = (sec.height + pad * 2 <= r.height ? sec.bottom : t.bottom) - r.top + side.scrollTop + pad;
+      let target = side.scrollTop;
+      if (section === shown[0]) target = 0;
+      else if (section === shown[shown.length - 1]) target = max;
+      else if (top < side.scrollTop) target = top;
+      else if (bottom > side.scrollTop + side.clientHeight) target = bottom - side.clientHeight;
+      target = Math.max(0, Math.min(max, target));
+      const from = side.scrollTop;
+      const id = ++sideGlide;
+      if (lessMotion() || Math.abs(target - from) < 2) { side.scrollTop = target; return; }
+      const start = performance.now();
+      const ease = (x) => 1 - (1 - x) ** 3;
+      const step = (now) => {
+        if (sideGlide !== id) return;
+        const k = Math.min(1, (now - start) / GLIDE_MS);
+        side.scrollTop = from + (target - from) * ease(k);
         if (k < 1) requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
