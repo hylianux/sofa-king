@@ -25,8 +25,8 @@ const MPV_BUTTON = {
 const MPV_COMMANDS = {
   pause: 'cycle pause',
   stop: 'script-message tv-overlay-stop', // the app asks "are you sure?" first
-  subs: 'cycle sub',
-  audio: 'cycle audio',
+  subs: 'no-osd cycle sub; script-message tv-overlay-track sub', // (the app says which)
+  audio: 'no-osd cycle audio; script-message tv-overlay-track audio',
   skip: 'script-message tv-overlay-skip',
   prev: 'playlist-prev',
   next: 'playlist-next',
@@ -34,8 +34,8 @@ const MPV_COMMANDS = {
   fwd30: 'seek 30',
   back60: 'seek -60',
   fwd60: 'seek 60',
-  volup: 'add volume 5',
-  voldown: 'add volume -5',
+  volup: 'no-osd add volume 5',
+  voldown: 'no-osd add volume -5',
   time: 'script-message tv-overlay-time; script-message tv-overlay-help', // the time, and the buttons along the bottom
   sound: 'script-message tv-overlay-sound', // speakers: automatic, stereo, 5.1, 7.1
   visual: 'script-message tv-overlay-visual', // music and radio: the next picture (visualiser)
@@ -115,7 +115,7 @@ function sharedDir(via) {
   return dir;
 }
 
-const { escapeAss, alpha, C, setColors, panel, scrimBottom, text, textWidth, badge, topBar, progress, seekPanel, FONT } = require('./osd');
+const { escapeAss, alpha, C, setColors, panel, scrimBottom, text, textWidth, badge, hints, icon, fill, roundRect, topBar, progress, seekPanel, FONT, DISPLAY } = require('./osd');
 
 // ------------------------------------------------------------------ the buttons, as a grid
 //
@@ -171,6 +171,69 @@ function toastPanel(lines, k) {
     color: i ? C.dim : C.white, a: alpha(0x00, k),
   })));
   return out.join('\n');
+}
+
+// A note while watching ("Stop watching?", "Skip the intro", a channel that won't play): a card of
+// dark glass in the bottom-right corner (out of the way of subtitles), or, with center, in the
+// middle over a dimmed picture ("Are you still watching?"). note: { title, sub (a line or lines),
+// keys: [[['B'], 'Stop'], ...], center }. A plain string works too: its first line is the title.
+function asNote(note) {
+  if (typeof note !== 'string') return note || {};
+  const [title, ...sub] = note.split('\n');
+  return { title, sub };
+}
+const hintsWidth = (list, size) => list.reduce((s, [keys, label]) => s + keys.length * (size + 5) + 6 + textWidth(label, Math.round(size * 0.68), 500), 0) + (list.length - 1) * 26;
+function notePanel(raw, k) {
+  const n = asNote(raw);
+  const big = Boolean(n.center);
+  const sub = [].concat(n.sub || []).filter(Boolean);
+  const keys = n.keys || [];
+  const tfs = big ? 34 : 22; const sfs = big ? 19 : 17; const ksz = big ? 30 : 26;
+  const lines = [];
+  if (n.title) lines.push({ s: n.title, fs: tfs, w: 600, color: C.white, h: big ? 44 : 30, font: big ? DISPLAY : undefined });
+  for (const l of sub) lines.push({ s: l, fs: sfs, w: 500, color: C.dim, h: big ? 28 : 24 });
+  const textW = Math.max(0, ...lines.map((l) => textWidth(l.s, l.fs, l.w)));
+  const keysW = keys.length ? hintsWidth(keys, ksz) : 0;
+  const pad = big ? 40 : 24;
+  const w = Math.min(big ? 900 : 620, Math.max(big ? 420 : 0, textW, keysW) + pad * 2);
+  const h = lines.reduce((s, l) => s + l.h, 0) + (keys.length ? ksz + (lines.length ? (big ? 26 : 14) : 0) : 0) + (big ? 36 : 18) * 2 - (big ? 0 : 4);
+  const slide = Math.round((1 - k) * 12);
+  const x0 = big ? (1280 - w) / 2 : 1280 - 48 - w + slide;
+  const y0 = big ? (720 - h) / 2 + slide : 590 - h;
+  const out = [];
+  if (big) out.push(`{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H000000&\\1a${alpha(0x90, k)}\\p1}m -20 -20 l 1300 -20 l 1300 740 l -20 740{\\p0}`);
+  const pill = !lines.length; // (just a button: "Y Skip the intro")
+  out.push(panel(x0, y0, w, h, big ? 26 : pill ? h / 2 : 20, k, 0x14));
+  // A thin line of the theme's colour down the left edge: it's a note, not part of the picture.
+  if (!big && !pill) out.push(fill(roundRect(x0 + 10, y0 + 14, 3, h - 28, 1.5), C.accent, alpha(0x10, k)));
+  let y = y0 + (big ? 36 : 16);
+  const tx = big ? 640 : x0 + pad;
+  for (const l of lines) {
+    out.push(text(l.s, { x: tx, y: y + l.h / 2, an: big ? 5 : 4, fs: l.fs, w: l.w, color: l.color, a: alpha(0x00, k), font: l.font }));
+    y += l.h;
+  }
+  if (keys.length) {
+    if (lines.length) y += big ? 26 : 14;
+    out.push(hints(keys, big ? 640 : x0 + pad + keysW / 2, y + ksz / 2, k, ksz));
+  }
+  return out.join('\n');
+}
+
+// The volume, when it changes: a pill at the top with a speaker, a line filling up and the number.
+function volumePanel(v, k) {
+  const w = 300; const h = 54; const x0 = (1280 - w) / 2; const y0 = 36 - Math.round((1 - k) * 10);
+  const a = alpha(0x00, k);
+  const part = Math.max(0, Math.min(1, v / 100));
+  const over = v > 100 ? Math.min(1, (v - 100) / 30) : 0;
+  const bx = x0 + 62; const bw = w - 62 - 70; const cy = y0 + h / 2;
+  return [
+    panel(x0, y0, w, h, 27, k, 0x14),
+    icon('speakers', x0 + 24, cy - 12, v <= 0 ? C.dim : C.white, a, 24),
+    fill(roundRect(bx, cy - 2, bw, 4, 2), C.white, alpha(0xC8, k)),
+    part > 0 ? fill(roundRect(bx, cy - 2, Math.max(4, bw * part), 4, 2), C.accent, a) : '',
+    over > 0 ? fill(roundRect(bx + bw - bw * 0.3 * over, cy - 2, bw * 0.3 * over, 4, 2), C.white, a) : '',
+    text(`${Math.round(v)}%`, { x: x0 + w - 24, y: cy, an: 6, fs: 20, w: 600, color: C.white, a }),
+  ].join('\n');
 }
 
 function connect(socketPath, onMessage, watch = []) {
@@ -317,7 +380,14 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
         }
       }
       else if (msg.name === 'duration' && typeof msg.data === 'number') state.duration = msg.data;
-      else if (msg.name === 'volume') { if (typeof msg.data === 'number' && onVolume) onVolume(Math.round(msg.data)); return; }
+      else if (msg.name === 'volume') {
+        if (typeof msg.data !== 'number') return;
+        // (Not the first answer, which is just where it starts.)
+        if (state.volume != null && Math.round(msg.data) !== Math.round(state.volume)) { const v = msg.data; showPanel(TOAST_ID, (k) => volumePanel(v, k), 1500); }
+        state.volume = msg.data;
+        if (onVolume) onVolume(Math.round(msg.data));
+        return;
+      }
       else if (msg.name === 'media-title') { state.title = typeof msg.data === 'string' ? msg.data : ''; return; }
       else if (msg.name === 'chapter-list') { state.chapters = Array.isArray(msg.data) ? msg.data.map((c) => c && c.time).filter((t) => typeof t === 'number') : []; return; }
       else if (msg.name === 'height') state.height = typeof msg.data === 'number' ? msg.data : null;
@@ -353,6 +423,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       if (args[0] === 'tv-overlay-help') return showHelp(state.paused ? 0 : HELP_MS);
       if (args[0] === 'tv-overlay-sound') return nextSound();
       if (args[0] === 'tv-overlay-visual') return nextVisual();
+      if (args[0] === 'tv-overlay-track') return sayTrack(args[1]);
       onMessage(args);
     } else if (msg.event === 'file-loaded') {
       // The stream is open: pictures are about to appear.
@@ -400,6 +471,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
   // ---- panels that fade in and out: the buttons (along the bottom) and notes (at the top)
   const HELP_ID = 60;
   const TOAST_ID = 61;
+  const NOTE_ID = 67;
   const HELP_MS = 7000;
   let loadedOnce = false;
   const panels = new Map(); // overlay id -> { k, draw, anim, hide }
@@ -538,6 +610,14 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     // picture, if it has one.)
     if (!graph) { ipc.send(['set_property', 'aid', 1]); ipc.send(['set_property', 'vid', 'auto']); }
   }
+  // After changing subtitles or the audio track with a button: which one it is now.
+  async function sayTrack(type) {
+    const tracks = (await ipc.ask(['get_property', 'track-list'])) || [];
+    const on = tracks.find((t) => t.type === type && t.selected);
+    const what = type === 'sub' ? 'Subtitles' : 'Audio';
+    const name = on ? [on.title, on.lang && on.lang.toUpperCase()].filter(Boolean).join(' · ') || `Track ${on.id}` : 'Off';
+    showPanel(TOAST_ID, (k) => toastPanel([`${what}: ${name}`], k), 2500);
+  }
   function nextVisual() {
     if (visualNow) setVisual(visuals.nextVisual(visualNow));
   }
@@ -617,6 +697,8 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     // The menus' lettering, when this mpv can be given fonts (older ones keep their own).
     const fonts = /--osd-fonts-dir\b/.test(known) ? fontsFor(how) : null;
     if (fonts) args.splice(how.args.length, 0, `--osd-fonts-dir=${fonts}`, `--osd-font=${FONT}`);
+    // (Skipping shows the app's own progress line, not mpv's words.)
+    if (/--osd-on-seek\b/.test(known)) args.splice(how.args.length, 0, '--osd-on-seek=no');
     if (controls) { if (onPadless) onPadless(); } // (the app reads the controller and drives mpv)
     else if (pad) args.splice(how.args.length, 0, '--input-gamepad=yes');
     else { if (log) log.debug('[mpv] this mpv can\'t read the controller itself: the app passes buttons on'); if (onPadless) onPadless(); }
@@ -670,11 +752,16 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     },
     // Closing it from the app (if it never started, there's nothing to close).
     get running() { return Boolean(child) && !finished; },
-    say: (text, ms = 4000) => ipc.send(['show-text', text, ms]),
+    // A note (see notePanel): a string or { title, sub, keys, center }. Empty takes it away.
+    say: (note, ms = 4000) => {
+      const n = asNote(note);
+      if (!n.title && !(n.sub && n.sub.length) && !(n.keys && n.keys.length)) { hidePanel(NOTE_ID); return; }
+      showPanel(NOTE_ID, (k) => notePanel(n, k), ms);
+    },
     // A card that stays on screen (for music and radio): a big first line, smaller ones under it.
     // Empty clears it.
     card: (lines) => { cardLines = lines && lines.length ? lines : null; redrawCard(); },
   };
 }
 
-module.exports = { play, canGamepad, MPV_COMMANDS, MPV_BUTTON, SOUND_CHOICES, SEEK_DEFAULTS, SEEK_STEPS, inputConf, sharedDir, helpPanel, toastPanel };
+module.exports = { play, canGamepad, MPV_COMMANDS, MPV_BUTTON, SOUND_CHOICES, SEEK_DEFAULTS, SEEK_STEPS, inputConf, sharedDir, helpPanel, toastPanel, notePanel, volumePanel };

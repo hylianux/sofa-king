@@ -58,7 +58,7 @@ Everything the app draws over mpv uses the Inter typeface (it comes with the app
 
 Change any of these in **Settings → Controller → In mpv**. The app reads the controller and tells mpv what to do, so this works the same with every mpv (Flathub's can't read a controller itself). If you'd rather mpv read it itself, switch off *The app's menus in mpv* there: the buttons in the table then work straight away (no trigger needed), but there's no menu; they show along the bottom when something starts and while it's paused.
 
-**Playback options** (Settings → Servers): play the next episode automatically, skip intros and credits automatically (your server needs to have them marked, e.g. with Jellyfin's Intro Skipper plugin), ask before stopping, and ask "Are you still watching?" after a while.
+**Playback options** (Settings → Servers): play the next episode automatically, skip intros and credits automatically (your server needs to have them marked, e.g. with Jellyfin's Intro Skipper plugin), ask before stopping, and ask "Are you still watching?" after a while. These show as small cards in the bottom-right corner with the button to press ("Y Skip the intro"); "Are you still watching?" sits in the middle of the dimmed picture. Changing the volume, subtitles or audio track shows a short note at the top.
 
 **Skipping** (Settings → Servers → Skipping): how far each skip button goes, anywhere from 5 seconds to 10 minutes, back and ahead set separately. *After a pause, carry on from a second earlier* (off to start with) backs up a second whenever you carry on after pausing, so you don't miss the line you paused on.
 

@@ -2936,7 +2936,7 @@ function confirmStop(sess, ctl, what = 'watching') {
     return;
   }
   sess.stopAskedAt = now;
-  ctl.say(`Stop ${what}? Press ${buttonName(CONFIG.mpvBindings.stop)} again to stop.`, STOP_WINDOW);
+  ctl.say({ title: `Stop ${what}?`, keys: [[[buttonName(CONFIG.mpvBindings.stop)], 'Again to stop']] }, STOP_WINDOW);
 }
 
 // ---- telling Trakt what's playing (Settings → Trakt, off by default)
@@ -3034,7 +3034,7 @@ function playbackState(sess, ctl, st) {
     cur.inSegment = seg;
     const auto = seg.type === 'intro' ? CONFIG.playback.skipIntro : CONFIG.playback.skipCredits;
     if (auto) skipSegment(sess, ctl, seg);
-    else ctl.say(`Press ${buttonName(CONFIG.mpvBindings.skip)} to skip ${seg.type === 'intro' ? 'the intro' : 'the credits'}`, 6000);
+    else ctl.say({ keys: [[[buttonName(CONFIG.mpvBindings.skip)], seg.type === 'intro' ? 'Skip the intro' : 'Skip the credits']] }, 6000);
   } else if (!seg) {
     cur.inSegment = null;
   }
@@ -3064,8 +3064,7 @@ function askStillWatching(sess, ctl) {
   sess.asking = true;
   sess.sawPause = false;
   ctl.command(['set', 'pause', 'yes']);
-  ctl.say(`Are you still watching? Press ${buttonName(CONFIG.mpvBindings.pause)} to keep watching, ` +
-    `or ${buttonName(CONFIG.mpvBindings.stop)} to stop.`, ASK_FOR);
+  ctl.say({ center: true, title: 'Are you still watching?', keys: [[[buttonName(CONFIG.mpvBindings.pause)], 'Keep watching'], [[buttonName(CONFIG.mpvBindings.stop)], 'Stop']] }, ASK_FOR);
   clearTimeout(sess.askTimer);
   sess.askTimer = setTimeout(() => ctl.command(['quit']), ASK_FOR);
 }
@@ -4671,7 +4670,7 @@ async function playLive(ids, startId) {
       const alt = sess.direct.get(c.id);
       if (alt && !alt.now) {
         alt.now = true;
-        ctl.say(`${c.name}: trying it another way…`, 3000);
+        ctl.say({ title: c.name, sub: 'Trying it another way…' }, 3000);
         setTimeout(() => ctl.command(['playlist-play-index', String(i)]), 300);
         return;
       }
@@ -4681,11 +4680,11 @@ async function playLive(ids, startId) {
       const ch = findChannel(c.id) || c;
       if (tries < ch.sources.length) {
         sess.failed.set(c.id, tries);
-        ctl.say(`${c.name}: ${sess.why.get(c.id) || 'that didn\'t work'}. Trying another source…`, 4000);
+        ctl.say({ title: c.name, sub: [`${sess.why.get(c.id) || 'That didn\'t work'}.`, 'Trying another source…'] }, 4000);
         setTimeout(() => ctl.command(['playlist-play-index', String(i)]), 300);
       } else {
         sess.failed.delete(c.id);
-        ctl.say(`${c.name} isn't working right now${sess.why.get(c.id) ? ` (${sess.why.get(c.id)})` : ''}.`, 7000);
+        ctl.say({ title: `${c.name} isn't working right now`, sub: sess.why.get(c.id) || '' }, 7000);
         // Every source failed: count it as not working (hidden next time, if that's on).
         for (const s of ch.sources) if (s.play && s.play.type === 'url') liveHealth[s.play.url] = { ok: false, at: Date.now() };
         saveLiveHealth();
@@ -4703,7 +4702,7 @@ async function playLive(ids, startId) {
       if (sw.mode !== 'off' && sw.minutes > 0 && Date.now() - sess.lastActivity > sw.minutes * 60000) {
         sess.asking = true;
         ctl.command(['set', 'pause', 'yes']);
-        ctl.say(`Are you still watching? Press ${buttonName(CONFIG.mpvBindings.pause)} to keep watching.`, 3600000);
+        ctl.say({ center: true, title: 'Are you still watching?', keys: [[[buttonName(CONFIG.mpvBindings.pause)], 'Keep watching']] }, 3600000);
       }
     },
     onMessage: (args) => {

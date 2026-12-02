@@ -82,7 +82,7 @@ function createControls(opts) {
     if (opts.showTrigger) opts.showTrigger(show);
   }
   const draw = (id, data) => send(data ? { name: 'osd-overlay', id, format: 'ass-events', res_x: 1280, res_y: 720, data } : { name: 'osd-overlay', id, format: 'none', data: '' });
-  const say = (text) => send(['show-text', text, 1200]);
+  const say = (text) => { if (opts.toast) opts.toast([text]); };
 
   // ---- the menu along the bottom
   const LABEL = {
@@ -318,7 +318,7 @@ function createControls(opts) {
       // The trigger menu: each button does what it's set to. ▲ and ▼ (unless set to something
       // else) change the volume.
       if ((button === DPAD.up || button === DPAD.down) && (!action || ['menu', 'menu2', 'time'].includes(action))) {
-        send(`add volume ${button === DPAD.up ? 5 : -5}`); send('show-text "Volume: ${volume}%" 900');
+        send(`no-osd add volume ${button === DPAD.up ? 5 : -5}`); // (the app shows the volume)
         return;
       }
       if (!action || action === 'menu' || action === 'menu2') return;
