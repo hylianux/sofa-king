@@ -36,7 +36,7 @@ How to control it:
 |---|---|
 | A (works without a trigger too) | Pause / play |
 | B (works without a trigger too) | Stop (press twice: the first press asks first) |
-| Y | Skip the intro or credits |
+| Y (works without a trigger while "Skip the intro" or "Skip the credits" is showing) | Skip the intro or credits |
 | L1 / R1 | Previous / next episode |
 | X | Next subtitles |
 | Select | Next audio track |

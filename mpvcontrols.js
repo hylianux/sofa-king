@@ -278,6 +278,10 @@ function createControls(opts) {
     if (opts.liftSubs) opts.liftSubs('menu', false);
   }
 
+  // Actions offered on screen for a while ("Y Skip the intro"): their button works with nothing
+  // held until then. action -> when the offer ends.
+  const offered = new Map();
+
   // A button's action, as set in Settings → Controller → In mpv.
   function act(action, phase) {
     if (phase === 'repeat' && !/^(back|fwd|vol)/.test(action)) return; // (only skipping and volume repeat)
@@ -312,7 +316,7 @@ function createControls(opts) {
       // need a trigger.
       if (!triggerOn()) {
         if (action === 'menu' || action === 'menu2') { if (phase === 'down') open(); return; }
-        if (ALWAYS.includes(button) && action) act(action, phase);
+        if (action && (ALWAYS.includes(button) || (offered.has(action) && Date.now() < offered.get(action)))) act(action, phase);
         return;
       }
       // The trigger menu: each button does what it's set to. ▲ and ▼ (unless set to something
@@ -365,6 +369,8 @@ function createControls(opts) {
     input,
     get mode() { return mode; },
     get trigger() { return triggerOn(); },
+    // Let an action's button work with nothing held for ms (0 takes the offer back).
+    offer: (action, ms) => { if (ms > 0) offered.set(action, Date.now() + ms); else offered.delete(action); },
     open,
     close,
     // Pause changed: the menu's Pause / Play follows.

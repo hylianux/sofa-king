@@ -3045,7 +3045,11 @@ function playbackState(sess, ctl, st) {
     cur.inSegment = seg;
     const auto = seg.type === 'intro' ? CONFIG.playback.skipIntro : CONFIG.playback.skipCredits;
     if (auto) skipSegment(sess, ctl, seg);
-    else ctl.say({ keys: [[[buttonName(CONFIG.mpvBindings.skip)], seg.type === 'intro' ? 'Skip the intro' : 'Skip the credits']] }, 6000);
+    else {
+      // (While the prompt shows, its button works on its own: no trigger to hold.)
+      ctl.offer('skip', 6000);
+      ctl.say({ keys: [[[buttonName(CONFIG.mpvBindings.skip)], seg.type === 'intro' ? 'Skip the intro' : 'Skip the credits']] }, 6000);
+    }
   } else if (!seg) {
     cur.inSegment = null;
   }
@@ -3057,6 +3061,7 @@ function skipSegment(sess, ctl, seg) {
   const pos = cur.lastPos ?? 0;
   seg = seg || cur.segments.find((g) => pos >= g.start - 1 && pos < g.end - 1);
   if (!seg) { ctl.say('Nothing to skip here', 2000); return; }
+  ctl.offer('skip', 0); ctl.say('', 1); // (done: the prompt goes)
   // Skipping credits with autoplay on goes straight to the next episode.
   if (seg.type === 'credits' && CONFIG.playback.autoplay && cur.index < sess.list.length - 1) ctl.command(['playlist-next']);
   else ctl.command(['seek', seg.end, 'absolute']);
