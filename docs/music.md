@@ -36,21 +36,24 @@ While songs and stations play, the screen shows the album's cover (or the statio
 
 Most of them have the blurred cover behind them too. mpv draws them with your computer's processor: on a slow computer (or to save a Steam Deck's battery), Album art, Waterfall and Spectrogram are the lightest. Songs with their own video (music videos) show that instead.
 
-## Scrobbling to Last.fm
+## Scrobbling (keeping a record of what you play)
 
-Scrobbling adds what you play from your servers to your Last.fm profile.
+Songs you play from your servers can go on your **ListenBrainz** profile. ListenBrainz is free and open (it's run by the people behind MusicBrainz), and it's what **Made for you** playlists are built from.
 
-It needs three things:
+To connect it:
 
-- **A Last.fm key,** which lets the app talk to Last.fm.
-- **The key's shared secret.** This is the second code shown on the page right after you make the key. **Last.fm only shows it that once.** If you didn't keep it, make a new key (it takes a minute); *Sign in to scrobble* offers to.
-- **Your permission, once.** *Sign in to scrobble* opens Last.fm's page, where you press Allow. The key alone doesn't say whose profile to add plays to. You're never asked again.
+1. On listenbrainz.org, sign in, open **Settings** (under your name) and copy your **User token**.
+2. In the app, go to **Settings → Music → Scrobbling → Connect ListenBrainz**. The easiest way is to scan the code with your phone and paste the token there.
 
-The easiest way to bring the key and secret over is your phone: scan the code during setup and paste each one into the page, in either order.
+That's it: no key, no secret, nothing to allow. If *Made for you* wasn't set up yet, it's filled in with the same name.
 
-Once you're signed in, each of your music servers gets its own switch. Switch off any server that already sends its plays to Last.fm itself (Navidrome can, and so can Jellyfin with its Last.fm plugin), or its songs will count twice.
+**Last.fm too, if you already have a key.** Last.fm now asks for a paid Pro subscription to make (and use) API keys, so this is only worth it with a key that still works. It needs the key, the key's **shared secret** (Last.fm shows it only right after the key is made), and your permission once: *Sign in to Last.fm* opens Last.fm's page, where you press Allow. The easiest way to bring the key and secret over is your phone: scan the code during setup and paste each one into the page, in either order.
 
-A song counts once you've heard half of it or four minutes of it, whichever comes first. Songs under 30 seconds never count.
+ListenBrainz can't pass plays on to Last.fm. If you want both, connect both and each song goes to each.
+
+Once either is connected, each of your music servers gets its own switch. Switch off any server that already sends its plays itself (Navidrome can, to ListenBrainz or Last.fm, and so can Jellyfin with a plugin), or its songs will count twice.
+
+A song counts once you've heard half of it or four minutes of it, whichever comes first. Songs under 30 seconds never count. Internet radio isn't sent.
 
 ## Radio
 

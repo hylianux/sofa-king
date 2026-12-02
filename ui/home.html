@@ -664,26 +664,37 @@
         <button class="pill quiet" data-nav id="mu-lb-clear" hidden>Forget it</button>
       </div>
       <p class="note" id="mu-lb-note"></p>
-      <p class="lede">Related artists come from ListenBrainz with no setup. A free Last.fm key gives Last.fm's instead, which often know more artists.</p>
+      <p class="lede">Related artists come from ListenBrainz with no setup. A Last.fm key, if you have one, gives Last.fm's instead, which often know more artists.</p>
       <div class="status" id="mu-lf-status"></div>
       <div class="actions">
         <button class="pill" data-nav id="mu-lf-setup">Set up Last.fm</button>
         <button class="pill quiet" data-nav id="mu-lf-remove" hidden>Remove key</button>
       </div>
 
-      <p class="sub-label" data-group="Scrobbling">Adding what you play to your Last.fm profile.</p>
-      <p class="lede">Songs you play from your servers can go on your Last.fm profile ("scrobbled"): each one once you've heard half of it, or four minutes. Your Last.fm key lets the app look things up, but it doesn't say whose profile to add plays to, so Last.fm asks you to allow it once: <strong>Sign in to scrobble</strong> opens Last.fm's page, you press Allow (signing in first if it asks), and you're brought back here. It also needs the key's <strong>shared secret</strong> (shown just below the key on Last.fm's page); if the app didn't pick it up with the key, it asks for it, and you can type it on your phone. If one of your servers already sends its plays to Last.fm (Navidrome can, and Jellyfin with its Last.fm plugin), switch that server off below, or each song counts twice.</p>
+      <p class="sub-label" data-group="Scrobbling">Keeping a record of what you play.</p>
+      <p class="lede">Songs you play from your servers can go on your <strong>ListenBrainz</strong> profile: each one once you've heard half of it, or four minutes. ListenBrainz is free and open, and all it needs is your user token: on listenbrainz.org, open <strong>Settings</strong> (under your name) and copy the <strong>User token</strong>. It's easiest to paste on your phone, with the code that shows when you connect.</p>
+      <div class="status" id="mu-lbs-status"></div>
+      <div class="actions">
+        <button class="pill" data-nav id="mu-lbs-connect">Connect ListenBrainz</button>
+        <button class="pill quiet" data-nav id="mu-lbs-disconnect" hidden>Disconnect</button>
+      </div>
+      <button class="pill toggle on" data-nav id="mu-lbs-on" hidden>
+        <span>Send what I play to ListenBrainz</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <p class="note" id="mu-lbs-note"></p>
+
+      <p class="lede">You can send them to <strong>Last.fm</strong> too. Last.fm now asks for a paid Pro subscription to make (and use) the key this needs, so this is only worth it if you already have a key that works. <strong>Sign in to Last.fm</strong> opens Last.fm's page, you press Allow, and you're brought back here; it also needs the key's <strong>shared secret</strong>, which Last.fm only shows when the key is made.</p>
       <div class="status" id="mu-sc-status"></div>
       <div class="actions">
-        <button class="pill" data-nav id="mu-sc-signin">Sign in to scrobble</button>
+        <button class="pill" data-nav id="mu-sc-signin">Sign in to Last.fm</button>
         <button class="pill quiet" data-nav id="mu-sc-signout" hidden>Sign out of Last.fm</button>
       </div>
       <button class="pill toggle on" data-nav id="mu-sc-on" hidden>
-        <span>Scrobble what I play</span><span class="switch" aria-hidden="true"></span>
+        <span>Send what I play to Last.fm</span><span class="switch" aria-hidden="true"></span>
       </button>
-      <p class="fine" id="mu-sc-servers-label" hidden>From which servers. Switch off any that already send your plays to Last.fm themselves.</p>
-      <div class="mu-services" id="mu-sc-servers"></div>
       <p class="note" id="mu-sc-note"></p>
+      <p class="fine" id="mu-sc-servers-label" hidden>From which servers. If one of them already sends its plays itself (Navidrome can, to ListenBrainz or Last.fm, and Jellyfin with a plugin), switch it off here, or each song counts twice.</p>
+      <div class="mu-services" id="mu-sc-servers"></div>
 
       <p class="sub-label" data-group="Artist pages">What an artist's page shows, besides their own releases</p>
       <button class="pill toggle" data-nav id="mu-shelf-unofficial">

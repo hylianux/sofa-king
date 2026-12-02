@@ -516,12 +516,19 @@ function renderMusicSettings(st) {
     : signedIn ? (st.scrobble ? `Scrobbling as ${st.lastfmUser}` : `Signed in as ${st.lastfmUser} · scrobbling off`)
       : st.lastfmSigningIn ? 'Waiting for you to press Allow on Last.fm…' : 'Not signed in';
   $('mu-sc-signin').hidden = signedIn;
-  $('mu-sc-signin').textContent = st.lastfm ? 'Sign in to scrobble' : 'Set up Last.fm';
+  $('mu-sc-signin').textContent = st.lastfm ? 'Sign in to Last.fm' : 'Set up Last.fm';
   $('mu-sc-signout').hidden = !signedIn;
   $('mu-sc-on').hidden = !signedIn;
   $('mu-sc-on').classList.toggle('on', st.scrobble !== false);
-  // One switch per server, once scrobbling is on.
-  const perServer = signedIn && st.scrobble !== false && st.scrobbleServers.length > 0;
+  // ListenBrainz.
+  $('mu-lbs-status').className = `status ${st.lbUser && st.lbOn ? 'good' : 'none'}`;
+  $('mu-lbs-status').textContent = !st.lbUser ? 'Not connected' : st.lbOn ? `Sending your plays to ${st.lbUser}` : `Connected as ${st.lbUser} · sending off`;
+  $('mu-lbs-connect').textContent = st.lbUser ? 'Use another token' : 'Connect ListenBrainz';
+  $('mu-lbs-disconnect').hidden = !st.lbUser;
+  $('mu-lbs-on').hidden = !st.lbUser;
+  $('mu-lbs-on').classList.toggle('on', st.lbOn !== false);
+  // One switch per server, once either is sending.
+  const perServer = ((signedIn && st.scrobble !== false) || (st.lbUser && st.lbOn !== false)) && st.scrobbleServers.length > 0;
   $('mu-sc-servers-label').hidden = !perServer;
   $('mu-sc-servers').hidden = !perServer;
   $('mu-sc-servers').replaceChildren(...(perServer ? st.scrobbleServers : []).map((s) => {
@@ -609,6 +616,37 @@ $('mu-lb-clear').addEventListener('click', async () => {
   focusLater('#mu-lb-set');
 });
 $('mu-lf-setup').addEventListener('click', () => openSetup('lastfm'));
+
+// ---- Scrobbling to ListenBrainz: the user token, typed (or pasted on the phone) and checked.
+const LB_ERRORS = {
+  'not-a-token': 'That doesn\'t look like a user token (it\'s 36 letters, numbers and dashes, from your ListenBrainz settings page).',
+  'bad-token': 'ListenBrainz didn\'t accept that token. Copy it again from your settings page there.',
+  'signed-out': 'ListenBrainz didn\'t accept that token. Copy it again from your settings page there.',
+  unreachable: 'Couldn\'t reach ListenBrainz. Check your internet connection.',
+  busy: 'ListenBrainz is busy. Try again in a minute.',
+};
+$('mu-lbs-connect').addEventListener('click', async () => {
+  const token = await askFor({ label: 'Your ListenBrainz user token', eyebrow: 'Music · Scrobbling', secret: true, hint: 'On listenbrainz.org: Settings (under your name) → User token. Easiest to paste on your phone.' });
+  if (!token || !token.trim()) return focusLater('#mu-lbs-connect');
+  $('mu-lbs-note').textContent = 'Checking with ListenBrainz…';
+  $('mu-lbs-note').classList.remove('good');
+  const r = await tv.lbConnect(token);
+  $('mu-lbs-note').textContent = r.ok ? 'Connected. Songs you play from now on go on your ListenBrainz profile.' : LB_ERRORS[r.error] || 'Couldn\'t connect. Try again.';
+  $('mu-lbs-note').classList.toggle('good', Boolean(r.ok));
+  if (r.ok) { renderMusicSettings(r.ok); musicState.loaded = false; }
+  focusLater(r.ok ? '#mu-lbs-on' : '#mu-lbs-connect');
+});
+$('mu-lbs-on').addEventListener('click', async () => {
+  const r = await tv.lbOn(!$('mu-lbs-on').classList.contains('on'));
+  if (r.ok) renderMusicSettings(r.ok);
+  focusLater('#mu-lbs-on');
+});
+$('mu-lbs-disconnect').addEventListener('click', async () => {
+  const r = await tv.lbDisconnect();
+  if (r.ok) renderMusicSettings(r.ok);
+  $('mu-lbs-note').textContent = '';
+  focusLater('#mu-lbs-connect');
+});
 
 // ---- Scrobbling to Last.fm
 const LASTFM_ERRORS = {

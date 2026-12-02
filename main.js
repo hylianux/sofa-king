@@ -37,6 +37,7 @@ const ytTools = require('./youtube');
 const { createUpdater } = require('./updater');
 const { createSuggester, rememberIn } = require('./suggest');
 const { createLastfm, counts: lastfmCounts } = require('./lastfm');
+const { createListenBrainz } = require('./listenbrainz');
 const VERSION = require('./package.json').version;
 
 // The app used to be called TV Overlay. The first time SOFA King starts, your settings, themes,
@@ -74,7 +75,8 @@ const log = createLogger({
         CONFIG.trakt && CONFIG.trakt.clientSecret, ...(CONFIG.jellyfinServers || []).map((s) => s.token),
         CONFIG.plex && CONFIG.plex.accountToken, ...((CONFIG.plex && CONFIG.plex.servers) || []).map((s) => s.token),
         ...((CONFIG.music && CONFIG.music.servers) || []).map((s) => s.token), CONFIG.music && CONFIG.music.lastfmKey,
-        CONFIG.music && CONFIG.music.lastfm && CONFIG.music.lastfm.secret, CONFIG.music && CONFIG.music.lastfm && CONFIG.music.lastfm.session].filter(Boolean);
+        CONFIG.music && CONFIG.music.lastfm && CONFIG.music.lastfm.secret, CONFIG.music && CONFIG.music.lastfm && CONFIG.music.lastfm.session,
+        CONFIG.music && CONFIG.music.lbScrobble && CONFIG.music.lbScrobble.token].filter(Boolean);
     } catch {
       return []; // too early: settings not read yet
     }
@@ -265,9 +267,17 @@ function cleanMusicConfig(m) {
     // Scrobbling: the key's shared secret, and the session from signing in (with your user name).
     // Scrobbling itself is on by default once you've signed in.
     lastfm: cleanLastfm(x.lastfm),
+    // Scrobbling to ListenBrainz: your user token (checked before it's kept), its user name, on or off.
+    lbScrobble: cleanLbScrobble(x.lbScrobble),
     // Which of the slower shelves an artist's page shows.
     shelves: Object.fromEntries(['unofficial', 'tribute', 'appears', 'related'].map((k) => [k, !(x.shelves && x.shelves[k] === false)])),
   };
+}
+
+function cleanLbScrobble(l) {
+  const x = l && typeof l === 'object' ? l : {};
+  const token = typeof x.token === 'string' && /^[0-9a-f-]{36}$/.test(x.token) ? x.token : '';
+  return { token, user: token && typeof x.user === 'string' ? x.user.slice(0, 64) : '', on: x.on !== false };
 }
 
 function cleanLastfm(l) {
@@ -344,7 +354,7 @@ function saveUserConfig(patch) {
 
 let CONFIG = {
   tmdbKey: '', region: 'US', phonePort: 8765, showHints: true, jellyfinServers: [], jellyfinDeviceId: '', bindings: null,
-  playback: null, mpvBindings: null, music: { servers: [], services: null, useJellyfin: true, usePlex: true, listenbrainz: '', lastfmKey: '', lastfm: cleanLastfm(null), shelves: { unofficial: true, tribute: true, appears: true, related: true } },
+  playback: null, mpvBindings: null, music: { servers: [], services: null, useJellyfin: true, usePlex: true, listenbrainz: '', lastfmKey: '', lastfm: cleanLastfm(null), lbScrobble: cleanLbScrobble(null), shelves: { unofficial: true, tribute: true, appears: true, related: true } },
   radio: { stations: [], favorites: [], recent: [], somafm: true, country: null },
   youtube: { open: 'auto', adblock: false, sponsorblock: false, dislikes: false, dearrow: false, sbCategories: ['sponsor'] },
   updates: cleanUpdatesConfig(null),
@@ -3362,15 +3372,15 @@ async function playQueue(queue, index, how, played) {
     log, logFile: mpvLogFile(how),
     autoplay: true,
     // Navidrome keeps "now playing" and play counts.
-    // Last.fm (when you've signed in and scrobbling is on) gets "now playing", then the song once
-    // you've heard half of it or four minutes.
+    // ListenBrainz and Last.fm (each when connected and switched on) get "now playing", then the
+    // song once you've heard half of it or four minutes.
     onFileStart: (i) => {
       const q = queue[i];
       ctl.card(null); // (the song's card waits until it's playing, off the loading dots)
       if (!q) return;
       if (sub(q)) subsonic.scrobble(q.server, q.track.id, false);
       startedAt[i] = Math.floor(Date.now() / 1000);
-      if (q.track.artist || q.albumArtist) lastfmSend(q.server, 'nowPlaying', lastfmTrack(q));
+      if (q.track.artist || q.albumArtist) { lastfmSend(q.server, 'nowPlaying', lastfmTrack(q)); lbSend(q.server, 'nowPlaying', lastfmTrack(q)); }
     },
     onFileEnd: (i, reason, pos, dur) => {
       const q = queue[i];
@@ -3380,6 +3390,7 @@ async function playQueue(queue, index, how, played) {
       if (q && !lfDone.has(i) && startedAt[i] && (q.track.artist || q.albumArtist) && lastfmCounts(length, heard)) {
         lfDone.add(i);
         lastfmSend(q.server, 'scrobble', lastfmTrack(q, length), startedAt[i]);
+        lbSend(q.server, 'listen', lastfmTrack(q, length), startedAt[i]);
       }
     },
     // What's playing: the song, who by, and the album.
@@ -3406,6 +3417,7 @@ const publicMusic = () => ({
   listenbrainz: CONFIG.music.listenbrainz, lastfm: CONFIG.music.lastfmKey ? maskKey(CONFIG.music.lastfmKey) : '',
   lastfmUser: CONFIG.music.lastfm.user, lastfmSecret: Boolean(CONFIG.music.lastfm.secret), scrobble: CONFIG.music.lastfm.scrobble,
   lastfmSigningIn: Boolean(lastfmSignIn),
+  lbUser: CONFIG.music.lbScrobble.user, lbOn: CONFIG.music.lbScrobble.on,
   // Each music server, with whether its plays are scrobbled.
   scrobbleServers: musicServers().map((s) => ({
     id: s.id, name: s.name, kind: s.type === 'subsonic' ? s.kind || 'Subsonic' : s.type === 'plex' ? 'Plex' : 'Jellyfin',
@@ -3535,6 +3547,37 @@ function lastfmSend(server, what, ...args) {
     log.warn(`[lastfm] ${what}: ${err.code || err.message}`);
     // Signed out on Last.fm's side (access taken back): forget the sign-in, so Settings says so.
     if (err.code === 'signed-out') { Object.assign(CONFIG.music.lastfm, { session: '', user: '' }); saveMusic(); }
+  });
+}
+
+// ---- ListenBrainz scrobbling: a token from your ListenBrainz settings page, checked before it's
+// kept. Its user name also fills in "Made for you" when that's empty.
+const listenbrainz = createListenBrainz({ log, version: VERSION });
+musicHandler('music:lb-connect', async (token) => {
+  const { token: t, user } = await listenbrainz.check(token);
+  CONFIG.music.lbScrobble = { token: t, user, on: true };
+  if (!CONFIG.music.listenbrainz) CONFIG.music.listenbrainz = user;
+  saveMusic();
+  log.info('[listenbrainz] connected; sending plays');
+  return publicMusic();
+});
+musicHandler('music:lb-on', (on) => {
+  CONFIG.music.lbScrobble.on = Boolean(on);
+  saveMusic();
+  return publicMusic();
+});
+musicHandler('music:lb-disconnect', () => {
+  CONFIG.music.lbScrobble = cleanLbScrobble(null);
+  saveMusic();
+  return publicMusic();
+});
+function lbSend(server, what, ...args) {
+  const lb = CONFIG.music.lbScrobble;
+  if (!lb.token || !lb.on || CONFIG.music.lastfm.skip.includes(server.id)) return;
+  listenbrainz[what](lb.token, ...args).catch((err) => {
+    log.warn(`[listenbrainz] ${what}: ${err.code || err.message}`);
+    // The token was reset on ListenBrainz's side: forget it, so Settings says so.
+    if (err.code === 'signed-out') { CONFIG.music.lbScrobble = cleanLbScrobble(null); saveMusic(); }
   });
 }
 
