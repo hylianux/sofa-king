@@ -2,12 +2,25 @@
 
 **S**treaming, **O**pen, **F**ree, **A**ll-in-one.
 
+![SOFA King's home screen, in the Netflix-like layout](site/shots/home-netflix.webp)
+
 A free, open-source alternative to smart TV apps, Fire TV, Roku, Apple TV and Android TV, running on your own Linux PC and driven with a controller. Your Jellyfin and Plex servers, Netflix and the other streaming sites, YouTube, live TV, music and radio, all in one place.
 
 - **One home screen** picks up where you left off, shows what's up next, suggests things like what you've watched, and lists what's popular on the services you have.
 - **Search for anything** and see which of your services streams it, then open it there.
 - **While watching,** one button brings up a menu that gets you home or into Settings.
 - **Make it yours:** layouts that look like Netflix, a PS5 or a PS3, colours, fonts, sounds and moving backgrounds.
+
+More pictures and videos on the website: **https://hylianux.github.io/sofa-king/**
+
+| | |
+| --- | --- |
+| ![A title's page, with the services that stream it](site/shots/detail.webp) | ![Search, finding live channels and what's on them](site/shots/search.webp) |
+| A title's page shows where it's streaming | Search finds films, shows and what's on live TV |
+| ![Live TV's guide](site/shots/live.webp) | ![A song playing, with its cover and moving pictures](site/shots/music.webp) |
+| Live TV, with a guide | Music from your own servers, with pictures that move |
+| ![The PS3-style layout](site/shots/home-ps3-xmb.webp) | ![Settings → Look](site/shots/settings-look.webp) |
+| Layouts, including one like the PS3 | Moods, colours, sounds and effects |
 
 It's made for TVs and handhelds, especially the **Steam Deck**. Running it inside **gamescope** lets you use **FSR or NIS upscaling** for a sharper picture, if you'd like: add it to Steam as a non-Steam game (on the Deck, Game Mode already runs everything in gamescope), or start it with something like `gamescope -F fsr -- ./SOFA-King-*.AppImage`.
 
