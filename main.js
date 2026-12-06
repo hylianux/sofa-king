@@ -1219,6 +1219,8 @@ function handleAction(wc, action) {
 
   if (action === 'back') {
     if (overlayOpen && quitAsking) { quitAsking = false; overlay.webContents.send('overlay:confirm-quit', false); return; }
+    // The menu over Home (no website open): B goes to Quit, and B on Quit asks "Quit SOFA King?".
+    if (overlayOpen && !service) return overlay.webContents.send('overlay:to-quit');
     if (overlayOpen) return hideOverlay(true);
     if (onService && current && current.tvPage) {
       // YouTube's TV page steps back by itself on Escape; on its home screen, offer the way home.
@@ -2175,7 +2177,11 @@ ipcMain.on('ui:action', (event, name, arg) => {
       break;
     case 'switch': openPage(arg); break;
     case 'grab-key': grabKeyFromPage(); break;
-    case 'back': if (fromOverlay(event)) handleAction(event.sender, 'back'); break;
+    case 'back':
+      if (fromOverlay(event)) handleAction(event.sender, 'back');
+      // B where it has nothing to do on Home (nothing to step back to): open the menu.
+      else if (fromHome(event) && !service && !overlayOpen && !externalApp) showOverlay();
+      break;
     case 'quit': // ask first: this closes everything, not just the site you're on
       if (fromOverlay(event)) { quitAsking = true; overlay.webContents.send('overlay:confirm-quit', true); }
       break;

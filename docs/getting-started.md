@@ -33,7 +33,7 @@ These are the defaults. Change any of them in **Settings → Controller**.
 |---|---|
 | D-pad / left stick | Move around |
 | A | Select |
-| B | Back (on websites, a page back; the menu when there's nothing left) |
+| B | Back (on websites, a page back). Where there's nothing to go back to, B opens the menu; in the menu on Home, B goes to Quit, and B again asks whether to quit |
 | Start | Open or close the menu (F10 on a keyboard) |
 | Select | Leave full screen on websites |
 | R3 | On-screen keyboard on websites (A on a text box works too) |
@@ -43,7 +43,7 @@ These are the defaults. Change any of them in **Settings → Controller**.
 | R2 / L2 | Click / right-click at the pointer on websites; in the app, a screenful down / up in long lists |
 | R1 / L1 | Scroll on websites; switch tabs in the app |
 
-A keyboard works everywhere too. **Quit SOFA King** is the last item in the menu (it asks first). You sign in to each streaming service once; it's remembered.
+A keyboard works everywhere too. **Quit SOFA King** is the last item in the menu (it asks first). From Home, pressing **B** a few times gets you there: the menu, then Quit, then "Quit SOFA King?" (B there says no). You sign in to each streaming service once; it's remembered.
 
 ## Settings
 

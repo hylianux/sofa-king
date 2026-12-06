@@ -144,6 +144,7 @@ if (location.protocol === 'file:') {
     setAppPath: (id, p) => ipcRenderer.invoke('apps:set-path', String(id), String(p || '')),
     onSoundSet: listen('sound:set'),
     onConfirmQuit: listen('overlay:confirm-quit'),
+    onToQuit: listen('overlay:to-quit'),
     liveState: (paged) => ipcRenderer.invoke('live:state', Boolean(paged)),
     livePage: (version, from, count) => ipcRenderer.invoke('live:page', Number(version), Number(from), Number(count)),
     liveRefresh: () => ipcRenderer.invoke('live:refresh'),

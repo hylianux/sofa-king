@@ -1,0 +1,55 @@
+require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+// B where it has nothing to do (Home, nothing to step back to) opens the menu; B in that menu goes
+// to Quit; B (or A) on Quit asks "Quit SOFA King?"; B there drops the question, back on Quit.
+// B somewhere with a step back (Settings) still steps back. Nothing is ever quit.
+const path = require('path'); const fs = require('fs');
+const { app, BaseWindow, webContents } = require('electron');
+const UD = path.join(__dirname, 'out', 'userdata-backmenu');
+fs.rmSync(UD, { recursive: true, force: true }); fs.mkdirSync(UD, { recursive: true });
+app.setPath('userData', UD);
+fs.writeFileSync(path.join(UD, 'config.json'), JSON.stringify({ live: { iptvOrgAsked: true } }));
+const OUT = path.join(__dirname, 'out', 'backmenu.txt'); const log = [];
+const check = (name, ok, extra = '') => { log.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`); fs.writeFileSync(OUT, log.join('\n') + '\n'); };
+let quitTried = false;
+app.on('before-quit', (e) => { if (!quitTried) { quitTried = true; } });
+require(path.join(__dirname, '..', '..', 'main.js'));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+app.whenReady().then(async () => {
+  try {
+    await wait(5000);
+    const home = BaseWindow.getAllWindows()[0].contentView.children[0].webContents;
+    const ov = webContents.getAllWebContents().find((w) => /overlay\.html$/.test(w.getURL()));
+    const key = async (wc, k) => { wc.sendInputEvent({ type: 'keyDown', keyCode: k }); wc.sendInputEvent({ type: 'keyUp', keyCode: k }); await wait(500); };
+    const menu = () => ov.executeJavaScript("({ open: !document.getElementById('menu').hidden, focus: document.activeElement && document.activeElement.id, asking: !document.getElementById('confirm-quit').hidden })");
+    const shown = () => BaseWindow.getAllWindows()[0].contentView.children.some((v) => v.webContents === ov && v.getVisible());
+
+    // Settings first: B steps back out of it, no menu.
+    await home.executeJavaScript("openSettings(); 0"); await wait(1200);
+    for (let i = 0; i < 3 && (await home.executeJavaScript('screen')) !== 'home'; i++) { await key(home, 'Escape'); await wait(300); }
+    check('B out of Settings steps back to Home, no menu', (await home.executeJavaScript('screen')) === 'home' && !shown(), await home.executeJavaScript('screen'));
+
+    // Home, nothing to step back to: B opens the menu.
+    await key(home, 'Escape'); await wait(400);
+    let m = await menu();
+    check('B on Home opens the menu', shown() && m.open && !m.asking, JSON.stringify(m));
+    // B in the menu: to Quit.
+    await key(ov, 'Escape'); m = await menu();
+    check('B in the menu goes to Quit', shown() && m.focus === 'quit' && !m.asking, JSON.stringify(m));
+    // B on Quit: asked.
+    await key(ov, 'Escape'); m = await menu();
+    check('B on Quit asks "Quit SOFA King?"', m.asking && m.focus === 'cq-cancel', JSON.stringify(m));
+    // B: question gone, back on Quit.
+    await key(ov, 'Escape'); m = await menu();
+    check('B drops the question, back on Quit', shown() && !m.asking && m.focus === 'quit', JSON.stringify(m));
+    // A on Quit: asked too.
+    ov.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); ov.sendInputEvent({ type: 'char', keyCode: '\r' }); ov.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
+    await wait(500); m = await menu();
+    check('A on Quit asks too', m.asking && m.focus === 'cq-cancel', JSON.stringify(m));
+    await key(ov, 'Escape');
+    // Close menu still closes it.
+    await ov.executeJavaScript("document.getElementById('resume').click(); 0"); await wait(500);
+    check('Close menu closes it', !shown());
+    check('never quit', !quitTried);
+  } catch (err) { check('no error', false, err.stack); }
+  app.exit(0);
+});
