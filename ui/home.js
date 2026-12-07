@@ -1246,6 +1246,7 @@ async function openDetail(item, { again = false } = {}) {
   $('d-rating').hidden = true;
   $('d-tagline').hidden = true;
   $('d-overview').replaceChildren(bar('92%'), el('br'), bar('86%'), el('br'), bar('60%'));
+  $('d-overview').classList.remove('open'); $('d-more-text').hidden = true;
   $('d-backdrop').style.backgroundImage = '';
   $('d-watch').replaceChildren(el('button', { class: 'watch-btn plain loading', nav: true }, el('span', { class: 'wb-name', textContent: 'Finding where to watch…' }), bar('9rem')));
   $('d-watch-label').textContent = 'Watch on';
@@ -1326,6 +1327,7 @@ async function openDetail(item, { again = false } = {}) {
   $('d-tagline').hidden = !d.tagline;
   // No description from TMDB? Use the one from your Jellyfin server, if this came from there.
   if (!d.overview && item.resume && item.resume.item && item.resume.item.overview) $('d-overview').textContent = item.resume.item.overview;
+  fitOverview();
   $('d-credit').textContent = `Streaming availability from JustWatch${d.watchmode ? ' and Watchmode' : ''} · Details from TMDB`;
   detailResume = item.resume || null;
   if (detailResume) {
@@ -5148,6 +5150,19 @@ async function lookUpHero(item, key) {
 $('hero-search').addEventListener('click', openSearch);
 
 // ------------------------------------------------------------ Title page: cast & crew
+
+// The description, cut off after a few lines: "See more" shows only when some of it is hidden.
+function fitOverview() {
+  const o = $('d-overview');
+  o.classList.remove('open');
+  $('d-more-text').textContent = 'See more';
+  requestAnimationFrame(() => { $('d-more-text').hidden = !(o.scrollHeight > o.clientHeight + 2); });
+}
+$('d-more-text').addEventListener('click', () => {
+  const open = $('d-overview').classList.toggle('open');
+  $('d-more-text').textContent = open ? 'See less' : 'See more';
+  requestAnimationFrame(() => $('d-more-text').scrollIntoView({ block: 'nearest', behavior: lessMotion() ? 'auto' : 'smooth' }));
+});
 
 function renderPeople(d) {
   const people = d.people || [];

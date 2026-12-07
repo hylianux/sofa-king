@@ -613,6 +613,11 @@ body {
   overflow: hidden;
 }
 
+/* A description too long to show: "See more" under it opens the whole of it (and "See less"). */
+.overview.open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.overview:has(+ .more-text:not([hidden])) { margin-bottom: 0.8rem; }
+.more-text { display: block; width: fit-content; margin: 0 0 2rem; font-size: 0.95rem; padding: 0.45rem 1rem; }
+
 .watch {
   display: flex;
   flex-wrap: wrap;

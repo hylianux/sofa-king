@@ -16,6 +16,8 @@ A title's page shows where you can watch it:
 - **Find it on YouTube** searches YouTube for the title.
 - **Show QR codes** (under *On your phone*): the title's TMDB and IMDb pages as QR codes, to open on your phone.
 - **On your live TV channels**: the same title on one of your live channels, now or in the next two days. Choosing one that's on now tunes in.
+- **The description** shows its first few lines; when there's more, **See more** under it opens the whole of it (and **See less** closes it again).
+- **Cast & crew:** the cast first, the stars at the front in the order they're billed, then the creator, directors and writers at the end.
 - **More like this**, at the bottom: the rest of its series first (for a film that's part of one), then more from the same studio when it's a small one (Rankin/Bass, say: Rudolph next to *Santa Claus Is Comin' to Town*), taken in turn with what TMDB recommends to people who liked it. A card from the series or the studio says so under its year. Choose one to open its page; B comes back to the title you were on.
 
 Pressing a service opens its own search for the title. Which services you have is set in `services.json`.

@@ -374,7 +374,8 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
     return out;
   }
 
-  // Who made it and who's in it: directors / creators and writers first, then the main cast.
+  // Who's in it and who made it: the cast first, stars first (TMDB's billing order), then the
+  // creators, directors and writers at the end, as in the credits.
   function peopleOf(d, kind) {
     const out = [];
     const seen = new Set();
@@ -383,11 +384,12 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
       seen.add(p.id);
       out.push({ kind: 'person', id: p.id, title: p.name, image: p.profile_path || null, sub: role });
     };
+    const cast = [...((d.credits && d.credits.cast) || [])].sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+    for (const p of cast.slice(0, 12)) add(p, p.character || p.roles?.[0]?.character || 'Cast');
     const crew = (d.credits && d.credits.crew) || [];
     if (kind === 'tv') for (const p of d.created_by || []) add(p, 'Creator');
     for (const p of crew.filter((c) => c.job === 'Director').slice(0, 2)) add(p, 'Director');
     for (const p of crew.filter((c) => ['Screenplay', 'Writer', 'Novel'].includes(c.job)).slice(0, 2)) add(p, p.job === 'Novel' ? 'Novel' : 'Writer');
-    for (const p of ((d.credits && d.credits.cast) || []).slice(0, 12)) add(p, p.character || p.roles?.[0]?.character || 'Cast');
     return out;
   }
 
