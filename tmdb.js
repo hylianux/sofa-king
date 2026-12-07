@@ -244,6 +244,9 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
 
   const DATE_KEYS = { movie: 'primary_release_date', tv: 'first_air_date' };
   const SORTS = { popular: 'popularity.desc', votes: 'vote_count.desc', rating: 'vote_average.desc' };
+  // Half length or full length, in minutes: films under an hour (TV specials, shorts) or longer;
+  // for shows, an episode's length (half-hour shows or longer ones). 0 means "not known".
+  const LENGTHS = { movie: { short: [1, 59], full: [60, 0] }, tv: { short: [1, 35], full: [36, 0] } };
 
   async function genrePage(spec, page) {
     const g = ALL_GENRES[spec.genre];
@@ -264,6 +267,11 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
       if (hasGenreIds && !g[k]) return null; // e.g. no "Horror" genre for TV on TMDB
       const p = { ...params };
       if (hasGenreIds) p.with_genres = String(g[k]);
+      const len = LENGTHS[k][spec.length];
+      if (len) {
+        p['with_runtime.gte'] = String(len[0]);
+        if (len[1]) p['with_runtime.lte'] = String(len[1]);
+      }
       for (const [key, value] of Object.entries(g.q || {})) {
         const m = /^date\.(gte|lte)$/.exec(key);
         if (!m) { p[key] = value; continue; }

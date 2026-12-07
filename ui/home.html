@@ -200,10 +200,17 @@
           <h1 id="more-title"></h1>
           <p class="more-note" id="more-hidden-note" hidden></p>
         </div>
-        <div class="segmented" id="more-kind" hidden>
-          <button class="pill chosen" data-nav data-kind="all">All</button>
-          <button class="pill" data-nav data-kind="movie">Movies</button>
-          <button class="pill" data-nav data-kind="tv">Shows</button>
+        <div class="more-filters">
+          <div class="segmented" id="more-kind" hidden>
+            <button class="pill chosen" data-nav data-kind="all">All</button>
+            <button class="pill" data-nav data-kind="movie">Movies</button>
+            <button class="pill" data-nav data-kind="tv">Shows</button>
+          </div>
+          <div class="segmented" id="more-length" hidden>
+            <button class="pill chosen" data-nav data-length="all">All lengths</button>
+            <button class="pill" data-nav data-length="short">Half length</button>
+            <button class="pill" data-nav data-length="full">Full length</button>
+          </div>
         </div>
         <button class="pill toggle more-hide" data-nav id="more-hide" hidden>
           <span>Hide what I've watched this month</span><span class="switch" aria-hidden="true"></span>

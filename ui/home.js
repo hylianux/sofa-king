@@ -387,10 +387,10 @@ function makeFeed(grid, fetchPage, { letters = false, onLetter = null, skip = nu
 
 // A genre's list can leave out what you've watched in the past month (Trakt, your servers):
 // the switch at the top, remembered between visits.
-const more = { row: null, kind: 'all', hide: false, watched: new Set() };
+const more = { row: null, kind: 'all', length: 'all', hide: false, watched: new Set() };
 const moreFeed = makeFeed($('more-grid'), (n) => {
   if (!more.row.spec) return Promise.resolve({ ok: { items: n === 1 ? more.row.items : [], more: false } });
-  const spec = more.row.spec.source === 'genre' ? { ...more.row.spec, kind: more.kind } : more.row.spec;
+  const spec = more.row.spec.source === 'genre' ? { ...more.row.spec, kind: more.kind, length: more.length } : more.row.spec;
   return tv.browsePage(spec, n);
 }, { skip: (item) => more.hide && more.watched.has(cardKey(item)) });
 moreFeed.onLoaded = () => {
@@ -415,11 +415,14 @@ async function openMore(row, { eyebrow = 'More like this' } = {}) {
   go('more');
   more.row = row;
   more.kind = 'all';
+  more.length = 'all'; // (every length, each time a list opens)
   $('more-eyebrow').textContent = eyebrow;
   $('more-title').textContent = row.title;
   const genre = Boolean(row.spec && row.spec.source === 'genre');
   $('more-kind').hidden = true;
   for (const b of $('more-kind').children) b.classList.toggle('chosen', b.dataset.kind === 'all');
+  for (const b of $('more-length').children) b.classList.toggle('chosen', b.dataset.length === 'all');
+  $('more-length').hidden = !genre;
   // Hide what you've watched: only for a genre, and only when something can say what you watched.
   const w = genre ? await tv.watchedRecent().catch(() => null) : null;
   if (more.row !== row) return;
@@ -439,6 +442,16 @@ for (const b of $('more-kind').children) {
     more.kind = b.dataset.kind;
     for (const x of $('more-kind').children) x.classList.toggle('chosen', x === b);
     moreFeed.reset();
+    await moreFeed.load();
+  });
+}
+// Half length (films under an hour, like the TV specials; half-hour shows) or full length.
+for (const b of $('more-length').children) {
+  b.addEventListener('click', async () => {
+    more.length = b.dataset.length;
+    for (const x of $('more-length').children) x.classList.toggle('chosen', x === b);
+    moreFeed.reset();
+    moreFeed.onLoaded();
     await moreFeed.load();
   });
 }
