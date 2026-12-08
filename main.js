@@ -217,8 +217,10 @@ function loadConfig() {
     fullScreen: merged.fullScreen !== false, // the app fills the screen (unless started with --windowed)
     motion: merged.motion !== false, // animations (off: everything moves straight to where it's going)
     // Trailers behind the top picture on Home: 'muted', 'sound' or 'off' (off to start when animations are).
-    trailers: ['muted', 'sound', 'off'].includes(merged.trailers) ? merged.trailers : (merged.motion === false ? 'off' : 'muted'),
-    pageTrailers: ['muted', 'sound', 'off'].includes(merged.pageTrailers) ? merged.pageTrailers : 'sound', // a title's page: the whole trailer
+    trailers: cleanTrailers(merged),
+    // The size our screens are laid out for, enlarged or shrunk to fill the real one: null is
+    // automatic (as for 1080p on bigger screens, as they are on smaller ones), else { w, h }.
+    drawSize: cleanDrawSize(merged.drawSize),
     kbConfirm: merged.kbConfirm !== false, // "are you sure?" before sending or cancelling typing (on by default)
     appPaths: merged.appPaths && typeof merged.appPaths === 'object' ? merged.appPaths : {},
     layout: typeof merged.layout === 'string' ? merged.layout
@@ -461,7 +463,8 @@ const settingsState = () => ({
   mpvScreen: CONFIG.mpvScreen,
   motion: CONFIG.motion,
   trailers: CONFIG.trailers,
-  pageTrailers: CONFIG.pageTrailers,
+  drawSize: CONFIG.drawSize,
+  screenSize: win && !win.isDestroyed() ? win.getContentSize() : null,
   jellyfinPlayer: CONFIG.jellyfinPlayer,
   playback: CONFIG.playback,
 });
@@ -574,12 +577,16 @@ function makeView({ partition, transparent } = {}) {
   return view;
 }
 
-// Big screens (1440p, 4K): our own screens are drawn as for 1080p and enlarged to fit, so a 4K TV
-// looks like a 1080p one, only sharper. (Without this the text stopped growing at 1080p's size and
-// everything came out half-size on a 4K TV, Rows and Big posters filling only the top of it.)
+// The size our screens are laid out for (Settings → General → Screen → Screen size), enlarged or
+// shrunk to fill the real screen. Automatic: as for 1080p on bigger screens (so a 4K TV looks like
+// a 1080p one, only sharper, rather than everything at half size), as they are on smaller ones.
 // Chromium keeps one zoom for all our pages (they share an origin), so it follows the window in
 // front: in Game Mode, a website's own small window (Sharper websites) keeps the menu at 1.
-const zoomFor = (w, h) => Math.max(1, Math.min(w / 1920, h / 1080));
+const zoomFor = (w, h) => {
+  const d = CONFIG.drawSize;
+  if (!d) return Math.max(1, Math.min(w / 1920, h / 1080));
+  return Math.max(0.25, Math.min(5, Math.min(w / d.w, h / d.h)));
+};
 function fitZoom() {
   if (!home || !win) return;
   const [w, h] = frontWin().getContentSize();
@@ -588,6 +595,29 @@ function fitZoom() {
     home.webContents.setZoomFactor(z);
     log.debug(`[screen] ${w}×${h}: our screens enlarged ×${Math.round(z * 100) / 100}`);
   }
+}
+
+// Trailers (Settings → General → Screen): on Home (muted to start; off to start when animations
+// are) and on a title's page (with sound to start), each with its own sound switch.
+function cleanTrailers(m) {
+  const t = m.trailers && typeof m.trailers === 'object' ? m.trailers : {};
+  const old = (v) => ({ on: v !== 'off', sound: v === 'sound' }); // (1.1.0-beta.1–2 kept 'muted' | 'sound' | 'off')
+  const home = typeof m.trailers === 'string' ? old(m.trailers) : null;
+  const page = typeof m.pageTrailers === 'string' ? old(m.pageTrailers) : null;
+  const bool = (v, d) => (typeof v === 'boolean' ? v : d);
+  return {
+    home: bool(t.home, home ? home.on : m.motion !== false),
+    homeSound: bool(t.homeSound, home ? home.sound : false),
+    page: bool(t.page, page ? page.on : true),
+    pageSound: bool(t.pageSound, page ? page.sound : true),
+  };
+}
+const DRAW_LIMITS = { w: [640, 7680], h: [360, 4320] };
+function cleanDrawSize(v) {
+  if (!v || typeof v !== 'object') return null;
+  const w = Math.round(Number(v.w)); const h = Math.round(Number(v.h));
+  const ok = (n, [lo, hi]) => Number.isFinite(n) && n >= lo && n <= hi;
+  return ok(w, DRAW_LIMITS.w) && ok(h, DRAW_LIMITS.h) ? { w, h } : null;
 }
 
 function layout() {
@@ -2298,11 +2328,18 @@ ipcMain.handle('ui:set-motion', (event, on) => {
   overlay?.webContents.send('motion', CONFIG.motion);
   return settingsState();
 });
-ipcMain.handle('ui:set-trailers', (event, where, how) => {
-  if (!fromHome(event) || !['home', 'page'].includes(where) || !['muted', 'sound', 'off'].includes(how)) return null;
-  const key = where === 'home' ? 'trailers' : 'pageTrailers';
-  CONFIG[key] = how;
-  saveUserConfig({ [key]: how });
+ipcMain.handle('ui:set-trailers', (event, key, on) => {
+  if (!fromHome(event) || !['home', 'homeSound', 'page', 'pageSound'].includes(key)) return null;
+  CONFIG.trailers = { ...CONFIG.trailers, [key]: Boolean(on) };
+  saveUserConfig({ trailers: CONFIG.trailers, pageTrailers: undefined });
+  return settingsState();
+});
+ipcMain.handle('ui:set-draw-size', (event, size) => {
+  if (!fromHome(event)) return null;
+  CONFIG.drawSize = cleanDrawSize(size);
+  saveUserConfig({ drawSize: CONFIG.drawSize });
+  log.debug(`[screen] screens laid out for ${CONFIG.drawSize ? `${CONFIG.drawSize.w}×${CONFIG.drawSize.h}` : 'automatic'}`);
+  layout();
   return settingsState();
 });
 ipcMain.handle('ui:set-fullscreen', (event, on) => {

@@ -56,7 +56,8 @@ app.whenReady().then(async () => {
     const onCard = async (id) => { await js(`document.querySelector('#rows .card[data-key="movie:${id}"]').focus(); 0`); };
     const playing = async (ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { const s = await state(); if (s.shown && (IN_CARD ? s.inCard && !s.trailing : s.trailing)) return true; await wait(250); } return false; };
 
-    check('Settings: muted on Home, with sound on a title\'s page, to start', (await js("document.getElementById('s-trailers').textContent")) === 'Trailers on Home: muted' && (await js("document.getElementById('s-page-trailers').textContent")) === "Trailers on a title's page: with sound");
+    const sw = () => js("['s-tr-home', 's-tr-home-sound', 's-tr-page', 's-tr-page-sound'].map((id) => { const b = document.getElementById(id); return b.hidden ? '-' : b.classList.contains('on') ? '1' : '0'; }).join('')");
+    check('Settings switches: Home on, its sound off; title page on, its sound on', (await sw()) === '1011', await sw());
     check('the first card is there', await js("Boolean(document.querySelector('#rows .card[data-key=\"movie:1\"]'))"), await js("[...document.querySelectorAll('#rows .card')].slice(0, 4).map((c) => c.dataset.key).join(',')"));
     await onCard(2); await wait(500); await onCard(1); await wait(1000);
     check('not straight away (waits on the card)', !(await state()).frame);
@@ -86,8 +87,8 @@ app.whenReady().then(async () => {
     await ov.executeJavaScript("document.getElementById('resume').click(); 0"); await wait(800);
 
     // With sound.
-    await js("document.getElementById('s-trailers').click(); 0"); await wait(500);
-    check('the setting goes to With sound', (await js("document.getElementById('s-trailers').textContent")) === 'Trailers on Home: with sound');
+    await js("document.getElementById('s-tr-home-sound').click(); 0"); await wait(500);
+    check('the sound switch for Home goes on', (await sw()) === '1111', await sw());
     await onCard(4);
     check('with sound: it plays', await playing());
     await wait(1000);
@@ -112,23 +113,24 @@ app.whenReady().then(async () => {
     await js("openDetail({ kind: 'movie', id: 2, title: 'Film 2' }); 0"); await wait(2500);
     check('a title without a trailer: no box', !(await page()).box);
     await js('back(); 0'); await wait(800);
-    await js("document.getElementById('s-page-trailers').click(); 0"); await wait(500);
-    check("the page's setting goes to muted", (await js("document.getElementById('s-page-trailers').textContent")) === "Trailers on a title's page: muted");
+    await js("document.getElementById('s-tr-page-sound').click(); 0"); await wait(500);
+    check("the page's sound switch goes off", (await sw()) === '1110', await sw());
     await js("openDetail({ kind: 'movie', id: 6, title: 'Film 6' }); 0");
     check('muted on the page: plays muted', (await pagePlaying()) && /mute=1/.test((await page()).frame || ''));
     await js('back(); 0'); await wait(800);
-    await js("document.getElementById('s-page-trailers').click(); 0"); await wait(500);
+    await js("document.getElementById('s-tr-page').click(); 0"); await wait(500);
+    check("the page's switch goes off, and its sound switch goes away", (await sw()) === '110-', await sw());
     await js("openDetail({ kind: 'movie', id: 6, title: 'Film 6' }); 0"); await wait(3000);
     check("off on the page: no box", !(await page()).box && !(await page()).frame);
     await js('back(); 0'); await wait(800);
 
     // Off.
-    await js("document.getElementById('s-trailers').click(); 0"); await wait(500);
-    check('the setting goes to Off', (await js("document.getElementById('s-trailers').textContent")) === 'Trailers on Home: off');
+    await js("document.getElementById('s-tr-home').click(); 0"); await wait(500);
+    check("Home's switch goes off, and its sound switch goes away", (await sw()) === '0-0-', await sw());
     await onCard(5); await wait(5000);
     check('off: nothing plays', !(await state()).frame);
     const saved = JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8'));
-    check('the choices are saved', saved.trailers === 'off' && saved.pageTrailers === 'off', `${saved.trailers} ${saved.pageTrailers}`);
+    check('the choices are saved', saved.trailers && saved.trailers.home === false && saved.trailers.page === false && saved.trailers.homeSound === true && saved.trailers.pageSound === false, JSON.stringify(saved.trailers));
   } catch (err) { check('no error', false, err.stack); }
   app.exit(0);
 });

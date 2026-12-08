@@ -5174,23 +5174,58 @@ function detailTrailer(d) {
   playTrailer('detail', d.trailer, trailer.page === 'sound');
 }
 
-const TRAILER_NAMES = { muted: 'muted', sound: 'with sound', off: 'off' };
+// The switches: each kind on or off, and its sound (only shown while that kind is on).
+const TRAILER_SWITCHES = { 's-tr-home': 'home', 's-tr-home-sound': 'homeSound', 's-tr-page': 'page', 's-tr-page-sound': 'pageSound' };
 function renderTrailers(s) {
-  trailer.how = (s && s.trailers) || 'muted';
-  trailer.page = (s && s.pageTrailers) || 'sound';
-  $('s-trailers').textContent = `Trailers on Home: ${TRAILER_NAMES[trailer.how]}`;
-  $('s-page-trailers').textContent = `Trailers on a title's page: ${TRAILER_NAMES[trailer.page]}`;
+  const t = (s && s.trailers) || { home: true, homeSound: false, page: true, pageSound: true };
+  trailer.how = !t.home ? 'off' : t.homeSound ? 'sound' : 'muted';
+  trailer.page = !t.page ? 'off' : t.pageSound ? 'sound' : 'muted';
+  for (const [id, key] of Object.entries(TRAILER_SWITCHES)) $(id).classList.toggle('on', Boolean(t[key]));
+  $('s-tr-home-sound').hidden = !t.home;
+  $('s-tr-page-sound').hidden = !t.page;
   if (trailer.how === 'off') stopTrailer('hero');
   if (trailer.page === 'off') stopTrailer('detail');
 }
-tv.settings().then(renderTrailers);
-for (const [id, where, now] of [['s-trailers', 'home', () => trailer.how], ['s-page-trailers', 'page', () => trailer.page]]) {
+tv.settings().then((s) => { renderTrailers(s); renderDrawSize(s); });
+for (const [id, key] of Object.entries(TRAILER_SWITCHES)) {
   $(id).addEventListener('click', async () => {
-    const order = where === 'home' ? ['muted', 'sound', 'off'] : ['sound', 'muted', 'off'];
-    const s = await tv.setTrailers(where, order[(order.indexOf(now()) + 1) % order.length]);
+    const s = await tv.setTrailers(key, !$(id).classList.contains('on'));
     if (s) renderTrailers(s);
   });
 }
+
+// Screen size (Settings → General → Screen): the size the app's screens are laid out for, filling
+// the real screen. The note says what the app actually sees, which isn't always what the TV is.
+function renderDrawSize(s) {
+  if (!s) return;
+  const d = s.drawSize;
+  const key = d ? `${d.w}x${d.h}` : 'auto';
+  const preset = [...$('s-size').children].some((b) => b.dataset.size === key);
+  for (const b of $('s-size').children) {
+    const chosen = b.dataset.size === key || (b.dataset.size === 'custom' && !preset);
+    b.classList.toggle('chosen', chosen);
+    if (b.dataset.size === 'custom') b.textContent = chosen ? `Custom: ${d.w} × ${d.h}` : 'Custom…';
+  }
+  const seen = s.screenSize ? `SOFA King sees a ${s.screenSize[0]} × ${s.screenSize[1]} screen. ` : '';
+  $('s-size-note').textContent = `${seen}Its screens are laid out as for the size picked here, then enlarged or shrunk to fill yours: pick a smaller size if everything looks too small, a bigger one if it's too big. Automatic: as for 1080p on bigger screens, as they are on smaller ones.`;
+}
+$('s-size').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-size]');
+  if (!b) return;
+  let size = null;
+  if (b.dataset.size === 'custom') {
+    const typed = await askFor({ eyebrow: 'Screen size', label: 'Width × height', hint: 'For example 1600 x 900.', placeholder: '1600 x 900', phone: false });
+    const m = /(\d{3,4})\s*[x×*, ]\s*(\d{3,4})/i.exec(typed || '');
+    if (!m) { if (typed) toast("That isn't a size like 1600 x 900."); return; }
+    size = { w: +m[1], h: +m[2] };
+  } else if (b.dataset.size !== 'auto') {
+    const [w, h] = b.dataset.size.split('x').map(Number);
+    size = { w, h };
+  }
+  const s = await tv.setDrawSize(size);
+  if (s) renderDrawSize(s);
+  else if (size) toast('That size is out of range (640 × 360 up to 7680 × 4320).');
+});
 
 // How long, and when it would end if you started it now: "1h 56m · Ends at 9:42 PM".
 const clockOf = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

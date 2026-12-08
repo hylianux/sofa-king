@@ -14,7 +14,7 @@ npm run dev      # in a normal window, for testing
 npm start        # full-screen kiosk mode, for the TV
 ```
 
-`npm run dev` always opens a normal window. Settings → General → *Screen* → **Animations** switches off the small movements everywhere (things fading and rising in as they appear); they're also off when your system is set to reduce motion. On screens bigger than 1080p (1440p, 4K), the app's own screens are drawn as for 1080p and enlarged to fit, so a 4K TV looks the same, only sharper. Otherwise the app opens full screen; Settings → General → *Screen* → **Full screen** switches that off or on (and it's remembered).
+`npm run dev` always opens a normal window. Settings → General → *Screen* → **Animations** switches off the small movements everywhere (things fading and rising in as they appear); they're also off when your system is set to reduce motion. **Screen size** (Settings → General → *Screen*): the size the app's screens are laid out for, enlarged or shrunk to fill the real screen: Automatic (as for 1080p on bigger screens, so a 4K TV looks the same, only sharper; as they are on smaller ones), 720p, 1080p, 1440p, 4K or a size you type. Pick a smaller one if everything looks too small. The note under it says what size the app actually sees (in Game Mode, that can be gamescope's own size rather than the TV's). Otherwise the app opens full screen; Settings → General → *Screen* → **Full screen** switches that off or on (and it's remembered).
 
 The included `.npmrc` and the `allowScripts` entry in `package.json` let npm 12 install castLabs Electron, which comes from GitHub. If `npm start` says Electron failed to install correctly, run `node node_modules/electron/install.js` once to download it.
 

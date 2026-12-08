@@ -509,11 +509,31 @@
         <span>Animations</span><span class="switch" aria-hidden="true"></span>
       </button>
       <p class="fine">Small, quick movements as things appear and change. Off: everything moves straight to where it's going (also when your system is set to reduce motion).</p>
-      <div class="actions">
-        <button class="pill" data-nav id="s-trailers">Trailers on Home: muted</button>
-        <button class="pill" data-nav id="s-page-trailers">Trailers on a title's page: with sound</button>
+      <p class="sub-label">Screen size</p>
+      <div class="segmented" id="s-size">
+        <button class="pill" data-nav data-size="auto">Automatic</button>
+        <button class="pill" data-nav data-size="1280x720">720p</button>
+        <button class="pill" data-nav data-size="1920x1080">1080p</button>
+        <button class="pill" data-nav data-size="2560x1440">1440p</button>
+        <button class="pill" data-nav data-size="3840x2160">4K</button>
+        <button class="pill" data-nav data-size="custom">Custom…</button>
       </div>
-      <p class="fine">Trailers stream from YouTube. On Home, stop on a film or series for a couple of seconds and its trailer plays in the big picture at the top. On a title's page, the whole trailer plays at the top of the right-hand side as soon as it opens. Each can be muted, with sound, or off.</p>
+      <p class="fine" id="s-size-note"></p>
+
+      <button class="pill toggle on" data-nav id="s-tr-home">
+        <span>Trailers on Home</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <button class="pill toggle" data-nav id="s-tr-home-sound">
+        <span>With sound</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <p class="fine">Stop on a film or series for a couple of seconds and its trailer plays, streamed from YouTube: inside the selected card in the Netflix-like layout, in the big picture at the top in the others.</p>
+      <button class="pill toggle on" data-nav id="s-tr-page">
+        <span>Trailers on a title's page</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <button class="pill toggle on" data-nav id="s-tr-page-sound">
+        <span>With sound</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <p class="fine">The whole trailer plays at the top of the right-hand side as soon as the page opens.</p>
 
       <p class="sub-label" data-group="Updates">New versions of SOFA King, from its page on GitHub.</p>
       <div class="status" id="up-status"></div>
