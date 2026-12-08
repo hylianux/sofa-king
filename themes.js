@@ -29,6 +29,8 @@ const OLD_NAMES = { themes: 'moods', colors: 'colorschemes', sounds: 'soundpacks
 const BEHAVIOR = {
   featured: false,         // the big panel about whatever's selected (picture, score, where to watch)
   widenSelected: false,    // the selected card becomes a wide picture and moves to the front of its row
+  trailerInCard: false,    // with widenSelected: a title's trailer plays inside the selected (wide) card,
+                           //   as Netflix does, instead of in the big picture at the top
   rowKeys: 'free',         // moving between rows: 'free' (whatever's nearest), 'up-down' or 'left-right'
                            //   (straight to the next row, back where you were in it)
   oneRowAtATime: false,    // only the current row is shown (the body gets no extra class; rows get .active)

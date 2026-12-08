@@ -14,7 +14,7 @@ npm run dev      # in a normal window, for testing
 npm start        # full-screen kiosk mode, for the TV
 ```
 
-`npm run dev` always opens a normal window. Settings → General → *Screen* → **Animations** switches off the small movements everywhere (things fading and rising in as they appear); they're also off when your system is set to reduce motion. Otherwise the app opens full screen; Settings → General → *Screen* → **Full screen** switches that off or on (and it's remembered).
+`npm run dev` always opens a normal window. Settings → General → *Screen* → **Animations** switches off the small movements everywhere (things fading and rising in as they appear); they're also off when your system is set to reduce motion. On screens bigger than 1080p (1440p, 4K), the app's own screens are drawn as for 1080p and enlarged to fit, so a 4K TV looks the same, only sharper. Otherwise the app opens full screen; Settings → General → *Screen* → **Full screen** switches that off or on (and it's remembered).
 
 The included `.npmrc` and the `allowScripts` entry in `package.json` let npm 12 install castLabs Electron, which comes from GitHub. If `npm start` says Electron failed to install correctly, run `node node_modules/electron/install.js` once to download it.
 

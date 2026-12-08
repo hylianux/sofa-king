@@ -50,11 +50,12 @@ const trail = []; // { screen, focus } to step back through
 // Fewer animations: Settings → General → Screen → Animations off, or the system's "reduce motion".
 const lessMotion = () => document.body.classList.contains('less-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// A trailer playing in the top picture on Home (see planTrailer); any other screen stops it.
-const trailer = { how: 'muted', wait: null, giveUp: null, frame: null, key: null };
+// Trailers on Home and on a title's page (see playTrailer); leaving the screen stops its one.
+const trailer = { how: 'muted', page: 'sound', wait: null, spots: { hero: { frame: null, giveUp: null, layer: null }, detail: { frame: null, giveUp: null, layer: null } } };
 const updateOffer = { pending: null }; // a new version waiting to be offered (see offerUpdate)
 function show(name) {
-  if (name !== 'home') stopTrailer();
+  if (name !== 'home') stopTrailer('hero');
+  if (name !== 'detail') stopTrailer('detail');
   for (const [key, node] of Object.entries(screens)) node.hidden = key !== name;
   if (updateOffer.pending) setTimeout(offerUpdate, 400); // (after typing or a setup, say)
   // A new screen gets the theme's "screen" sound (the keyboard has its own sounds).
@@ -285,7 +286,7 @@ let view = 'home';
 
 let viewSeq = 0;
 function setView(name, { focus = true } = {}) {
-  if (name !== 'home') stopTrailer();
+  if (name !== 'home') stopTrailer('hero');
   if (name !== view && window.tvSound) window.tvSound('screen');
   view = name;
   for (const v of VIEWS) $(`view-${v}`).hidden = v !== name;
@@ -1257,7 +1258,8 @@ async function openDetail(item, { again = false } = {}) {
   // (Before they're hidden: a hidden row can't be scrolled. Each title's rows start at their beginning, wherever the last title's were left.)
   for (const id of ['d-people', 'd-like']) $(id).scrollLeft = 0;
   for (const box of document.querySelectorAll('#screen-detail .d-main, #screen-detail .d-side')) box.scrollTop = 0; // (each title starts at the top)
-  for (const id of ['d-phone', 'd-live', 'd-elsewhere', 'd-other', 'd-free', 'd-trakt', 'd-tried', 'd-people-box', 'd-like-box', 'd-yt']) $(id).hidden = true;
+  for (const id of ['d-phone', 'd-live', 'd-elsewhere', 'd-other', 'd-free', 'd-trakt', 'd-tried', 'd-people-box', 'd-like-box', 'd-yt', 'd-trailer']) $(id).hidden = true;
+  stopTrailer('detail');
   $('d-side-loading').hidden = false;
   $('d-watch').firstElementChild.focus();
 
@@ -1284,6 +1286,7 @@ async function openDetail(item, { again = false } = {}) {
   if (d.rating) { $('d-rating').textContent = `★ ${d.rating}`; $('d-rating').hidden = false; }
   $('d-overview').textContent = d.overview;
   if (d.backdrop) $('d-backdrop').style.backgroundImage = `url("${IMG}w1280${d.backdrop}")`;
+  detailTrailer(d);
 
   const mine = services.filter((s) => d.onServices.includes(s.id));
   const sellers = (d.rentOnly || []).map((r) => ({ r, s: services.find((x) => x.id === r.serviceId) })).filter((x) => x.s);
@@ -5069,80 +5072,125 @@ function showHero(item, rowTitle) {
 
 // ---- Trailers (Settings → General → Screen → Trailers)
 //
-// Stop on a card for a couple of seconds and its trailer plays in the big picture, streamed from
-// YouTube's player (see trailers.js for how it's let play from here). The picture only changes once
-// the trailer is really playing; moving on, leaving Home, or a website, mpv or the menu opening
-// stops it at once. A trailer that won't play just leaves the picture as it was.
+// Two places, each with its own player, streamed from YouTube's (see trailers.js for how it's let
+// play from here):
+// - Home: stop on a card for a couple of seconds and its trailer plays (muted to start): inside the
+//   selected card in layouts that ask for it (trailerInCard: the Netflix-like one), otherwise in the
+//   big picture at the top. Nothing changes until it's really playing.
+// - A title's page: a box at the top of the right-hand side, showing the title's picture, where the
+//   whole trailer plays (with sound to start) as soon as the page opens. Back to the picture when
+//   it ends.
+// Moving on, leaving, or a website, mpv or the menu opening stops it at once. A trailer that won't
+// play just leaves the picture as it was.
 const TRAILER_WAIT = 2000; // ms on a card before it starts
 const TRAILER_GIVE_UP = 12000; // ms to start playing, or it's left alone
+const SPOTS = {
+  // (In the card: a layer over its picture, made when it starts and gone when it stops.)
+  hero: { box: () => trailer.spots.hero.layer || $('hero-trailer'), playing: (on) => $('hero').classList.toggle('trailing', on && !trailer.spots.hero.layer) },
+  detail: { box: () => $('d-trailer-play'), playing: () => {} },
+};
 
-function stopTrailer() {
-  clearTimeout(trailer.wait); clearTimeout(trailer.giveUp);
-  if (!trailer.frame) return;
-  const frame = trailer.frame;
-  trailer.frame = null; trailer.key = null;
-  $('hero').classList.remove('trailing');
-  $('hero-trailer').classList.remove('shown');
+function stopTrailer(where) {
+  if (!where) { stopTrailer('hero'); stopTrailer('detail'); return; }
+  const spot = trailer.spots[where];
+  if (where === 'hero') clearTimeout(trailer.wait);
+  clearTimeout(spot.giveUp);
+  if (!spot.frame) return;
+  const frame = spot.frame;
+  spot.frame = null;
+  SPOTS[where].playing(false);
+  SPOTS[where].box().classList.remove('shown');
   // (Gone once it has faded out: removing the player stops it, sound and all.)
-  if (lessMotion()) frame.remove(); else setTimeout(() => frame.remove(), 650);
+  const gone = spot.layer || frame;
+  spot.layer = null;
   frame.src = 'about:blank';
+  if (lessMotion()) gone.remove(); else setTimeout(() => gone.remove(), 650);
 }
 
-function planTrailer(key) {
-  stopTrailer();
-  if (trailer.how === 'off' || !heroOn()) return;
-  trailer.wait = setTimeout(() => startTrailer(key), TRAILER_WAIT);
-}
-
-function startTrailer(key) {
-  if (heroKey !== key || screen !== 'home' || view !== 'home' || document.hidden) return;
-  const extra = heroCache.get(key);
-  // (Still being looked up: try again shortly.)
-  if (!extra) { trailer.wait = setTimeout(() => startTrailer(key), 500); return; }
-  if (!extra.trailer || !/^[\w-]{11}$/.test(extra.trailer)) return;
+function playTrailer(where, id, sound, layer = null) {
+  stopTrailer(where);
+  if (!/^[\w-]{11}$/.test(id || '')) return;
+  const spot = trailer.spots[where];
+  spot.layer = layer;
   const frame = document.createElement('iframe');
   frame.tabIndex = -1;
   frame.allow = 'autoplay; encrypted-media';
-  frame.src = `https://www.youtube.com/embed/${extra.trailer}?autoplay=1&controls=0&disablekb=1&fs=0&iv_load_policy=3&rel=0&playsinline=1&mute=${trailer.how === 'sound' ? 0 : 1}`;
-  trailer.frame = frame; trailer.key = key;
-  $('hero-trailer').replaceChildren(frame);
-  fitTrailer();
-  trailer.giveUp = setTimeout(stopTrailer, TRAILER_GIVE_UP);
+  frame.src = `https://www.youtube.com/embed/${id}?autoplay=1&controls=0&disablekb=1&fs=0&iv_load_policy=3&rel=0&playsinline=1&mute=${sound ? 0 : 1}`;
+  spot.frame = frame;
+  SPOTS[where].box().replaceChildren(frame);
+  fitTrailer(where);
+  spot.giveUp = setTimeout(() => stopTrailer(where), TRAILER_GIVE_UP);
 }
 
-// The 16:9 player covers the picture's box, cut at the edges like the picture is.
-function fitTrailer() {
-  const frame = trailer.frame;
+// The 16:9 player covers its box, cut at the edges like a picture would be.
+function fitTrailer(where) {
+  const frame = trailer.spots[where].frame;
   if (!frame) return;
-  const box = $('hero-trailer').getBoundingClientRect();
+  const box = SPOTS[where].box().getBoundingClientRect();
   const w = Math.max(box.width, (box.height * 16) / 9) + 2;
   const h = (w * 9) / 16;
   Object.assign(frame.style, { width: `${w}px`, height: `${h}px`, left: `${(box.width - w) / 2}px`, top: `${(box.height - h) / 2}px` });
 }
-addEventListener('resize', fitTrailer);
+addEventListener('resize', () => { fitTrailer('hero'); fitTrailer('detail'); });
 
 addEventListener('message', (e) => {
-  if (!trailer.frame || e.source !== trailer.frame.contentWindow || !e.data || typeof e.data.sofaTrailer !== 'string') return;
+  const where = Object.keys(SPOTS).find((k) => trailer.spots[k].frame && e.source === trailer.spots[k].frame.contentWindow);
+  if (!where || !e.data || typeof e.data.sofaTrailer !== 'string') return;
   if (e.data.sofaTrailer === 'playing') {
-    clearTimeout(trailer.giveUp);
-    $('hero-trailer').classList.add('shown');
-    $('hero').classList.add('trailing');
-  } else if (e.data.sofaTrailer === 'ended') stopTrailer();
+    clearTimeout(trailer.spots[where].giveUp);
+    SPOTS[where].box().classList.add('shown');
+    SPOTS[where].playing(true);
+  } else if (e.data.sofaTrailer === 'ended') stopTrailer(where);
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopTrailer(); });
 tv.onHomeAway(() => stopTrailer());
 
-function renderTrailers(how) {
-  trailer.how = how || 'muted';
-  $('s-trailers').textContent = `Trailers: ${{ muted: 'muted', sound: 'with sound', off: 'off' }[trailer.how]}`;
-  if (trailer.how === 'off') stopTrailer();
+// Home: after a moment on the card.
+function planTrailer(key) {
+  stopTrailer('hero');
+  if (trailer.how === 'off' || !heroOn()) return;
+  trailer.wait = setTimeout(() => startHeroTrailer(key), TRAILER_WAIT);
 }
-tv.settings().then((s) => renderTrailers(s && s.trailers));
-$('s-trailers').addEventListener('click', async () => {
-  const order = ['muted', 'sound', 'off'];
-  const s = await tv.setTrailers(order[(order.indexOf(trailer.how) + 1) % order.length]);
-  if (s) renderTrailers(s.trailers);
-});
+function startHeroTrailer(key) {
+  if (heroKey !== key || screen !== 'home' || view !== 'home' || document.hidden) return;
+  const extra = heroCache.get(key);
+  // (Still being looked up: try again shortly.)
+  if (!extra) { trailer.wait = setTimeout(() => startHeroTrailer(key), 500); return; }
+  if (!extra.trailer) return;
+  // In the selected card (when it's the wide one), over its picture.
+  const card = B().trailerInCard && document.activeElement && document.activeElement.closest('#rows .card.wide');
+  const poster = card && cardKey(card.tvItem) === key && card.querySelector('.poster');
+  const layer = poster ? el('div', { class: 'card-trailer', ariaHidden: 'true' }) : null;
+  if (layer) poster.append(layer);
+  playTrailer('hero', extra.trailer, trailer.how === 'sound', layer);
+}
+
+// A title's page: the box shows its picture, and the trailer plays over it straight away.
+function detailTrailer(d) {
+  const box = $('d-trailer');
+  box.hidden = !(trailer.page !== 'off' && d.trailer);
+  if (box.hidden) return;
+  $('d-trailer').style.backgroundImage = d.backdrop ? `url("${IMG}w780${d.backdrop}")` : '';
+  playTrailer('detail', d.trailer, trailer.page === 'sound');
+}
+
+const TRAILER_NAMES = { muted: 'muted', sound: 'with sound', off: 'off' };
+function renderTrailers(s) {
+  trailer.how = (s && s.trailers) || 'muted';
+  trailer.page = (s && s.pageTrailers) || 'sound';
+  $('s-trailers').textContent = `Trailers on Home: ${TRAILER_NAMES[trailer.how]}`;
+  $('s-page-trailers').textContent = `Trailers on a title's page: ${TRAILER_NAMES[trailer.page]}`;
+  if (trailer.how === 'off') stopTrailer('hero');
+  if (trailer.page === 'off') stopTrailer('detail');
+}
+tv.settings().then(renderTrailers);
+for (const [id, where, now] of [['s-trailers', 'home', () => trailer.how], ['s-page-trailers', 'page', () => trailer.page]]) {
+  $(id).addEventListener('click', async () => {
+    const order = where === 'home' ? ['muted', 'sound', 'off'] : ['sound', 'muted', 'off'];
+    const s = await tv.setTrailers(where, order[(order.indexOf(now()) + 1) % order.length]);
+    if (s) renderTrailers(s);
+  });
+}
 
 // How long, and when it would end if you started it now: "1h 56m · Ends at 9:42 PM".
 const clockOf = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });

@@ -131,7 +131,7 @@ if (location.protocol === 'file:') {
     setMpvScreen: (n) => ipcRenderer.invoke('ui:set-mpv-screen', n == null ? null : Number(n)),
     screens: () => ipcRenderer.invoke('ui:screens'),
     setMotion: (on) => ipcRenderer.invoke('ui:set-motion', Boolean(on)),
-    setTrailers: (how) => ipcRenderer.invoke('ui:set-trailers', String(how)),
+    setTrailers: (where, how) => ipcRenderer.invoke('ui:set-trailers', String(where), String(how)),
     onMotion: listen('motion'),
     setFullScreen: (on) => ipcRenderer.invoke('ui:set-fullscreen', Boolean(on)),
     setKbConfirm: (on) => ipcRenderer.invoke('ui:set-kb-confirm', Boolean(on)),

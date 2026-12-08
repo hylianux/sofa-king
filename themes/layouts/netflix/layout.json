@@ -7,6 +7,7 @@
   "behavior": {
     "featured": true,
     "widenSelected": true,
+    "trailerInCard": true,
     "rowKeys": "up-down",
     "rowScroll": "start",
     "oneRowAtATime": true,

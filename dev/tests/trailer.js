@@ -2,7 +2,9 @@ require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: tru
 // Trailers in the top picture on Home: stop on a card for 2 s and its trailer plays (YouTube's
 // embedded player, real YouTube: an open-licence film, Big Buck Bunny, stands in for the trailer),
 // muted, YouTube's buttons hidden, the picture changing only once it plays; moving on, the menu or
-// a title's page stops it; a title without a trailer plays nothing; With sound and Off. Pretend TMDB.
+// a title's page stops it; a title without a trailer plays nothing; With sound and Off. A title's
+// page: the box at the top of the right side plays the whole trailer with sound at once, stops on
+// leaving, no box without a trailer; muted and off there. Pretend TMDB.
 const path = require('path'); const fs = require('fs');
 // --layout=ps5 (or ps3-xmb) for another layout's top picture; the screenshot is named after it.
 const LAYOUT = (process.argv.find((a) => a.startsWith('--layout=')) || '--layout=netflix').slice(9);
@@ -47,18 +49,20 @@ app.whenReady().then(async () => {
     await wait(6000);
     const wc = BaseWindow.getAllWindows()[0].contentView.children[0].webContents;
     const js = (c) => wc.executeJavaScript(c);
-    const state = () => js("(() => { const f = document.querySelector('#hero-trailer iframe'); return { frame: f ? f.src : null, shown: document.getElementById('hero-trailer').classList.contains('shown'), trailing: document.getElementById('hero').classList.contains('trailing') }; })()");
-    const player = () => { const f = wc.mainFrame.framesInSubtree.find((x) => /youtube(-nocookie)?\.com\/embed\//.test(x.url)); return f ? f.executeJavaScript("(() => { const v = document.querySelector('video'); const c = document.querySelector('.ytp-chrome-bottom'); return { t: v && v.currentTime, paused: v && v.paused, muted: v && v.muted, chrome: c ? getComputedStyle(c).display : 'none' }; })()") : null; };
+    // (In the Netflix-like layout it plays inside the selected card; in the others, in the big picture.)
+    const state = () => js("(() => { const f = document.querySelector('#hero-trailer iframe, #rows .card-trailer iframe'); const layer = document.querySelector('#rows .card-trailer'); return { frame: f ? f.src : null, inCard: Boolean(layer && layer.closest('.card') === document.activeElement), shown: Boolean(document.querySelector('#hero-trailer.shown, #rows .card-trailer.shown')), trailing: document.getElementById('hero').classList.contains('trailing') }; })()");
+    const IN_CARD = LAYOUT === 'netflix';
+    const player = () => { const f = wc.mainFrame.framesInSubtree.find((x) => /youtube(-nocookie)?\.com\/embed\//.test(x.url) && x.parent === wc.mainFrame); return f ? f.executeJavaScript("(() => { const v = document.querySelector('video'); const c = document.querySelector('.ytp-chrome-bottom'); return { t: v && v.currentTime, paused: v && v.paused, muted: v && v.muted, chrome: c ? getComputedStyle(c).display : 'none' }; })()") : null; };
     const onCard = async (id) => { await js(`document.querySelector('#rows .card[data-key="movie:${id}"]').focus(); 0`); };
-    const playing = async (ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { const s = await state(); if (s.shown && s.trailing) return true; await wait(250); } return false; };
+    const playing = async (ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { const s = await state(); if (s.shown && (IN_CARD ? s.inCard && !s.trailing : s.trailing)) return true; await wait(250); } return false; };
 
-    check('Settings says Trailers: muted to start', (await js("document.getElementById('s-trailers').textContent")) === 'Trailers: muted');
+    check('Settings: muted on Home, with sound on a title\'s page, to start', (await js("document.getElementById('s-trailers').textContent")) === 'Trailers on Home: muted' && (await js("document.getElementById('s-page-trailers').textContent")) === "Trailers on a title's page: with sound");
     check('the first card is there', await js("Boolean(document.querySelector('#rows .card[data-key=\"movie:1\"]'))"), await js("[...document.querySelectorAll('#rows .card')].slice(0, 4).map((c) => c.dataset.key).join(',')"));
     await onCard(2); await wait(500); await onCard(1); await wait(1000);
     check('not straight away (waits on the card)', !(await state()).frame);
     const ok = await playing();
     let s = await state();
-    check('after a moment the trailer plays in the top picture', ok, JSON.stringify(s));
+    check(IN_CARD ? 'after a moment the trailer plays inside the selected card (the big picture stays)' : 'after a moment the trailer plays in the top picture', ok, JSON.stringify(s));
     check('the trailer, not the teaser or featurette, muted', (s.frame || '').includes(`/embed/${BUNNY}?`) && /mute=1/.test(s.frame || ''), s.frame);
     await wait(1500);
     let pl = await player();
@@ -83,26 +87,48 @@ app.whenReady().then(async () => {
 
     // With sound.
     await js("document.getElementById('s-trailers').click(); 0"); await wait(500);
-    check('the setting goes to With sound', (await js("document.getElementById('s-trailers').textContent")) === 'Trailers: with sound');
+    check('the setting goes to With sound', (await js("document.getElementById('s-trailers').textContent")) === 'Trailers on Home: with sound');
     await onCard(4);
     check('with sound: it plays', await playing());
     await wait(1000);
     pl = await player();
     check('with sound: not muted', /mute=0/.test((await state()).frame || '') && pl && !pl.muted, JSON.stringify(pl));
 
-    // A opens the title's page: stopped.
+    // A opens the title's page: Home's stops, the page's own plays (with sound), in the box at the top right.
     await js("document.querySelector('#rows .card[data-key=\"movie:4\"]').click(); 0"); await wait(1200);
     s = await state();
-    check("opening the title's page stops it", !s.frame || (!s.trailing && !s.shown), JSON.stringify(s));
+    check("opening the title's page stops Home's", !s.frame || (!s.trailing && !s.shown), JSON.stringify(s));
+    const page = () => js("(() => { const b = document.getElementById('d-trailer'); const f = b.querySelector('iframe'); const r = b.getBoundingClientRect(); const side = document.querySelector('#screen-detail .d-side'); return { box: !b.hidden, first: side.firstElementChild === b || [...side.children].find((c) => !c.hidden) === b, frame: f ? f.src : null, shown: document.getElementById('d-trailer-play').classList.contains('shown'), w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top) }; })()");
+    const pagePlaying = async (ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { const p = await page(); if (p.shown) return true; await wait(250); } return false; };
+    check("the title's page plays it at once, at the top of the right side", await pagePlaying(), JSON.stringify(await page()));
+    let pg = await page();
+    check('a 16:9 box, first on the right, with sound', pg.box && pg.first && Math.abs(pg.w / pg.h - 16 / 9) < 0.03 && /mute=0/.test(pg.frame || ''), JSON.stringify(pg));
+    await wait(1000);
+    pl = await player();
+    check('the page\'s trailer plays, not muted', pl && pl.t > 0.5 && !pl.paused && !pl.muted, JSON.stringify(pl));
+    await wc.capturePage().then((img) => fs.writeFileSync(path.join(__dirname, 'out', `trailer-page-${LAYOUT}.png`), img.toPNG()));
+    await js('back(); 0'); await wait(800);
+    check("leaving the page stops it", !(await page()).frame && !(await player()));
+    await js("openDetail({ kind: 'movie', id: 2, title: 'Film 2' }); 0"); await wait(2500);
+    check('a title without a trailer: no box', !(await page()).box);
+    await js('back(); 0'); await wait(800);
+    await js("document.getElementById('s-page-trailers').click(); 0"); await wait(500);
+    check("the page's setting goes to muted", (await js("document.getElementById('s-page-trailers').textContent")) === "Trailers on a title's page: muted");
+    await js("openDetail({ kind: 'movie', id: 6, title: 'Film 6' }); 0");
+    check('muted on the page: plays muted', (await pagePlaying()) && /mute=1/.test((await page()).frame || ''));
+    await js('back(); 0'); await wait(800);
+    await js("document.getElementById('s-page-trailers').click(); 0"); await wait(500);
+    await js("openDetail({ kind: 'movie', id: 6, title: 'Film 6' }); 0"); await wait(3000);
+    check("off on the page: no box", !(await page()).box && !(await page()).frame);
     await js('back(); 0'); await wait(800);
 
     // Off.
     await js("document.getElementById('s-trailers').click(); 0"); await wait(500);
-    check('the setting goes to Off', (await js("document.getElementById('s-trailers').textContent")) === 'Trailers: off');
+    check('the setting goes to Off', (await js("document.getElementById('s-trailers').textContent")) === 'Trailers on Home: off');
     await onCard(5); await wait(5000);
     check('off: nothing plays', !(await state()).frame);
     const saved = JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8'));
-    check('the choice is saved', saved.trailers === 'off', String(saved.trailers));
+    check('the choices are saved', saved.trailers === 'off' && saved.pageTrailers === 'off', `${saved.trailers} ${saved.pageTrailers}`);
   } catch (err) { check('no error', false, err.stack); }
   app.exit(0);
 });

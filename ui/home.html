@@ -261,7 +261,9 @@
       <div class="watch" id="d-watch"></div>
      </div>
      <div class="d-side">
-      <!-- (First on the right: Right from the title's side comes here) -->
+      <!-- The trailer (not a stop for the highlight): the title's picture, the trailer over it. -->
+      <div class="d-trailer" id="d-trailer" hidden><div class="d-trailer-play" id="d-trailer-play" aria-hidden="true"></div></div>
+      <!-- (First on the right to stop at: Right from the title's side comes here) -->
       <div class="elsewhere" id="d-trakt" hidden>
         <p class="eyebrow" id="d-trakt-head">Trakt</p>
         <div class="mini-row" id="d-trakt-row"></div>
@@ -508,9 +510,10 @@
       </button>
       <p class="fine">Small, quick movements as things appear and change. Off: everything moves straight to where it's going (also when your system is set to reduce motion).</p>
       <div class="actions">
-        <button class="pill" data-nav id="s-trailers">Trailers: muted</button>
+        <button class="pill" data-nav id="s-trailers">Trailers on Home: muted</button>
+        <button class="pill" data-nav id="s-page-trailers">Trailers on a title's page: with sound</button>
       </div>
-      <p class="fine">Stop on a film or series on Home for a couple of seconds, and its trailer plays in the big picture at the top, streamed from YouTube. Muted, with sound, or off.</p>
+      <p class="fine">Trailers stream from YouTube. On Home, stop on a film or series for a couple of seconds and its trailer plays in the big picture at the top. On a title's page, the whole trailer plays at the top of the right-hand side as soon as it opens. Each can be muted, with sound, or off.</p>
 
       <p class="sub-label" data-group="Updates">New versions of SOFA King, from its page on GitHub.</p>
       <div class="status" id="up-status"></div>

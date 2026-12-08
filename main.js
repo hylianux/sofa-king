@@ -218,6 +218,7 @@ function loadConfig() {
     motion: merged.motion !== false, // animations (off: everything moves straight to where it's going)
     // Trailers behind the top picture on Home: 'muted', 'sound' or 'off' (off to start when animations are).
     trailers: ['muted', 'sound', 'off'].includes(merged.trailers) ? merged.trailers : (merged.motion === false ? 'off' : 'muted'),
+    pageTrailers: ['muted', 'sound', 'off'].includes(merged.pageTrailers) ? merged.pageTrailers : 'sound', // a title's page: the whole trailer
     kbConfirm: merged.kbConfirm !== false, // "are you sure?" before sending or cancelling typing (on by default)
     appPaths: merged.appPaths && typeof merged.appPaths === 'object' ? merged.appPaths : {},
     layout: typeof merged.layout === 'string' ? merged.layout
@@ -460,6 +461,7 @@ const settingsState = () => ({
   mpvScreen: CONFIG.mpvScreen,
   motion: CONFIG.motion,
   trailers: CONFIG.trailers,
+  pageTrailers: CONFIG.pageTrailers,
   jellyfinPlayer: CONFIG.jellyfinPlayer,
   playback: CONFIG.playback,
 });
@@ -572,8 +574,25 @@ function makeView({ partition, transparent } = {}) {
   return view;
 }
 
+// Big screens (1440p, 4K): our own screens are drawn as for 1080p and enlarged to fit, so a 4K TV
+// looks like a 1080p one, only sharper. (Without this the text stopped growing at 1080p's size and
+// everything came out half-size on a 4K TV, Rows and Big posters filling only the top of it.)
+// Chromium keeps one zoom for all our pages (they share an origin), so it follows the window in
+// front: in Game Mode, a website's own small window (Sharper websites) keeps the menu at 1.
+const zoomFor = (w, h) => Math.max(1, Math.min(w / 1920, h / 1080));
+function fitZoom() {
+  if (!home || !win) return;
+  const [w, h] = frontWin().getContentSize();
+  const z = zoomFor(w, h);
+  if (Math.abs(home.webContents.getZoomFactor() - z) > 0.001) {
+    home.webContents.setZoomFactor(z);
+    log.debug(`[screen] ${w}×${h}: our screens enlarged ×${Math.round(z * 100) / 100}`);
+  }
+}
+
 function layout() {
   if (!win) return;
+  fitZoom();
   const big = win.getContentBounds();
   if (home) home.setBounds({ x: 0, y: 0, width: big.width, height: big.height });
   // The website and our layers over it fill whichever window holds them.
@@ -581,8 +600,9 @@ function layout() {
   for (const v of [service, overlay]) if (v) v.setBounds({ x: 0, y: 0, width, height });
   if (hints) {
     // A small strip at the bottom: it only covers its own area, so the site stays usable around it.
-    const w = Math.min(1000, width - 40);
-    const h = Math.round(Math.max(54, height * 0.075));
+    const z = zoomFor(width, height);
+    const w = Math.min(1000 * z, width - 40);
+    const h = Math.round(Math.max(54 * z, height * 0.075));
     hints.setBounds({ x: Math.round((width - w) / 2), y: height - h - 16, width: w, height: h });
   }
 }
@@ -664,7 +684,7 @@ function createWindow() {
 
   home = makeView();
   setUpTrailers(home);
-  home.webContents.on('dom-ready', () => { allFontKeys.delete(home.webContents); applyTheme(home.webContents, true); });
+  home.webContents.on('dom-ready', () => { allFontKeys.delete(home.webContents); applyTheme(home.webContents, true); fitZoom(); });
   home.webContents.loadFile(ui('home.html'));
 
   overlay = makeView({ transparent: true });
@@ -847,6 +867,7 @@ function showSettings() {
     win.contentView.addChildView(home);
     if (webWin) { webWin.hide(); win.focus(); } else restack();
     home.setVisible(true);
+    fitZoom();
   }
   updateHints();
   home.webContents.focus();
@@ -857,6 +878,7 @@ function returnToService() {
   if (!homeOverService || !service) return;
   homeOverService = false;
   if (webWin) { webWin.show(); webWin.focus(); } else home.setVisible(false);
+  fitZoom();
   service.webContents.focus();
   updateHints();
 }
@@ -2276,10 +2298,11 @@ ipcMain.handle('ui:set-motion', (event, on) => {
   overlay?.webContents.send('motion', CONFIG.motion);
   return settingsState();
 });
-ipcMain.handle('ui:set-trailers', (event, how) => {
-  if (!fromHome(event) || !['muted', 'sound', 'off'].includes(how)) return null;
-  CONFIG.trailers = how;
-  saveUserConfig({ trailers: how });
+ipcMain.handle('ui:set-trailers', (event, where, how) => {
+  if (!fromHome(event) || !['home', 'page'].includes(where) || !['muted', 'sound', 'off'].includes(how)) return null;
+  const key = where === 'home' ? 'trailers' : 'pageTrailers';
+  CONFIG[key] = how;
+  saveUserConfig({ [key]: how });
   return settingsState();
 });
 ipcMain.handle('ui:set-fullscreen', (event, on) => {
