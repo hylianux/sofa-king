@@ -50,8 +50,11 @@ const trail = []; // { screen, focus } to step back through
 // Fewer animations: Settings → General → Screen → Animations off, or the system's "reduce motion".
 const lessMotion = () => document.body.classList.contains('less-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// A trailer playing in the top picture on Home (see planTrailer); any other screen stops it.
+const trailer = { how: 'muted', wait: null, giveUp: null, frame: null, key: null };
 const updateOffer = { pending: null }; // a new version waiting to be offered (see offerUpdate)
 function show(name) {
+  if (name !== 'home') stopTrailer();
   for (const [key, node] of Object.entries(screens)) node.hidden = key !== name;
   if (updateOffer.pending) setTimeout(offerUpdate, 400); // (after typing or a setup, say)
   // A new screen gets the theme's "screen" sound (the keyboard has its own sounds).
@@ -282,6 +285,7 @@ let view = 'home';
 
 let viewSeq = 0;
 function setView(name, { focus = true } = {}) {
+  if (name !== 'home') stopTrailer();
   if (name !== view && window.tvSound) window.tvSound('screen');
   view = name;
   for (const v of VIEWS) $(`view-${v}`).hidden = v !== name;
@@ -5060,7 +5064,85 @@ function showHero(item, rowTitle) {
   // Where to watch: looked up once you've stopped on it for a moment.
   clearTimeout(heroTimer);
   if (!heroCache.has(key)) heroTimer = setTimeout(() => lookUpHero(item, key), 350);
+  planTrailer(key);
 }
+
+// ---- Trailers (Settings → General → Screen → Trailers)
+//
+// Stop on a card for a couple of seconds and its trailer plays in the big picture, streamed from
+// YouTube's player (see trailers.js for how it's let play from here). The picture only changes once
+// the trailer is really playing; moving on, leaving Home, or a website, mpv or the menu opening
+// stops it at once. A trailer that won't play just leaves the picture as it was.
+const TRAILER_WAIT = 2000; // ms on a card before it starts
+const TRAILER_GIVE_UP = 12000; // ms to start playing, or it's left alone
+
+function stopTrailer() {
+  clearTimeout(trailer.wait); clearTimeout(trailer.giveUp);
+  if (!trailer.frame) return;
+  const frame = trailer.frame;
+  trailer.frame = null; trailer.key = null;
+  $('hero').classList.remove('trailing');
+  $('hero-trailer').classList.remove('shown');
+  // (Gone once it has faded out: removing the player stops it, sound and all.)
+  if (lessMotion()) frame.remove(); else setTimeout(() => frame.remove(), 650);
+  frame.src = 'about:blank';
+}
+
+function planTrailer(key) {
+  stopTrailer();
+  if (trailer.how === 'off' || !heroOn()) return;
+  trailer.wait = setTimeout(() => startTrailer(key), TRAILER_WAIT);
+}
+
+function startTrailer(key) {
+  if (heroKey !== key || screen !== 'home' || view !== 'home' || document.hidden) return;
+  const extra = heroCache.get(key);
+  // (Still being looked up: try again shortly.)
+  if (!extra) { trailer.wait = setTimeout(() => startTrailer(key), 500); return; }
+  if (!extra.trailer || !/^[\w-]{11}$/.test(extra.trailer)) return;
+  const frame = document.createElement('iframe');
+  frame.tabIndex = -1;
+  frame.allow = 'autoplay; encrypted-media';
+  frame.src = `https://www.youtube.com/embed/${extra.trailer}?autoplay=1&controls=0&disablekb=1&fs=0&iv_load_policy=3&rel=0&playsinline=1&mute=${trailer.how === 'sound' ? 0 : 1}`;
+  trailer.frame = frame; trailer.key = key;
+  $('hero-trailer').replaceChildren(frame);
+  fitTrailer();
+  trailer.giveUp = setTimeout(stopTrailer, TRAILER_GIVE_UP);
+}
+
+// The 16:9 player covers the picture's box, cut at the edges like the picture is.
+function fitTrailer() {
+  const frame = trailer.frame;
+  if (!frame) return;
+  const box = $('hero-trailer').getBoundingClientRect();
+  const w = Math.max(box.width, (box.height * 16) / 9) + 2;
+  const h = (w * 9) / 16;
+  Object.assign(frame.style, { width: `${w}px`, height: `${h}px`, left: `${(box.width - w) / 2}px`, top: `${(box.height - h) / 2}px` });
+}
+addEventListener('resize', fitTrailer);
+
+addEventListener('message', (e) => {
+  if (!trailer.frame || e.source !== trailer.frame.contentWindow || !e.data || typeof e.data.sofaTrailer !== 'string') return;
+  if (e.data.sofaTrailer === 'playing') {
+    clearTimeout(trailer.giveUp);
+    $('hero-trailer').classList.add('shown');
+    $('hero').classList.add('trailing');
+  } else if (e.data.sofaTrailer === 'ended') stopTrailer();
+});
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopTrailer(); });
+tv.onHomeAway(() => stopTrailer());
+
+function renderTrailers(how) {
+  trailer.how = how || 'muted';
+  $('s-trailers').textContent = `Trailers: ${{ muted: 'muted', sound: 'with sound', off: 'off' }[trailer.how]}`;
+  if (trailer.how === 'off') stopTrailer();
+}
+tv.settings().then((s) => renderTrailers(s && s.trailers));
+$('s-trailers').addEventListener('click', async () => {
+  const order = ['muted', 'sound', 'off'];
+  const s = await tv.setTrailers(order[(order.indexOf(trailer.how) + 1) % order.length]);
+  if (s) renderTrailers(s.trailers);
+});
 
 // How long, and when it would end if you started it now: "1h 56m · Ends at 9:42 PM".
 const clockOf = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -5130,6 +5212,7 @@ async function lookUpHero(item, key) {
       // (Without the year, already shown, and the length, which comes with its end time.)
       extra.meta = d.meta && item.kind !== 'jf' ? d.meta.split('  ·  ').slice(1).filter((x) => !/^\d+h \d+m$|seasons?$/.test(x)).join(' · ') : '';
       extra.minutes = d.minutes;
+      extra.trailer = d.trailer || null;
       for (const s of services.filter((x) => d.onServices.includes(x.id))) {
         const how = (d.serviceHow || {})[s.id];
         extra.chips.push({ label: how === 'free' || how === 'ads' ? `${s.name} · free` : s.name, color: s.color });

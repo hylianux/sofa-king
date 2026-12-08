@@ -1411,6 +1411,11 @@ body:not(.big-cards) :where(#screen-home) .searchbar { margin-bottom: 1.6rem; pa
   transition: opacity 260ms ease;
 }
 .hero-art.shown { opacity: 1; }
+/* The trailer (Settings → General → Screen → Trailers): YouTube's player in the picture's place,
+   cut to fill it, shown once it's really playing; the picture under it fades out meanwhile. */
+.hero-trailer { overflow: hidden; pointer-events: none; transition-duration: 600ms; }
+.hero-trailer iframe { position: absolute; border: 0; pointer-events: none; }
+#hero.trailing #hero-art { opacity: 0; }
 .hero-text { position: relative; max-width: 34rem; padding-top: 0.6rem; }
 .hero-text .eyebrow { margin: 0 0 0.4rem; }
 .hero-text h2 { margin: 0 0 0.45rem; font-size: 2.3rem; line-height: 1.08; letter-spacing: -0.02em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

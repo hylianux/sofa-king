@@ -393,9 +393,18 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
     return out;
   }
 
+  // The title's trailer on YouTube (its 11-character id), for the top picture on Home: an official
+  // trailer first, then any trailer, then a teaser; English ones before others.
+  function trailerOf(d) {
+    const vids = ((d.videos && d.videos.results) || []).filter((v) => v.site === 'YouTube' && /^[\w-]{11}$/.test(v.key || ''));
+    const score = (v) => (v.type === 'Trailer' ? 4 : v.type === 'Teaser' ? 1 : -9) + (v.official ? 2 : 0) + (v.iso_639_1 === 'en' ? 1 : 0);
+    const best = vids.filter((v) => score(v) > 0).sort((a, b) => score(b) - score(a))[0];
+    return best ? best.key : null;
+  }
+
   async function details(kind, id) {
     if (kind !== 'movie' && kind !== 'tv') throw Object.assign(new Error('Bad kind'), { code: 'failed' });
-    const d = await get(`/${kind}/${id}`, { language: 'en-US', append_to_response: 'watch/providers,credits,external_ids' });
+    const d = await get(`/${kind}/${id}`, { language: 'en-US', append_to_response: 'watch/providers,credits,external_ids,videos' });
     const region = getRegion();
     const where = (d['watch/providers'] && d['watch/providers'].results && d['watch/providers'].results[region]) || {};
     const names = (list) => (list || []).map((p) => p.provider_name);
@@ -466,6 +475,7 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
       rentOnly,
       elsewhere: elsewhere.slice(0, 14),
       region,
+      trailer: trailerOf(d),
     };
   }
 

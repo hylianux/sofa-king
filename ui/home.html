@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https: http: jfimg:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: https: http: jfimg:; frame-src https://www.youtube.com https://www.youtube-nocookie.com">
   <title>Home</title>
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="home.css">
@@ -52,6 +52,7 @@
       <!-- Big view: whatever's selected below, large, with what it is and where to watch it -->
       <section class="hero" id="hero" aria-live="polite">
         <img class="hero-art" id="hero-art" alt="">
+        <div class="hero-art hero-trailer" id="hero-trailer" aria-hidden="true"></div>
         <div class="hero-text">
           <p class="eyebrow" id="hero-row"></p>
           <h2 id="hero-title"></h2>
@@ -506,6 +507,10 @@
         <span>Animations</span><span class="switch" aria-hidden="true"></span>
       </button>
       <p class="fine">Small, quick movements as things appear and change. Off: everything moves straight to where it's going (also when your system is set to reduce motion).</p>
+      <div class="actions">
+        <button class="pill" data-nav id="s-trailers">Trailers: muted</button>
+      </div>
+      <p class="fine">Stop on a film or series on Home for a couple of seconds, and its trailer plays in the big picture at the top, streamed from YouTube. Muted, with sound, or off.</p>
 
       <p class="sub-label" data-group="Updates">New versions of SOFA King, from its page on GitHub.</p>
       <div class="status" id="up-status"></div>

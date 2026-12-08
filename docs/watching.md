@@ -2,6 +2,12 @@
 
 [← Back to the README](../README.md)
 
+## Trailers on Home
+
+In the layouts with a big picture at the top (Netflix-like, PS5 and PS3 XMB), stop on a film or series for a couple of seconds and its trailer plays in that picture, streamed from YouTube (nothing is downloaded). Moving to another card stops it at once, and so does opening its page, the menu, a website or anything that plays. A title without a trailer, or one YouTube won't play, just keeps its picture.
+
+**Settings → General → Screen → Trailers** picks **muted** (the default), **with sound** or **off** (off to start with if Animations is off).
+
 ## Search and title pages
 
 Results update as you type: films, shows and people. Pick a person to see what else they're in. More results load as you go down the list.

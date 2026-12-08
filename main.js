@@ -34,6 +34,7 @@ const { createMusic, MUSIC_SERVICES } = require('./music');
 const { createSubsonic } = require('./subsonic');
 const { createRadio, okUrl: radioUrlOk } = require('./radio');
 const ytTools = require('./youtube');
+const { setUpTrailers } = require('./trailers');
 const { createUpdater } = require('./updater');
 const { createSuggester, rememberIn } = require('./suggest');
 const { createLastfm, counts: lastfmCounts } = require('./lastfm');
@@ -215,6 +216,8 @@ function loadConfig() {
     gamescope: cleanGamescope(merged.gamescope),
     fullScreen: merged.fullScreen !== false, // the app fills the screen (unless started with --windowed)
     motion: merged.motion !== false, // animations (off: everything moves straight to where it's going)
+    // Trailers behind the top picture on Home: 'muted', 'sound' or 'off' (off to start when animations are).
+    trailers: ['muted', 'sound', 'off'].includes(merged.trailers) ? merged.trailers : (merged.motion === false ? 'off' : 'muted'),
     kbConfirm: merged.kbConfirm !== false, // "are you sure?" before sending or cancelling typing (on by default)
     appPaths: merged.appPaths && typeof merged.appPaths === 'object' ? merged.appPaths : {},
     layout: typeof merged.layout === 'string' ? merged.layout
@@ -456,6 +459,7 @@ const settingsState = () => ({
   fullScreen: Boolean(win && !win.isDestroyed() && (win.isKiosk() || win.isFullScreen())),
   mpvScreen: CONFIG.mpvScreen,
   motion: CONFIG.motion,
+  trailers: CONFIG.trailers,
   jellyfinPlayer: CONFIG.jellyfinPlayer,
   playback: CONFIG.playback,
 });
@@ -659,6 +663,7 @@ function createWindow() {
   });
 
   home = makeView();
+  setUpTrailers(home);
   home.webContents.on('dom-ready', () => { allFontKeys.delete(home.webContents); applyTheme(home.webContents, true); });
   home.webContents.loadFile(ui('home.html'));
 
@@ -741,6 +746,7 @@ function openService(id, query) {
   const url = query && def.searchUrl ? def.searchUrl.replace('{q}', encodeURIComponent(query)) : def.url;
   log.debug('[web] opening', def.id, url);
 
+  homeAway();
   closeService(true);
   homeOverService = false;
   current = def;
@@ -875,6 +881,7 @@ const TOGGLE_PLAY_JS = `(() => {
 
 function showOverlay() {
   if (overlayOpen) return;
+  homeAway();
   closeKeyboard();
   overlayOpen = true;
   resumeOnClose = false;
@@ -2203,6 +2210,7 @@ let stepAsideHow = 'hidden';
 
 function stepAside(id) {
   externalApp = id;
+  homeAway();
   hideOverlay();
   closeKeyboard();
   if (service) service.webContents.executeJavaScript(PAUSE_JS, true).catch(() => {});
@@ -2266,6 +2274,12 @@ ipcMain.handle('ui:set-motion', (event, on) => {
   CONFIG.motion = Boolean(on);
   saveUserConfig({ motion: CONFIG.motion });
   overlay?.webContents.send('motion', CONFIG.motion);
+  return settingsState();
+});
+ipcMain.handle('ui:set-trailers', (event, how) => {
+  if (!fromHome(event) || !['muted', 'sound', 'off'].includes(how)) return null;
+  CONFIG.trailers = how;
+  saveUserConfig({ trailers: how });
   return settingsState();
 });
 ipcMain.handle('ui:set-fullscreen', (event, on) => {
@@ -2886,7 +2900,11 @@ function gamescopeWatching(on) {
   else if (!on) pretendPerson.stop();
 }
 
+// Home is covered (a website, mpv, another app or the menu): a trailer playing there stops.
+function homeAway() { home?.webContents.send('home:away'); }
+
 function playMpv(opts) {
+  homeAway();
   // (Paused for a few seconds before the screen may dim: changing the picture for music pauses
   // mpv for a blink, which shouldn't turn Steam's dimming back on and off each time.)
   let lift = null;
