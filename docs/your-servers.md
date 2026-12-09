@@ -20,6 +20,16 @@ Your servers show up all over the app:
 
 Episodes with no proper name or description get them from TMDB.
 
+### Versions, sound tracks and extras
+
+When your server's copy of a film gives you a choice, its page shows it under the buttons. It plays as you picked when titles play in mpv, which Plex always does; for Jellyfin, choose mpv under Settings → Servers → Play with.
+
+- **Version:** other copies filed with the film, such as a RiffTrax or commentary cut. On Jellyfin, put the file beside the film with a dash and a name: `Toy Story (1995) - RiffTrax.mkv` next to `Toy Story (1995).mkv` shows as *RiffTrax*. Plex works the same way, and its editions (`Toy Story (1995) {edition-RiffTrax}`) show too.
+- **Sound:** when the version you picked has more than one sound track in its file (a commentary track, say), pick one before pressing play. Without a pick, the file's own default plays. You can still change track while watching: ▲ or Start, then Audio.
+- **Extras:** featurettes, deleted scenes, interviews and the film's own trailers from your server, in a row on the right. A plays one. Put them in an `extras`, `featurettes`, `behind the scenes` or `deleted scenes` folder beside the film, or name them with an ending like `-featurette`; your server's own guide has the full list. Theme songs and Plex's online trailers aren't shown.
+
+If more than one of your servers has the film, Version and Sound are for the first one that offers a choice, and say which.
+
 ## Playing in mpv (recommended)
 
 With **mpv** installed, titles play straight from your server: the original file, no transcoding, with surround sound, HDR and every subtitle format. Where you stopped and what you've watched stay in step with your other Jellyfin and Plex apps.

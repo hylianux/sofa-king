@@ -514,7 +514,8 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
   }
 
   // The original file, straight from the server (mpv sends the login as a header).
-  const streamUrl = (server, itemId) => `${server.url}/Videos/${itemId}/stream?static=true`;
+  // (sourceId: one of its versions, from extras() below; none: the first.)
+  const streamUrl = (server, itemId, _item, sourceId) => `${server.url}/Videos/${itemId}/stream?${new URLSearchParams({ static: 'true', ...(sourceId ? { mediaSourceId: sourceId } : {}) })}`;
 
   // Where the intro and end credits are, if the server knows (Jellyfin 10.10+ media segments).
   async function segments(server, itemId) {
@@ -539,11 +540,13 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
   }
 
   // What to stream: the original file (no transcoding), its external subtitles, and a session id.
-  async function playbackInfo(server, itemId) {
+  async function playbackInfo(server, itemId, sourceId) {
     const r = await req(server.url, `/Items/${itemId}/PlaybackInfo`, {
-      method: 'POST', token: server.token, query: { userId: server.userId }, body: { UserId: server.userId },
+      method: 'POST', token: server.token, query: { userId: server.userId, ...(sourceId ? { mediaSourceId: sourceId } : {}) },
+      body: { UserId: server.userId, ...(sourceId ? { MediaSourceId: sourceId } : {}) },
     });
-    const source = r && r.MediaSources && r.MediaSources[0];
+    const sources = (r && r.MediaSources) || [];
+    const source = sources.find((x) => sourceId && x.Id === sourceId) || sources[0];
     if (!source) throw Object.assign(new Error('no media'), { code: 'no-media' });
     const q = (extra) => new URLSearchParams({ ...extra, api_key: server.token }).toString();
     const subtitles = (source.MediaStreams || [])
@@ -555,6 +558,63 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
       url: `${server.url}/Videos/${itemId}/stream?${new URLSearchParams({ static: 'true', mediaSourceId: source.Id })}`,
       subtitles,
     };
+  }
+
+  // ---------------------------------------------------------------- versions, sound tracks and extras
+  //
+  // Versions: other copies filed with the film ("Toy Story (1995) - RiffTrax.mkv" beside "Toy Story
+  // (1995).mkv"), which Jellyfin names after what follows the dash. Each with its sound tracks, in
+  // the order mpv numbers them (1, 2…; tracks in separate files aren't counted: mpv doesn't get them).
+  // Extras: featurettes, deleted scenes, its own trailers and so on (an extras/ folder or a
+  // "-featurette" name). Theme songs and videos are left out.
+  const EXTRA_KINDS = {
+    Trailer: 'Trailer', BehindTheScenes: 'Behind the scenes', DeletedScene: 'Deleted scene', Featurette: 'Featurette',
+    Interview: 'Interview', Scene: 'Scene', Short: 'Short', Clip: 'Clip', Sample: 'Sample',
+  };
+  const NOT_EXTRAS = new Set(['ThemeSong', 'ThemeVideo']);
+  // "Toy Story (1995) [imdbid-tt0114709]" -> "Toy Story"
+  const plainName = (n) => String(n || '').replace(/\s*[[({][^\])}]*[\])}]/g, ' ').replace(/\s+/g, ' ').trim();
+  const soundTracks = (streams) => (streams || [])
+    .filter((x) => x.Type === 'Audio' && !x.IsExternal)
+    .sort((a, b) => (a.Index ?? 0) - (b.Index ?? 0))
+    .map((x, i) => ({
+      aid: i + 1,
+      label: String(x.DisplayTitle || [x.Title, x.Language && x.Language.toUpperCase(), x.Codec && x.Codec.toUpperCase()].filter(Boolean).join(' · ') || `Track ${i + 1}`).replace(/\s*-\s*Default$/i, ''),
+      isDefault: Boolean(x.IsDefault),
+    }));
+  async function userGet(server, path, query = {}) {
+    try {
+      return await req(server.url, `/Items/${path}`, { token: server.token, query: { ...query, userId: server.userId } });
+    } catch (err) {
+      if (err.status !== 404 && err.status !== 400) throw err;
+      return req(server.url, `/Users/${server.userId}/Items/${path}`, { token: server.token, query }); // older servers
+    }
+  }
+  async function extras(server, itemId) {
+    const id = encodeURIComponent(itemId);
+    const [it, special, trailers] = await Promise.all([
+      userGet(server, id),
+      userGet(server, `${id}/SpecialFeatures`).catch(() => []),
+      userGet(server, `${id}/LocalTrailers`).catch(() => []),
+    ]);
+    const versions = ((it && it.MediaSources) || []).map((src, i) => ({
+      itemId: String(itemId),
+      sourceId: src.Id,
+      name: plainName(src.Name) || `Version ${i + 1}`,
+      minutes: src.RunTimeTicks ? Math.round(src.RunTimeTicks / TICKS / 60) : null,
+      audio: soundTracks(src.MediaStreams),
+    }));
+    const seen = new Set();
+    const list = [...(Array.isArray(special) ? special : []), ...(Array.isArray(trailers) ? trailers : [])]
+      .filter((x) => x && x.Id && !NOT_EXTRAS.has(x.ExtraType) && !seen.has(x.Id) && seen.add(x.Id))
+      .map((x) => ({
+        itemId: x.Id,
+        name: x.Name || 'Extra',
+        kind: EXTRA_KINDS[x.ExtraType] || (x.Type === 'Trailer' ? 'Trailer' : 'Extra'),
+        minutes: x.RunTimeTicks ? Math.max(1, Math.round(x.RunTimeTicks / TICKS / 60)) : null,
+        picture: x.ImageTags && x.ImageTags.Primary ? `jfimg://${server.id}/Items/${x.Id}/Images/Primary` : null,
+      }));
+    return { versions, extras: list };
   }
 
   // Playback reports keep Jellyfin's "continue watching" and watched marks in step.
@@ -633,7 +693,7 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
   return {
     musicAlbums, musicAlbum, musicRecent, musicSongs,
     normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find,
-    showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report,
+    showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report, extras,
     allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,
   };
 }

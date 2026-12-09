@@ -133,6 +133,8 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
       // Which item's picture: a show's for its episodes.
       poster: ep ? (it.grandparentRatingKey ? String(it.grandparentRatingKey) : null) : String(it.ratingKey),
       partKey: part ? part.key : null,
+      // (Every version's file, by Plex's id for it: see extras() below.)
+      parts: Object.fromEntries((it.Media || []).filter((m) => m.Part && m.Part[0] && m.Part[0].key).map((m) => [String(m.id), m.Part[0].key])),
     };
   }
 
@@ -172,7 +174,11 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
     let hit = found.find((it) => tmdbId && tmdbOf(it) === Number(tmdbId));
     if (!hit && tmdbId && libs.length) hit = (await idIndex(server, type, libs).catch(() => new Map())).get(Number(tmdbId));
     if (!hit) hit = found.find((it) => simplify(it.title) === simplify(title) && (!year || !it.year || String(it.year) === String(year)));
-    return hit ? { serverId: server.id, serverName: server.name, itemId: String(hit.ratingKey), itemType: TYPE[hit.type], name: hit.title } : null;
+    if (!hit) return null;
+    // Editions ("Toy Story {edition-RiffTrax}") are titles of their own with the same TMDB id.
+    const id = tmdbOf(hit);
+    const editions = id ? found.filter((it) => it !== hit && tmdbOf(it) === id && String(it.ratingKey) !== String(hit.ratingKey)).map((it) => String(it.ratingKey)) : [];
+    return { serverId: server.id, serverName: server.name, itemId: String(hit.ratingKey), itemType: TYPE[hit.type], name: hit.title, ...(editions.length ? { editions } : {}) };
   }
   async function find(list, item) {
     const results = await Promise.allSettled(list.filter((s) => s.token && s.url).map((s) => findOn(s, item)));
@@ -311,7 +317,66 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
   // ---------------------------------------------------------------- playing (in mpv)
 
   // The original file, straight from the server (mpv sends the token as a header).
-  const streamUrl = (server, itemId, item) => (item && item.partKey ? `${server.url}${item.partKey}` : null);
+  const streamUrl = (server, itemId, item, sourceId) => {
+    const key = item && ((sourceId && item.parts && item.parts[sourceId]) || item.partKey);
+    return key ? `${server.url}${key}` : null;
+  };
+
+  // ---------------------------------------------------------------- versions, sound tracks and extras
+  //
+  // The same shapes as jellyfin.js. Versions: the files in one title ("Toy Story (1995) - RiffTrax.mkv"
+  // beside the film), named by what their file name adds, and its editions (titles of their own,
+  // from findOn). Sound tracks in mpv's order. Extras: Plex's own list of the local ones.
+  const EXTRA_KINDS = {
+    trailer: 'Trailer', behindTheScenes: 'Behind the scenes', deletedScene: 'Deleted scene', featurette: 'Featurette',
+    interview: 'Interview', sceneOrSample: 'Scene', short: 'Short', clip: 'Clip',
+  };
+  const plainName = (n) => String(n || '').replace(/\s*[[({][^\])}]*[\])}]/g, ' ').replace(/\s+/g, ' ').trim();
+  const fileName = (f) => String(f || '').split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
+  function versionsOf(it) {
+    const media = (it.Media || []).filter((m) => m.Part && m.Part[0] && m.Part[0].key);
+    const title = simplify(plainName(it.title));
+    return media.map((m, i) => {
+      const part = m.Part[0];
+      // What the file name adds after the title ("RiffTrax"), else the edition's name, else the title.
+      const plain = plainName(fileName(part.file));
+      const words = plain.split(/\s+-\s+/);
+      const added = media.length > 1 && words.length > 1 && simplify(words[0]) === title ? words.slice(1).join(' - ') : '';
+      const res = m.videoResolution ? (/^\d+$/.test(m.videoResolution) ? `${m.videoResolution}p` : String(m.videoResolution).toUpperCase()) : '';
+      return {
+        itemId: String(it.ratingKey),
+        sourceId: String(m.id),
+        name: added || it.editionTitle || plainName(it.title) || `Version ${i + 1}`,
+        res,
+        minutes: m.duration ? Math.round(m.duration / MS / 60) : null,
+        audio: (part.Stream || []).filter((x) => x.streamType === 2).map((x, j) => ({
+          aid: j + 1,
+          label: x.extendedDisplayTitle || x.displayTitle || x.title || `Track ${j + 1}`,
+          isDefault: Boolean(x.default || x.selected),
+        })),
+      };
+    });
+  }
+  async function extras(server, itemId, editions = []) {
+    const [it, ex, ...others] = await Promise.all([
+      details(server, itemId),
+      get(server, `/library/metadata/${encodeURIComponent(itemId)}/extras`).catch(() => null),
+      ...editions.slice(0, 8).map((id) => details(server, id).catch(() => null)),
+    ]);
+    const versions = [it, ...others].filter(Boolean).flatMap(versionsOf);
+    // Two with the same name ("Toy Story" twice): their picture size tells them apart.
+    for (const v of versions) if (v.res && versions.some((w) => w !== v && w.name === v.name)) v.name = `${v.name} · ${v.res}`;
+    const list = (mc(ex).Metadata || [])
+      .filter((x) => x.ratingKey && x.Media && x.Media[0] && x.Media[0].Part && x.Media[0].Part[0] && /^\/library\/parts\//.test(x.Media[0].Part[0].key || ''))
+      .map((x) => ({
+        itemId: String(x.ratingKey),
+        name: x.title || 'Extra',
+        kind: EXTRA_KINDS[x.subtype] || 'Extra',
+        minutes: x.duration ? Math.max(1, Math.round(x.duration / MS / 60)) : null,
+        picture: x.thumb ? `jfimg://${server.id}/Items/${x.ratingKey}/Images/Primary` : null,
+      }));
+    return { versions, extras: list };
+  }
 
   async function details(server, itemId) {
     const r = await get(server, `/library/metadata/${encodeURIComponent(itemId)}`, { includeMarkers: '1' });
@@ -327,9 +392,11 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
         .filter((g) => g.end > g.start);
     } catch { return []; }
   }
-  async function playbackInfo(server, itemId) {
+  async function playbackInfo(server, itemId, sourceId) {
     const it = await details(server, itemId);
-    const part = it && it.Media && it.Media[0] && it.Media[0].Part && it.Media[0].Part[0];
+    const media = (it && it.Media) || [];
+    const m = media.find((x) => sourceId && String(x.id) === String(sourceId)) || media[0];
+    const part = m && m.Part && m.Part[0];
     if (!part) throw Object.assign(new Error('no media'), { code: 'no-media' });
     const subtitles = (part.Stream || []).filter((s) => s.streamType === 3 && s.key).map((s) => `${server.url}${s.key}`);
     return { playSessionId: '', mediaSourceId: String(part.id), url: `${server.url}${part.key}`, subtitles, duration: it.duration || 0 };
@@ -429,7 +496,7 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
 
   return {
     pinStart, pinCheck, account, servers, reconnect, find, getItem, seasons, episodes, allEpisodes, nextUp, seriesTmdbId,
-    resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath,
+    resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras,
     headers, musicAlbums, musicAlbum, musicRecent, musicSongs,
   };
 }

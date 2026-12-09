@@ -2635,6 +2635,11 @@ const serverFor = (id) => {
   return server;
 };
 
+// A title's versions (each with its sound tracks) and extras, from your server (jellyfin.js / plex.js extras()).
+jfHandler('jf:extras', (serverId, itemId, editions) => {
+  const s = serverFor(serverId);
+  return be(s).extras(s, String(itemId), (Array.isArray(editions) ? editions : []).map(String));
+});
 jfHandler('jf:item', (serverId, itemId) => { const s = serverFor(serverId); return be(s).getItem(s, String(itemId)); });
 jfHandler('jf:seasons', (serverId, seriesId) => { const s = serverFor(serverId); return be(s).seasons(s, String(seriesId)); });
 jfHandler('jf:episodes', async (serverId, seriesId, seasonId) => {
@@ -2858,7 +2863,8 @@ async function forgetCovers() {
 
 const titleOf = (e) => (e.series ? `${e.series} · S${e.season ?? '?'}E${e.episode ?? '?'} · ${e.name}` : e.name);
 
-async function playInMpv(server, itemId, resume, how) {
+// choice: { sourceId, aid } (a version and a sound track picked on the title's page; first file only).
+async function playInMpv(server, itemId, resume, how, choice = null) {
   if (externalApp) throw Object.assign(new Error('busy'), { code: 'busy' });
   const first = (await enrichEpisodes(server, [await be(server).getItem(server, itemId)], { plots: false }))[0];
   let list = [first];
@@ -2871,12 +2877,14 @@ async function playInMpv(server, itemId, resume, how) {
     } catch { /* play just this one */ }
   }
   const entries = list.map((e, i) => ({
-    url: be(server).streamUrl(server, e.id, e),
+    url: be(server).streamUrl(server, e.id, e, i === index && choice ? choice.sourceId : undefined),
     title: titleOf(e),
     start: i === index && resume ? first.position : 0,
+    opts: i === index && choice && choice.aid ? [`--aid=${choice.aid}`] : [],
   }));
+  if (choice) log.debug(`[mpv] playing a chosen version${choice.sourceId ? '' : ' (the first)'}${choice.aid ? `, sound track ${choice.aid}` : ''}`);
 
-  const sess = { server, list, current: null, startedAt: Date.now(), started: 0, asking: false, sawPause: false, askTimer: null };
+  const sess = { server, list, choice: choice ? { index, ...choice } : null, current: null, startedAt: Date.now(), started: 0, asking: false, sawPause: false, askTimer: null };
   stepAside('mpv');
   const ctl = playMpv({
     how,
@@ -3071,7 +3079,8 @@ async function startEpisode(sess, ctl, i) {
   if (sess.started > 1 && stillWatchingDue(sess)) askStillWatching(sess, ctl);
   try {
     const api = be(sess.server);
-    const [info, segs] = await Promise.all([api.playbackInfo(sess.server, item.id), api.segments(sess.server, item.id)]);
+    const sourceId = sess.choice && sess.choice.index === i ? sess.choice.sourceId : undefined;
+    const [info, segs] = await Promise.all([api.playbackInfo(sess.server, item.id, sourceId), api.segments(sess.server, item.id)]);
     if (sess.current !== cur) return;
     cur.ids = { itemId: item.id, mediaSourceId: info.mediaSourceId, playSessionId: info.playSessionId, duration: info.duration || (item.runtime || 0) * 1000 };
     cur.segments = segs;
@@ -3212,19 +3221,24 @@ ipcMain.handle('mpvb:reset', (event) => {
 });
 
 // Play a movie or episode with the player chosen in Settings, falling back to the built-in one.
-jfHandler('jf:play', async (serverId, itemId, itemType, name, resume) => {
+jfHandler('jf:play', async (serverId, itemId, itemType, name, resume, picked) => {
   const server = serverFor(serverId);
   itemId = String(itemId);
+  // (A version or sound track picked on the title's page: only mpv can be told which.)
+  const choice = picked && typeof picked === 'object' ? {
+    sourceId: typeof picked.sourceId === 'string' && picked.sourceId.length < 200 ? picked.sourceId : undefined,
+    aid: Number.isInteger(picked.aid) && picked.aid > 0 && picked.aid < 100 ? picked.aid : undefined,
+  } : null;
   // Plex: mpv, or else Plex's own web app (signed in once, inside the app).
   if (server.type === 'plex') {
     const how = await apps.locate('mpv');
-    if (how) return playInMpv(server, itemId, Boolean(resume), how);
+    if (how) return playInMpv(server, itemId, Boolean(resume), how, choice);
     openService({ id: 'plex-web', name: server.name, url: plex.webUrl(server, itemId) });
     return { app: 'web' };
   }
   if (CONFIG.jellyfinPlayer === 'mpv') {
     const how = await apps.locate('mpv');
-    if (how) return playInMpv(server, itemId, Boolean(resume), how);
+    if (how) return playInMpv(server, itemId, Boolean(resume), how, choice);
   }
   if (CONFIG.jellyfinPlayer === 'desktop' && await apps.locate('jellyfin')) {
     const r = await handOff('jellyfin');

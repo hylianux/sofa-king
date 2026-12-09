@@ -234,8 +234,10 @@ if (location.protocol === 'file:') {
     jfSeasons: (serverId, seriesId) => ipcRenderer.invoke('jf:seasons', String(serverId), String(seriesId)),
     jfEpisodes: (serverId, seriesId, seasonId) => ipcRenderer.invoke('jf:episodes', String(serverId), String(seriesId), String(seasonId)),
     jfNextUp: (serverId, seriesId) => ipcRenderer.invoke('jf:nextup', String(serverId), String(seriesId)),
-    jfPlay: (serverId, itemId, itemType, name, resume) =>
-      ipcRenderer.invoke('jf:play', String(serverId), String(itemId), String(itemType), String(name), Boolean(resume)),
+    jfPlay: (serverId, itemId, itemType, name, resume, choice) =>
+      ipcRenderer.invoke('jf:play', String(serverId), String(itemId), String(itemType), String(name), Boolean(resume),
+        choice ? { sourceId: choice.sourceId == null ? undefined : String(choice.sourceId), aid: Number(choice.aid) || undefined } : null),
+    jfExtras: (serverId, itemId, editions) => ipcRenderer.invoke('jf:extras', String(serverId), String(itemId), Array.isArray(editions) ? editions.map(String) : []),
     onJfPlayed: listen('jf:played'),
     browseHome: () => ipcRenderer.invoke('browse:home'),
     browsePage: (spec, n) => ipcRenderer.invoke('browse:page', spec, n),

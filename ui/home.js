@@ -986,6 +986,7 @@ async function addJellyfinButtons(d, seq, early) {
     if (resume) resume.after(...buttons); else watch.prepend(...buttons);
     if (placeholderFocused || !watch.contains(document.activeElement)) buttons[0].focus();
     $('d-mpv').hidden = !(playerChoice === 'mpv' && !appsState.mpv);
+    renderServerExtras(seq, res.ok.matches);
   }
   if (res.ok.signedOut.length) status('One of your servers needs you to sign in again. You can do that in Settings → Servers.');
 }
@@ -998,16 +999,93 @@ const clock = (sec) => {
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 };
 
-// A show opens its episodes; a movie plays (asking first if you're partway through).
+// A show opens its episodes; a movie plays (asking first if you're partway through), in the
+// version and with the sound track picked under the buttons, if there's a choice.
 async function openOnJellyfin(m) {
   if (m.itemType === 'Series') return openEpisodes(m);
   status('');
-  const r = await tv.jfItem(m.serverId, m.itemId);
+  const choice = pickFor(m.serverId);
+  const r = await tv.jfItem(m.serverId, choice ? choice.itemId : m.itemId);
   if (r.error) { status('Couldn\'t reach that server. Check it\'s running and try again.'); return; }
-  playJellyfin(m.serverId, r.ok, status);
+  playJellyfin(m.serverId, r.ok, status, { choice });
 }
 
-async function playJellyfin(serverId, item, say, { direct = false } = {}) {
+// ---- Your server's copy: versions, sound tracks and extras
+//
+// Versions (a RiffTrax or commentary copy filed beside the film, or a Plex edition) and sound
+// tracks show as Version and Sound under the Watch on buttons, for the first of your servers that
+// has a choice, when it plays in mpv (only mpv can be told which). Extras (featurettes, deleted
+// scenes…) from every server that has the title go in a row on the right, and play on A.
+let detailPick = null; // { serverId, serverName, versions, v: chosen version, aid: chosen sound track (null: the version's own) }
+function pickFor(serverId, itemId) {
+  const p = detailPick;
+  if (!p || p.serverId !== serverId) return null;
+  const v = p.versions[p.v];
+  if (itemId && v.itemId !== itemId) return null;
+  return { itemId: v.itemId, sourceId: v.sourceId, aid: p.aid || undefined, label: p.versions.length > 1 ? v.name : '' };
+}
+async function renderServerExtras(seq, matches) {
+  const found = await Promise.all(matches.map((m) => tv.jfExtras(m.serverId, m.itemId, m.editions)
+    .then((r) => ({ m, x: r && r.ok })).catch(() => ({ m, x: null }))));
+  if (seq !== detailSeq || screen !== 'detail') return;
+  // (The same extra on two servers shows once.)
+  const seen = new Set();
+  const cards = [];
+  for (const { m, x } of found) {
+    for (const e of (x && x.extras) || []) {
+      const key = `${e.name.toLowerCase().trim()}|${e.minutes}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      cards.push(extraCard(m, e));
+    }
+  }
+  $('d-extras').replaceChildren(...cards);
+  $('d-extras').dataset.row = '';
+  $('d-extras-box').hidden = !cards.length;
+  const inMpv = (serverId) => appsState.mpv && (String(serverId).startsWith('plex-') || playerChoice === 'mpv');
+  const hit = found.find(({ m, x }) => m.itemType === 'Movie' && x && inMpv(m.serverId) &&
+    (x.versions.length > 1 || x.versions.some((v) => v.audio.length > 1)));
+  if (!hit) return;
+  detailPick = { serverId: hit.m.serverId, serverName: hit.m.serverName, versions: hit.x.versions, v: 0, aid: null, many: matches.length > 1 };
+  renderPick();
+}
+function renderPick() {
+  const p = detailPick;
+  if (!p) { $('d-pick').hidden = true; return; }
+  const was = document.activeElement && document.activeElement.dataset.pick;
+  const pill = (key, text, on, choose) => {
+    const b = el('button', { class: `pill${on ? ' chosen' : ''}`, nav: true, textContent: text, title: text, onclick: () => { choose(); renderPick(); } });
+    b.dataset.pick = key;
+    return b;
+  };
+  $('d-version-label').textContent = p.many ? `Version on ${p.serverName}` : 'Version';
+  $('d-version').replaceChildren(...p.versions.map((v, i) => pill(`v${i}`, v.name, i === p.v, () => { p.v = i; p.aid = null; })));
+  $('d-version-box').hidden = p.versions.length < 2;
+  const tracks = p.versions[p.v].audio;
+  const own = (tracks.find((t) => t.isDefault) || tracks[0] || {}).aid;
+  $('d-sound').replaceChildren(...tracks.map((t) => pill(`a${t.aid}`, t.label, t.aid === (p.aid || own), () => { p.aid = t.aid === own ? null : t.aid; })));
+  $('d-sound-box').hidden = tracks.length < 2;
+  $('d-pick').hidden = $('d-version-box').hidden && $('d-sound-box').hidden;
+  const back = was && $('d-pick').querySelector(`[data-pick="${was}"]`);
+  if (back) back.focus();
+  else if (was && was.startsWith('a')) ($('d-sound').querySelector('.chosen') || $('d-version').querySelector('.chosen'))?.focus();
+}
+function extraCard(m, e) {
+  const art = el('span', { class: 'extra-pic' }, el('span', { textContent: e.name }));
+  if (e.picture) {
+    const img = el('img', { alt: '', loading: 'lazy', src: e.picture });
+    img.addEventListener('error', () => img.remove());
+    art.append(img);
+  }
+  const b = el('button', {
+    class: 'person extra', nav: true,
+    onclick: () => playJellyfin(m.serverId, { id: e.itemId, type: 'Video', name: e.name, position: 0, played: false }, status, { direct: true }),
+  }, art, el('span', { class: 'p-name', textContent: e.name }), el('span', { class: 'p-role', textContent: [e.kind, e.minutes ? `${e.minutes} min` : ''].filter(Boolean).join(' · ') }));
+  b.dataset.extra = e.itemId;
+  return b;
+}
+
+async function playJellyfin(serverId, item, say, { direct = false, choice = null } = {}) {
   let resume = direct && item.position > 30 && !item.played;
   // (Plex always plays in mpv when it's there; Jellyfin uses the player chosen in Settings.)
   const player = String(serverId).startsWith('plex-') ? 'mpv' : playerChoice;
@@ -1018,8 +1096,8 @@ async function playJellyfin(serverId, item, say, { direct = false } = {}) {
   }
   const opening = player === 'desktop' && appsState.jellyfin ? 'in Jellyfin Desktop… close it to come back here.'
     : player === 'mpv' && appsState.mpv ? 'in mpv… stop it to come back here.' : '…';
-  say(`Opening ${item.name} ${opening}`);
-  const r = await tv.jfPlay(serverId, item.id, item.type, item.name, resume);
+  say(`Opening ${item.name}${choice && choice.label ? ` (${choice.label})` : ''} ${opening}`);
+  const r = await tv.jfPlay(serverId, item.id, item.type, item.name, resume, choice);
   if (r.error) say(r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t start that. Check the server is running and try again.');
   else if (r.ok.app === 'desktop' && !r.ok.shown) {
     say('Jellyfin Desktop is open, but couldn\'t jump to this title. Make sure it\'s signed in to the same server and account.');
@@ -1256,9 +1334,11 @@ async function openDetail(item, { again = false } = {}) {
   $('d-watch').replaceChildren(el('button', { class: 'watch-btn plain loading', nav: true }, el('span', { class: 'wb-name', textContent: 'Finding where to watch…' }), bar('9rem')));
   $('d-watch-label').textContent = 'Watch on';
   // (Before they're hidden: a hidden row can't be scrolled. Each title's rows start at their beginning, wherever the last title's were left.)
-  for (const id of ['d-people', 'd-like']) $(id).scrollLeft = 0;
+  for (const id of ['d-people', 'd-like', 'd-extras']) $(id).scrollLeft = 0;
+  detailPick = null;
+  $('d-pick').hidden = true;
   for (const box of document.querySelectorAll('#screen-detail .d-main, #screen-detail .d-side')) box.scrollTop = 0; // (each title starts at the top)
-  for (const id of ['d-phone', 'd-live', 'd-elsewhere', 'd-other', 'd-free', 'd-trakt', 'd-tried', 'd-people-box', 'd-like-box', 'd-yt', 'd-trailer']) $(id).hidden = true;
+  for (const id of ['d-phone', 'd-live', 'd-elsewhere', 'd-other', 'd-free', 'd-trakt', 'd-tried', 'd-people-box', 'd-like-box', 'd-extras-box', 'd-yt', 'd-trailer']) $(id).hidden = true;
   stopTrailer('detail');
   $('d-side-loading').hidden = false;
   $('d-watch').firstElementChild.focus();
@@ -1373,7 +1453,7 @@ function resumeButton(c) {
     : [what || it.name, `on ${c.serverName}`].join(' · ');
   return el('button', {
     class: 'watch-btn jellyfin resume', nav: true,
-    onclick: () => playJellyfin(c.serverId, it, status, { direct: true }),
+    onclick: () => playJellyfin(c.serverId, it, status, { direct: true, choice: it.type === 'Movie' ? pickFor(c.serverId, it.id) : null }),
   }, el('span', { class: 'wb-name', textContent: partway ? 'Resume' : it.type === 'Episode' ? 'Play next episode' : 'Play' }), el('small', { textContent: sub }));
 }
 
