@@ -2942,7 +2942,10 @@ function cleanGamescope(saved) {
     personHow: g.personHow === 'keyboard' ? 'keyboard' : 'controller',
     webSize: WEB_SIZES.includes(g.webSize) ? g.webSize : 0, // websites in their own window this tall (0: off)
     madePort: g.madePort === true, // we opened Steam's debugging port (so we may close it again)
-    dimmedOff: g.dimmedOff === true, // Steam's dimming is off right now, by us (put back on next start if we quit mid-film)
+    // Steam's dim and sleep times as they were before a film turned them off (put back when it
+    // stops, or at the next start if the app was closed or killed meanwhile); null: nothing to put back.
+    dimSaved: gamescope.goodTimes(g.dimSaved) ? g.dimSaved : null,
+    dimmedOff: g.dimmedOff === true, // (before 1.1.0-beta.5: "off, by us", with nothing saved; only cleared now)
   };
 }
 const pretendPerson = gamescope.createPerson({ log });
@@ -2950,20 +2953,62 @@ function saveGamescope(patch) {
   CONFIG.gamescope = { ...CONFIG.gamescope, ...patch };
   saveUserConfig({ gamescope: CONFIG.gamescope });
 }
-async function steamDimmingBack() {
-  try {
-    await gamescope.steamDimming(true);
-    saveGamescope({ dimmedOff: false });
-    log.info('[gamescope] Steam\'s dimming back on (5 minutes, sleep after 10)');
-  } catch (err) { log.warn(`[gamescope] couldn't put Steam's dimming back: ${err.code || err.message}`); }
+// Steam's dim and sleep times while a film plays: read from Steam's settings file just before
+// they're changed, saved (dimSaved) before anything is sent to Steam, set to never, and put back
+// exactly when it stops. Already all Disabled: nothing changed, nothing put back. Can't be read:
+// left alone. One change to Steam at a time, in order (a quick pause and play can't cross over).
+let steamQueue = Promise.resolve();
+function steamDo(fn) { const p = steamQueue.then(fn); steamQueue = p.catch(() => {}); return p; }
+let lastPutBack = null; // { times, at }: what was last put back (Steam saves its file a moment later)
+const timesText = (t) => `dim ${t.dimAC}/${t.dimBattery} s, sleep ${t.sleepAC}/${t.sleepBattery} s (plugged in/battery; 0 = Disabled)`;
+const allNever = (t) => Object.values(t).every((v) => v === 0);
+function steamDimmingOff() {
+  return steamDo(async () => {
+    if (CONFIG.gamescope.dimSaved) return; // (already off, by us, and not put back yet: what was there is kept)
+    const read = gamescope.readIdleTimes();
+    if (!read) { log.warn('[gamescope] couldn\'t read Steam\'s dim and sleep times for certain: left alone'); return; }
+    let now = read.times;
+    // Put back a moment ago and Steam hasn't saved its file since: the file still shows our
+    // "never", and what's really there is what was put back.
+    if (allNever(now) && lastPutBack && read.at < lastPutBack.at) now = lastPutBack.times;
+    if (allNever(now)) { log.info('[gamescope] Steam\'s dim and sleep are already Disabled: nothing to change'); return; }
+    saveGamescope({ dimSaved: now }); // (first: if anything stops halfway, this is put back)
+    try {
+      await gamescope.setIdleTimes(gamescope.NEVER);
+      log.info(`[gamescope] Steam's dim and sleep off while this plays (were ${timesText(now)})`);
+    } catch (err) { log.warn(`[gamescope] couldn't turn Steam's dimming off: ${err.code || err.message}`); }
+  });
+}
+// Back to what was saved. Unless Steam's file shows a time changed to something else meanwhile
+// (by you, in Steam's settings): then that's left as it is. Resolves false when Steam couldn't be
+// reached (still saved, to try again).
+function steamDimmingBack() {
+  return steamDo(async () => {
+    const saved = CONFIG.gamescope.dimSaved;
+    if (!saved) return true;
+    const read = gamescope.readIdleTimes();
+    if (read && Object.keys(saved).some((k) => read.times[k] !== 0 && read.times[k] !== saved[k])) {
+      saveGamescope({ dimSaved: null });
+      log.info(`[gamescope] Steam's dim or sleep times were changed in Steam meanwhile (${timesText(read.times)}): left as they are`);
+      return true;
+    }
+    try {
+      await gamescope.setIdleTimes(saved);
+      saveGamescope({ dimSaved: null });
+      lastPutBack = { times: saved, at: Date.now() };
+      log.info(`[gamescope] Steam's dim and sleep put back: ${timesText(saved)}`);
+      return true;
+    } catch (err) {
+      log.warn(`[gamescope] couldn't put Steam's dim and sleep back: ${err.code || err.message}`);
+      return false;
+    }
+  });
 }
 function gamescopeWatching(on) {
   if (!gamescope.inGameMode()) return;
   const g = CONFIG.gamescope;
-  if (g.steamDim && on) {
-    gamescope.steamDimming(false).then(() => { saveGamescope({ dimmedOff: true }); log.info('[gamescope] Steam\'s dimming off while this plays'); })
-      .catch((err) => log.warn(`[gamescope] couldn't turn Steam's dimming off: ${err.code || err.message}`));
-  } else if (!on && g.dimmedOff) steamDimmingBack();
+  if (g.steamDim && on) steamDimmingOff();
+  else if (!on && g.dimSaved) steamDimmingBack();
   if (g.person && on) pretendPerson.start(g.personHow);
   else if (!on) pretendPerson.stop();
 }
@@ -4650,7 +4695,7 @@ ipcMain.handle('gamescope:set', async (event, key, value) => {
     // closed again, if we opened it and Decky Loader doesn't need it.
     if (on && !gamescope.flagOn()) { const r = gamescope.setFlag(true); if (r.ok) saveGamescope({ madePort: true }); }
     if (!on && CONFIG.gamescope.madePort && !gamescope.hasDecky()) { gamescope.setFlag(false); saveGamescope({ madePort: false }); }
-    if (!on && CONFIG.gamescope.dimmedOff) await steamDimmingBack();
+    if (!on && CONFIG.gamescope.dimSaved) await steamDimmingBack();
     saveGamescope({ steamDim: on });
   } else if (key === 'person') {
     saveGamescope({ person: Boolean(value) });
@@ -4994,10 +5039,15 @@ app.whenReady().then(async () => {
   // saw the defaults, so a path you'd set was forgotten every time the app restarted.)
   for (const [id, p] of Object.entries(CONFIG.appPaths || {})) if (p) apps.setCustomPath(id, p);
   log.setDebug(CONFIG.debugLog);
-  // The app quit while a film had Steam's dimming off: put it back (Steam may still be starting).
+  // The app was closed or killed while a film had Steam's dimming off: put back what was saved
+  // (Steam may still be starting). Older versions saved nothing to put back: then nothing is.
   if (CONFIG.gamescope.dimmedOff) {
+    saveGamescope({ dimmedOff: false });
+    if (!CONFIG.gamescope.dimSaved) log.warn('[gamescope] an older version left Steam\'s dimming off without saving what it was: left as it is (check Steam\'s Display settings)');
+  }
+  if (CONFIG.gamescope.dimSaved) {
     let tries = 0;
-    const again = () => steamDimmingBack().then(() => { if (CONFIG.gamescope.dimmedOff && ++tries < 6) setTimeout(again, 10000); });
+    const again = () => steamDimmingBack().then((ok) => { if (!ok && CONFIG.gamescope.dimSaved && ++tries < 6) setTimeout(again, 10000); });
     setTimeout(again, 3000);
   }
   refreshAudio();

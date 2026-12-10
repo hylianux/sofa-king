@@ -5,8 +5,9 @@
 // Settings → Advanced → Gamescope fixes, and only do anything in Game Mode, while a picture plays.
 //
 //  - Steam's dimming: through Steam's debugging port (the way Decky Loader gets into Steam), set
-//    Steam's own "dim after" and "sleep after" to never while a film plays, then back to Steam's
-//    usual 5 and 10 minutes. The same settings the DeckyInhibitScreenSaver plugin changes.
+//    Steam's own "dim after" and "sleep after" to never while a film plays, then back to exactly
+//    what they were (read from Steam's settings file just before). The same settings the
+//    DeckyInhibitScreenSaver plugin changes.
 //  - A pretend person: a pretend controller (or keyboard) that makes a tiny movement every half
 //    a minute, so Steam's idle timer sees activity. Made with Linux's uinput, by a small Python
 //    script (Python's own library can do it; nothing to install).
@@ -119,7 +120,8 @@ async function inSteam(expression) {
 // Steam's dim and sleep times, as the DeckyInhibitScreenSaver plugin sets them: numbered fields
 // in Steam's settings format (dim on battery 1, plugged in 2, as seconds; sleep 3 and 4, or in
 // newer Steam 24003 and 24004 through another call). 0 is never.
-const dimScript = (dimSeconds, sleepSeconds) => `(async () => {
+// t: { dimBattery, dimAC, sleepBattery, sleepAC } in seconds.
+const dimScript = (t) => `(async () => {
   const field = (n, wire, value) => {
     const out = [];
     let key = (n << 3) | wire;
@@ -128,14 +130,50 @@ const dimScript = (dimSeconds, sleepSeconds) => `(async () => {
     else out.push(...new Uint8Array(new Float32Array([value]).buffer));
     return String.fromCharCode(...out);
   };
-  await SteamClient.System.UpdateSettings(btoa(field(1, 5, ${dimSeconds}) + field(2, 5, ${dimSeconds})));
-  if (SteamClient.System.RegisterForOnSuspendRequest) await SteamClient.System.UpdateSettings(btoa(field(3, 5, ${sleepSeconds}) + field(4, 5, ${sleepSeconds})));
-  else await SteamClient.Settings.SetSetting(btoa(field(24003, 0, ${sleepSeconds}) + field(24004, 0, ${sleepSeconds})));
+  await SteamClient.System.UpdateSettings(btoa(field(1, 5, ${t.dimBattery}) + field(2, 5, ${t.dimAC})));
+  if (SteamClient.System.RegisterForOnSuspendRequest) await SteamClient.System.UpdateSettings(btoa(field(3, 5, ${t.sleepBattery}) + field(4, 5, ${t.sleepAC})));
+  else await SteamClient.Settings.SetSetting(btoa(field(24003, 0, ${t.sleepBattery}) + field(24004, 0, ${t.sleepAC})));
   return 'ok';
 })()`;
 
-const STEAM_USUAL = { dim: 300, sleep: 600 }; // Steam's own defaults: 5 and 10 minutes
-const steamDimming = (on) => inSteam(on ? dimScript(STEAM_USUAL.dim, STEAM_USUAL.sleep) : dimScript(0, 0));
+// Steam's dim and sleep times as Steam last saved them (config/config.vdf; "0" is Disabled):
+// { times: { dimBattery, dimAC, sleepBattery, sleepAC }, at: when the file was last written }.
+// null when they can't all be read for certain (no file, a time missing or written twice
+// differently, two Steam folders that disagree): then the app leaves Steam's times alone.
+const IDLE_KEYS = {
+  dimBattery: 'IdleBacklightDimBatterySeconds', dimAC: 'IdleBacklightDimACSeconds',
+  sleepBattery: 'IdleSuspendBatterySeconds', sleepAC: 'IdleSuspendACSeconds',
+};
+const LONGEST = 7 * 24 * 3600;
+const goodTimes = (t) => Boolean(t) && typeof t === 'object' && Object.keys(IDLE_KEYS).every((k) => Number.isInteger(t[k]) && t[k] >= 0 && t[k] <= LONGEST);
+function readIdleTimes() {
+  // (~/.steam/steam is usually a link to ~/.local/share/Steam: the same file counts once)
+  const files = [...new Set(steamDirs().map((d) => { try { return fs.realpathSync(path.join(d, 'config', 'config.vdf')); } catch { return null; } }).filter(Boolean))];
+  let found = null;
+  for (const f of files) {
+    let text; let at;
+    try { text = fs.readFileSync(f, 'utf8'); at = fs.statSync(f).mtimeMs; } catch { return null; }
+    const times = {};
+    let have = 0;
+    for (const [k, key] of Object.entries(IDLE_KEYS)) {
+      const vals = [...text.matchAll(new RegExp(`"${key}"\\s+"(\\d+)"`, 'g'))].map((m) => Number(m[1]));
+      if (!vals.length) continue;
+      if (vals.some((v) => v !== vals[0])) return null;
+      times[k] = vals[0];
+      have += 1;
+    }
+    if (!have) continue; // (a Steam folder that has never saved them)
+    if (have < 4 || !goodTimes(times)) return null;
+    if (found && JSON.stringify(found.times) !== JSON.stringify(times)) return null;
+    if (!found || at > found.at) found = { times, at };
+  }
+  return found;
+}
+const setIdleTimes = (t) => {
+  if (!goodTimes(t)) return Promise.reject(Object.assign(new Error('bad times'), { code: 'bad-times' }));
+  return inSteam(dimScript(t));
+};
+const NEVER = { dimBattery: 0, dimAC: 0, sleepBattery: 0, sleepAC: 0 };
 async function steamPortOpen() { try { await steamPage(); return true; } catch { return false; } }
 
 // ------------------------------------------------------------------ a pretend person
@@ -211,4 +249,4 @@ function createPerson({ log, every = 30 } = {}) {
   };
 }
 
-module.exports = { inGameMode, steamDirs, flagOn, setFlag, hasDecky, deckyPlugin, steamPortOpen, steamDimming, dimScript, createPerson, uinputOk, PYTHON };
+module.exports = { inGameMode, steamDirs, flagOn, setFlag, hasDecky, deckyPlugin, steamPortOpen, readIdleTimes, setIdleTimes, goodTimes, NEVER, dimScript, createPerson, uinputOk, PYTHON };
