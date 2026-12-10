@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // "More like this" on a title's page: the rest of its series, more from a small studio (Rudolph
 // beside Santa Claus Is Comin' to Town), TMDB's recommendations, then "similar"; a big studio
 // adds nothing. Picking one opens its page; B comes back with that card lit. Pretend TMDB.

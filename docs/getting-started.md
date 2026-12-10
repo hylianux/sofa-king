@@ -50,3 +50,9 @@ A keyboard works everywhere too. **Quit SOFA King** is the last item in the menu
 Settings has tabs across the top (**L1 / R1** switch them), each with its sections down the left. Right goes into a section, Left comes back out. Settings reopens where you left it.
 
 While watching something, **Start** opens the menu, which has Settings. Settings opened there sits over your show: **B** steps back out, and **Start** closes everything at once.
+
+## The screen saver
+
+After 10 minutes with nothing pressed on the app's own screens, a screen saver comes up: album covers from your music servers (Jellyfin, Plex or Navidrome), picked at random, one after another, with the album and artist along the bottom. With no music server, it shows the pictures from Home's rows instead. Any button wakes it, and that press does nothing else, so you don't lose your place. It never comes up over a website, a film or music, or the menu.
+
+Settings → General → Screen → **Screen saver**: on or off, how long to wait (2 to 60 minutes), and *Show it now*. With Animations off, the pictures change without fading or drifting.

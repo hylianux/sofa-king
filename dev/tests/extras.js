@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // A title's page with your server's copy: Version (a Jaboody Dubs copy filed beside the film on a
 // pretend Jellyfin; a RiffTrax file and a Plex edition on a pretend Plex), Sound (two tracks in one
 // file), and Extras (theme songs and online trailers left out). Picking a version and a track plays
@@ -148,7 +149,13 @@ app.whenReady().then(async () => {
     const shown = (id) => js(`!document.getElementById('${id}').hidden`);
     const focusPill = (id, text) => js(`[...document.querySelectorAll('#${id} .pill')].find((b) => b.textContent === ${JSON.stringify(text)}).focus(); 0`);
     const playBtn = (server) => js(`[...document.querySelectorAll('#d-watch .watch-btn.jellyfin')].find((b) => b.textContent === ${JSON.stringify(server)}).focus(); 0`);
-    const played = async (what) => { for (let i = 0; i < 40 && !ourMpv(); i++) await wait(250); await wait(1500); return { mpv: ourMpv(), asked: asked.filter((a) => a.includes(what)) }; };
+    // (mpv can take a few seconds to find a way to draw on the test's pretend screen: wait until
+    // it actually asks for the file, up to 15 s.)
+    const played = async (what) => {
+      for (let i = 0; i < 60 && !(ourMpv() && asked.some((a) => a.includes(what))); i++) await wait(250);
+      await wait(500);
+      return { mpv: ourMpv(), asked: asked.filter((a) => a.includes(what)) };
+    };
 
     // ---- On Jellyfin: two versions, two sound tracks, extras.
     await js("openDetail({ kind: 'movie', id: 862, title: 'Toy Story' }); 0"); await wait(4000);

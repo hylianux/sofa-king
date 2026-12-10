@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 const LAYOUT = process.argv.find((a) => a.startsWith('--layout='));
 // Big view on Home; row titles stay visible; title page cast & crew.
 const path = require('path'); const fs = require('fs');

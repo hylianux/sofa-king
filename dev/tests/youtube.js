@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Round 3: YouTube for people without VacuumTube. YouTube's TV page opened here, with every extra on:
 // ads taken out, SponsorBlock, Return YouTube Dislike, DeArrow; the controller (B steps back);
 // "Find it on YouTube"; the YouTube Music button (an album found and played); Settings → YouTube.

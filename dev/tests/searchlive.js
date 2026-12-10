@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Search finds live channels (by name) and what's on them (by title); more results load as you go
 // down; a title's page says when it's on a live channel; in the guide, B goes up to the categories
 // and page down / up jump a screenful; the skip lengths in Settings reach mpv; after a pause, mpv

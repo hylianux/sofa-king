@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Marking films watched, without Trakt or a server: the title page's "Mark as watched" drops the
 // film from a genre's list hiding what you've watched straight away (B lands next to where it
 // was); going to watch a film somewhere and coming back a while later asks "Did you watch it?"

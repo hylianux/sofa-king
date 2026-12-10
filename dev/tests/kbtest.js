@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 const path = require('path'); const fs = require('fs');
 const { app, BaseWindow, ipcMain } = require('electron');
 const UD = path.join(__dirname, 'out', 'userdata-kb'); fs.rmSync(UD, { recursive: true, force: true }); fs.mkdirSync(UD, { recursive: true });

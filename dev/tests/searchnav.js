@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Big view on Home; row titles stay visible; title page cast & crew.
 const path = require('path'); const fs = require('fs');
 const { app, BaseWindow, session } = require('electron');

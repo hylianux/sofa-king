@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // The AppImage updater, against a pretend GitHub on localhost and a pretend AppImage (a small file
 // in out/): the check by itself after starting (and its note on screen), test versions on and off,
 // Settings → General → Updates, a download whose checksum is wrong (refused, nothing replaced),

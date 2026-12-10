@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Round 2 sounds: recorded instruments (and how loud they are next to the made-up notes), Tone.js
 // instruments and sound effects in every page, the Cartoon pack, and converting other formats.
 const path = require('path'); const fs = require('fs');

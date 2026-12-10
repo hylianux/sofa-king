@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // While watching: Start opens the menu; Settings from the menu; Start closes everything; Start
 // reopens Settings where you were; B steps back (section -> menu of sections -> the menu -> the show).
 const path = require('path'); const fs = require('fs');

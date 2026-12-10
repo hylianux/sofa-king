@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Round 2: themes as pieces. Old folders and old themes are carried over; backgrounds and effects
 // (several at once) show on Home and in the preview; saving fills the ten slots, then asks which
 // one to replace.

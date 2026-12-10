@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Scrolling a big guide while the app checks which channels work (as on the owner's TV: about
 // 3,500 channels). Records every stall in the page and in the app, and whether every press moved.
 // All pretend: a local channel list where some channels are broken. Nothing real is played.

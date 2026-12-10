@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Suggestions while typing, on all three keyboards, with a pretend TMDB and a pretend website:
 //   - the suggester by itself (words, capitals, email endings, earlier searches, titles);
 //   - Search: the row above the keys, Up into it, picking a title, earlier searches remembered

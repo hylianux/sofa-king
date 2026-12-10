@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Sharper websites in Game Mode (Settings → Advanced → Gamescope fixes): a website opens in its own
 // 1280×720 window (gamescope enlarges it, with FSR when Steam says so), the menu goes with it,
 // Settings from the menu shows the app's window again, Home closes the small window.

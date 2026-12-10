@@ -221,6 +221,7 @@ function loadConfig() {
     // The size our screens are laid out for, enlarged or shrunk to fill the real one: null is
     // automatic (as for 1080p on bigger screens, as they are on smaller ones), else { w, h }.
     drawSize: cleanDrawSize(merged.drawSize),
+    saver: cleanSaver(merged.saver), // the screen saver (Settings → General → Screen; ui/saver.js)
     kbConfirm: merged.kbConfirm !== false, // "are you sure?" before sending or cancelling typing (on by default)
     appPaths: merged.appPaths && typeof merged.appPaths === 'object' ? merged.appPaths : {},
     layout: typeof merged.layout === 'string' ? merged.layout
@@ -464,6 +465,8 @@ const settingsState = () => ({
   motion: CONFIG.motion,
   trailers: CONFIG.trailers,
   drawSize: CONFIG.drawSize,
+  // (SOFA_SAVER_MS / SOFA_SAVER_SLIDE_MS: tests only, to wait seconds instead of minutes)
+  saver: { ...CONFIG.saver, waitMs: Number(process.env.SOFA_SAVER_MS) || undefined, slideMs: Number(process.env.SOFA_SAVER_SLIDE_MS) || undefined },
   screenSize: win && !win.isDestroyed() ? win.getContentSize() : null,
   jellyfinPlayer: CONFIG.jellyfinPlayer,
   playback: CONFIG.playback,
@@ -611,6 +614,12 @@ function cleanTrailers(m) {
     page: bool(t.page, page ? page.on : true),
     pageSound: bool(t.pageSound, page ? page.sound : true),
   };
+}
+// The screen saver: on (to start) after 10 minutes with nothing pressed.
+const SAVER_MINUTES = [2, 5, 10, 15, 30, 60];
+function cleanSaver(v) {
+  const s = v && typeof v === 'object' ? v : {};
+  return { on: s.on !== false, minutes: SAVER_MINUTES.includes(s.minutes) ? s.minutes : 10 };
 }
 const DRAW_LIMITS = { w: [640, 7680], h: [360, 4320] };
 function cleanDrawSize(v) {
@@ -2334,6 +2343,15 @@ ipcMain.handle('ui:set-trailers', (event, key, on) => {
   saveUserConfig({ trailers: CONFIG.trailers, pageTrailers: undefined });
   return settingsState();
 });
+ipcMain.handle('ui:set-saver', (event, patch) => {
+  if (!fromHome(event) || !patch || typeof patch !== 'object') return null;
+  CONFIG.saver = cleanSaver({ ...CONFIG.saver, ...patch });
+  saveUserConfig({ saver: CONFIG.saver });
+  return settingsState();
+});
+// The screen saver only comes up while the app's own screens are what you see: not over a
+// website, the menu, the website keyboard, mpv or another app.
+ipcMain.handle('saver:front', (event) => fromHome(event) && Boolean(home) && activeView() === home && !overlayOpen && !keyboardOpen && !externalApp);
 ipcMain.handle('ui:set-draw-size', (event, size) => {
   if (!fromHome(event)) return null;
   CONFIG.drawSize = cleanDrawSize(size);
@@ -2798,6 +2816,8 @@ function mpvMusic(how, urlOf) {
   };
 }
 
+// A picture asked for bigger than usual (?fillHeight=…, as Jellyfin takes it): the screen saver's covers.
+const bigness = (u) => Math.min(1600, Math.max(0, Math.round(Number(u.searchParams.get('fillHeight')) || 0)));
 // A picture from one of your servers (jfimg://<server id>/Items/<id>/Images/Primary…), fetched
 // with that server's own sign-in: for the pages (as jfimg: addresses) and for mpv's covers.
 async function serverImage(url) {
@@ -2810,14 +2830,14 @@ async function serverImage(url) {
       // (Navidrome: its cover picture, asked for with the sign-in out of sight.)
       const m = /^\/Items\/([^/]+)\/Images\/Primary$/.exec(u.pathname);
       if (!m) return new Response('', { status: 404 });
-      const r = await subsonic.cover(server, decodeURIComponent(m[1]), 500);
+      const r = await subsonic.cover(server, decodeURIComponent(m[1]), bigness(u) || 500);
       return new Response(r.body, { status: r.status, headers: { 'content-type': r.headers.get('content-type') || 'image/jpeg' } });
     }
     const m = /^\/Items\/([^/]+)\/Images\/(Primary|Backdrop|Thumb)(\/0)?$/.exec(u.pathname);
     if (!server || !m) return new Response('', { status: 404 });
     // (Plex: the same kind of address, turned into Plex's picture resizer for that item.)
     const r = server.type === 'plex'
-      ? await fetch(`${server.url}${plex.imagePath(decodeURIComponent(m[1]), m[2])}`, { headers: { 'X-Plex-Token': server.token, Accept: 'image/*' } })
+      ? await fetch(`${server.url}${plex.imagePath(decodeURIComponent(m[1]), m[2], bigness(u))}`, { headers: { 'X-Plex-Token': server.token, Accept: 'image/*' } })
       : await fetch(`${server.url}${u.pathname}${u.search}`, { headers: { 'X-Emby-Token': server.token } });
     return new Response(r.body, { status: r.status, headers: { 'content-type': r.headers.get('content-type') || 'image/jpeg' } });
   } catch {
@@ -3315,11 +3335,12 @@ const musicServers = () => [
 const musicBe = (server) => (server.type === 'subsonic'
   ? {
     albums: (q) => subsonic.searchAlbums(server, q.title), artistAlbums: (name) => subsonic.artistAlbums(server, name), album: (id) => subsonic.album(server, id),
-    recent: () => subsonic.recent(server), songs: (title) => subsonic.searchSongs(server, title),
+    recent: () => subsonic.recent(server), songs: (title) => subsonic.searchSongs(server, title), random: () => subsonic.random(server),
   }
   : {
     albums: (q) => be(server).musicAlbums(server, q), artistAlbums: (name) => be(server).musicAlbums(server, { artist: name }),
     album: (id) => be(server).musicAlbum(server, id), recent: () => be(server).musicRecent(server), songs: (title) => be(server).musicSongs(server, title),
+    random: () => be(server).musicRandom(server),
   });
 const musicServerFor = (id) => {
   const server = musicServers().find((s) => s.id === id);
@@ -3594,6 +3615,18 @@ function saveMusic() {
   home?.webContents.send('music:changed', publicMusic());
 }
 musicHandler('music:settings', () => publicMusic());
+// The screen saver's pictures: albums picked at random on each of your music servers, with covers
+// asked for big enough for a TV. [{ picture, title, sub }]
+musicHandler('saver:pictures', async () => {
+  const albums = await fromEachServer((b) => b.random());
+  const big = (url) => { try { const u = new URL(url); u.searchParams.set('fillHeight', '1000'); u.searchParams.set('quality', '85'); return u.toString(); } catch { return ''; } };
+  const seen = new Set();
+  return albums
+    .filter((a) => a.cover && a.title && !seen.has(`${normTitle(a.title)}|${normTitle(a.artist)}`) && seen.add(`${normTitle(a.title)}|${normTitle(a.artist)}`))
+    .map((a) => ({ picture: big(a.cover), title: a.title, sub: [a.artist, a.year].filter(Boolean).join(' · ') }))
+    .filter((p) => p.picture)
+    .slice(0, 150);
+});
 // The picture while music and radio play (its button in mpv changes it too).
 musicHandler('music:visual', (id) => {
   if (visuals.visualIds.includes(String(id))) { CONFIG.mpvVisual = String(id); saveUserConfig({ mpvVisual: CONFIG.mpvVisual }); }

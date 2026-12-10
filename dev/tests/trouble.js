@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // "Phone not connecting?": the Allow on my home network button can be reached with Right, and Left comes back.
 const path = require('path'); const fs = require('fs');
 const { app, BaseWindow } = require('electron');

@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // A title's page with a very long right-hand side (lots of places to watch, cast, More like this,
 // as for Roseanne): the right side scrolls by itself, the title on the left stays put, every
 // highlighted button is fully on screen, the next title starts at the top, and a short page

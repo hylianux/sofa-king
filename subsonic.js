@@ -179,6 +179,16 @@ function createSubsonic({ log = { debug() {} } } = {}) {
     return out;
   }
 
+  // Albums picked at random (the screen saver's covers).
+  async function random(server, size = 60) {
+    const out = [];
+    for (const folder of folderIds(server)) {
+      const r = await call(server, 'getAlbumList2', { type: 'random', size, musicFolderId: folder });
+      out.push(...((r.albumList2 && r.albumList2.album) || []).map((a) => albumOf(server, a)));
+    }
+    return out;
+  }
+
   // The raw response for a song or a picture (for the app's own little relay; see main.js).
   const fetchRaw = (server, method, params, headers = {}) => send(server, method, params, headers);
   const cover = (server, id, size = 500) => fetchRaw(server, 'getCoverArt', { id, size }, { Accept: 'image/*' });
@@ -188,7 +198,7 @@ function createSubsonic({ log = { debug() {} } } = {}) {
   // "now playing" and play counts.
   const scrobble = (server, id, submission) => call(server, 'scrobble', { id, submission: Boolean(submission), time: Date.now() }).catch(() => {});
 
-  return { normalize, connect, folders, searchAlbums, searchSongs, artistAlbums, album, recent, cover, stream, scrobble };
+  return { normalize, connect, folders, searchAlbums, searchSongs, artistAlbums, album, recent, random, cover, stream, scrobble };
 }
 
 const sameName = (a, b) => String(a || '').toLowerCase().replace(/[^a-z0-9]+/g, '') === String(b || '').toLowerCase().replace(/[^a-z0-9]+/g, '');

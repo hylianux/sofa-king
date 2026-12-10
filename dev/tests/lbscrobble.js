@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Scrobbling to ListenBrainz, against a pretend ListenBrainz (checking the token header) and a
 // pretend Navidrome playing real (silent) songs in mpv:
 //   - Settings → Music → Scrobbling: Connect ListenBrainz asks for the token (a wrong one is

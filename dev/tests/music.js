@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Round 3: the Music tab. The real catalogue (MusicBrainz, Deezer, Apple: needs the internet) and a
 // pretend Navidrome server on localhost: adding it (the sign-in only ever in the request body),
 // search, an artist's page with its shelves (and your albums sorted in), an album's page, playing

@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // While a film plays in mpv, the computer is told someone's watching (the standard "don't dim"
 // request on the session bus); paused or stopped, it's lifted. Needs mpv and ffmpeg; plays a
 // silent test film from the pretend Jellyfin.

@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Scrobbling to Last.fm, against a pretend Last.fm (every signed call checked) and a pretend
 // Navidrome playing real (silent) songs in mpv:
 //   - the key with its shared secret read off Last.fm's page together;

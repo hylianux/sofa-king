@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // A genre's full list: All lengths / Half length / Full length. All lengths to start (and each time
 // a list opens); Half length asks TMDB for films under an hour and half-hour shows; Full length for
 // the rest; another kind of list (Trending) has no length buttons. Pretend TMDB, which answers by

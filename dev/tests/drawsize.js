@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Settings → General → Screen → Screen size: the note says what size the app sees; Automatic leaves
 // a 1280×720 window as it is; 1080p lays the screens out 1920 wide and shrinks them to fit; 720p
 // back to as they are; Custom (typed) 1600×900; a size that makes no sense is refused; the choice

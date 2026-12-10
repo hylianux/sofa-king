@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Debug logging's [media] lines when a website's video fails. Every https address in the website
 // layer is answered here (nothing reaches the real Hulu): a page whose video fails, a DRM message
 // in its console, and a licence request refused with 403.

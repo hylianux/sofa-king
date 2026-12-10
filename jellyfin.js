@@ -690,8 +690,14 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
     return ((r && r.Items) || []).map((it) => albumOf(server, it));
   }
 
+  // Albums picked at random (the screen saver's covers).
+  async function musicRandom(server, limit = 60) {
+    const r = await itemsQuery(server, { includeItemTypes: 'MusicAlbum', recursive: 'true', fields: ALBUM_FIELDS, sortBy: 'Random', imageTypes: 'Primary', limit: String(limit) });
+    return ((r && r.Items) || []).map((it) => albumOf(server, it));
+  }
+
   return {
-    musicAlbums, musicAlbum, musicRecent, musicSongs,
+    musicAlbums, musicAlbum, musicRecent, musicRandom, musicSongs,
     normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find,
     showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report, extras,
     allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,

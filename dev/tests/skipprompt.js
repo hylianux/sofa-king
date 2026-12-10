@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // "Y Skip the intro": while the prompt shows, Y skips with nothing held (no L2/R2); before it
 // shows, Y on its own does nothing; after skipping, the prompt goes. Pretend Jellyfin (an intro
 // from 0:05 to 0:20 on episode 2), real mpv.

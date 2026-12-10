@@ -483,20 +483,32 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
     return out;
   }
 
+  // Albums picked at random (the screen saver's covers).
+  async function musicRandom(server, limit = 60) {
+    const libs = await sections(server, 'artist');
+    const out = [];
+    for (const d of libs) {
+      const r = await get(server, `/library/sections/${d.key}/all`, { type: '9', sort: 'random', 'X-Plex-Container-Start': '0', 'X-Plex-Container-Size': String(limit) }).catch(() => null);
+      out.push(...(mc(r).Metadata || []).filter((x) => x.type === 'album').map((x) => albumOf(server, x)));
+    }
+    return out;
+  }
+
   // Plex's own web app, at this title (when mpv isn't there to play it).
   const webUrl = (server, itemId) =>
     `https://app.plex.tv/desktop/#!/server/${encodeURIComponent(server.machineId)}/details?key=${encodeURIComponent(`/library/metadata/${itemId}`)}`;
 
   // A picture from the server, sized for us: a poster or a wide backdrop.
-  const imagePath = (itemId, kind) => {
+  // (size: a square that big instead, for the screen saver's album covers)
+  const imagePath = (itemId, kind, size = 0) => {
     const src = `/library/metadata/${itemId}/${kind === 'Backdrop' ? 'art' : 'thumb'}`;
-    const [w, h] = kind === 'Backdrop' ? [1280, 720] : kind === 'Logo' ? [240, 120] : [300, 450];
+    const [w, h] = size ? [size, size] : kind === 'Backdrop' ? [1280, 720] : kind === 'Logo' ? [240, 120] : [300, 450];
     return `/photo/:/transcode?${new URLSearchParams({ url: src, width: String(w), height: String(h), minSize: '1', upscale: '1' })}`;
   };
 
   return {
     pinStart, pinCheck, account, servers, reconnect, find, getItem, seasons, episodes, allEpisodes, nextUp, seriesTmdbId,
-    resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras,
+    musicRandom, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras,
     headers, musicAlbums, musicAlbum, musicRecent, musicSongs,
   };
 }

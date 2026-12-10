@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Trailers in the top picture on Home: stop on a card for 2 s and its trailer plays (YouTube's
 // embedded player, real YouTube: an open-licence film, Big Buck Bunny, stands in for the trailer),
 // muted, YouTube's buttons hidden, the picture changing only once it plays; moving on, the menu or

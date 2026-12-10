@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Settings → Advanced with the D-pad: the menu, into Gamescope fixes, down through it.
 const path = require('path'); const fs = require('fs');
 const { app, BaseWindow } = require('electron');

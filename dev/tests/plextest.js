@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Plex: sign in with a code (pretend plex.tv), find servers, rows, "on my server", pictures,
 // library, episodes, playback info and reports, against a pretend Plex server on localhost.
 const path = require('path'); const fs = require('fs'); const http = require('http');

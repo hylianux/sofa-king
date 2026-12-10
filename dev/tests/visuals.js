@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Pictures while music plays (visuals.js): first every visualiser's filter graph, with and without a
 // cover, through ffmpeg; then in the app, a pretend radio station (a local stream with a logo) in
 // real mpv: the remembered picture is used, the logo arrives as a cover, R3 steps through every

@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Settings → Advanced → Gamescope fixes → Steam's dimming never clobbers your own dim and sleep
 // times: they're read from Steam's config.vdf just before, put back exactly, left alone when
 // already Disabled or unreadable or changed in Steam meanwhile, and put back after a crash.

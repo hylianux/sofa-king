@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // "Jump back in" keeps titles you went to watch on a service: a film until Trakt (or your server)
 // says you've watched it since, and back again if you try it again later (a rewatch); a series
 // until you take it out on its page. Pretend TMDB and Trakt; websites answered by a blank page.

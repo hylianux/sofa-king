@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Settings → General → Add to Steam, against a PRETEND home folder with a pretend Steam in it (two
 // accounts, the newest signed in; a game already in the list). Steam being open is pretended with
 // SOFA_STEAM_RUNNING, which also stops the app from running the real steam command.

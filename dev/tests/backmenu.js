@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // B where it has nothing to do (Home, nothing to step back to) opens the menu; B in that menu goes
 // to Quit; B (or A) on Quit asks "Quit SOFA King?"; B there drops the question, back on Quit.
 // B somewhere with a step back (Settings) still steps back. Nothing is ever quit.

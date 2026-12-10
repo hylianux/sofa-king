@@ -550,6 +550,23 @@
       </button>
       <p class="fine">The whole trailer plays at the top of the right-hand side as soon as the page opens.</p>
 
+      <button class="pill toggle on" data-nav id="s-saver">
+        <span>Screen saver</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <div id="s-saver-more">
+        <p class="sub-label">Starts after</p>
+        <div class="segmented" id="s-saver-wait">
+          <button class="pill" data-nav data-minutes="2">2 minutes</button>
+          <button class="pill" data-nav data-minutes="5">5</button>
+          <button class="pill" data-nav data-minutes="10">10</button>
+          <button class="pill" data-nav data-minutes="15">15</button>
+          <button class="pill" data-nav data-minutes="30">30</button>
+          <button class="pill" data-nav data-minutes="60">60</button>
+        </div>
+        <div class="actions"><button class="pill" data-nav id="s-saver-try">Show it now</button></div>
+      </div>
+      <p class="fine">After a while with nothing pressed on the app's own screens, album covers from your music servers, one after another, with the album and artist along the bottom (with no music server, the pictures from Home's rows). Any button wakes it, and that press does nothing else. Never over a website, a film or music.</p>
+
       <p class="sub-label" data-group="Updates">New versions of SOFA King, from its page on GitHub.</p>
       <div class="status" id="up-status"></div>
       <ul class="up-news" id="up-news" hidden></ul>
@@ -1085,6 +1102,11 @@
   <div class="toast" id="toast" hidden></div>
   <!-- Effects (Settings → Look → Effects), over every screen (before the scripts, which use it) -->
   <div id="fx-layer" aria-hidden="true"></div>
+  <!-- The screen saver (ui/saver.js): two slides, so one can fade into the next. Over everything. -->
+  <div class="saver" id="saver" hidden aria-hidden="true">
+    <div class="saver-slide"><div class="saver-blur"></div><div class="saver-group"><img class="saver-art" alt=""><div class="saver-text"><p class="saver-title"></p><p class="saver-sub"></p></div></div></div>
+    <div class="saver-slide"><div class="saver-blur"></div><div class="saver-group"><img class="saver-art" alt=""><div class="saver-text"><p class="saver-title"></p><p class="saver-sub"></p></div></div></div>
+  </div>
 
   <script src="bindings.js"></script>
   <script src="sounds.js"></script>
@@ -1092,5 +1114,6 @@
   <script src="keyboard.js"></script>
   <script src="home.js"></script>
   <script src="music.js"></script>
+  <script src="saver.js"></script>
 </body>
 </html>

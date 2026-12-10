@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Settings → Advanced → Gamescope fixes, against a pretend Steam (a page called SharedJSContext
 // with a stand-in SteamClient, on a debugging port) in a pretend home folder, "in Game Mode":
 // Steam's dimming off while a film plays and back after; the pretend controller/keyboard comes

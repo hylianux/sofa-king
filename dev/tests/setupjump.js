@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // "Set up search" (and the Library's set-up button) go straight to the setting that does it,
 // not wherever Settings was last left.
 const path = require('path'); const fs = require('fs');

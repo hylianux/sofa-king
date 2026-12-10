@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // A title's page: a long description shows "See more" (A opens all of it, "See less" closes it;
 // reachable with Up from Watch on); a short one has no button; the next title starts closed.
 // Cast & crew: the cast first in billing order (TMDB's `order`, sent here shuffled), then the

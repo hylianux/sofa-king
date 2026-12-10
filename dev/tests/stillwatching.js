@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // "Are you still watching?" (set to ask after 2 episodes): going to the next episode and back asks;
 // A (Keep watching) carries on and the card goes away; asked again later, B stops. Pretend
 // Jellyfin with a short silent film for every episode; real mpv.

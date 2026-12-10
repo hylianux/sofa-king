@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Walks every screen: for each thing you can select, presses all four directions and checks that
 // left / right never move up or down, and that everything can be reached from the screen's start.
 const path = require('path'); const fs = require('fs');

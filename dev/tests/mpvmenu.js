@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // The controller in mpv, read by the app: holding L2 or R2 is the trigger menu (the buttons do what
 // they're set to, ▲ ▼ volume), both together lock it; with nothing held A, B, ◀ ▶ still work and
 // ▲ / Start open the menu

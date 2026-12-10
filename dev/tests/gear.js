@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // How you get to the gear, and the menu opening with one Start press (a real gamepad press can't be
 // faked here, so the double report is simulated: two 'pad' menu messages close together).
 const path = require('path'); const fs = require('fs');

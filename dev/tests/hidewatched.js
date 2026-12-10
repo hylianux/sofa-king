@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // A genre's list: "Hide what I've watched this month" leaves out films and series Trakt says you
 // watched in the past 30 days (not older ones), says how many, is remembered, and can be turned
 // off again. Without Trakt or a server it isn't offered. Pretend TMDB and Trakt.

@@ -1,4 +1,5 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
+require('./quiet'); // (no sound from tests: see quiet.js)
 // Pops while scrolling: records a run of "move" sounds (as when you scroll along a row, slow and
 // fast) for a mood's sound pack, offline, and looks for clicks in the wave: a sudden jump between
 // two samples far bigger than the sound around it. Writes WAVs to listen to.
