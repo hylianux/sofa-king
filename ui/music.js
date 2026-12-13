@@ -341,12 +341,14 @@ async function openAlbum(item) {
     $('al-backdrop').style.backgroundImage = `url("${a.cover}")`;
   }
 
-  // Your servers first: each copy plays the whole album in mpv.
+  // Your servers first: each copy plays the whole album in mpv. With more than one copy (a
+  // remaster, another pressing), each button says which it is.
   const yours = a.yours || [];
+  const which = yours.length > 1 ? copyLabels(yours) : [];
   $('al-yours-label').hidden = !yours.length;
-  $('al-yours').replaceChildren(...yours.map((y) => el('button', {
+  $('al-yours').replaceChildren(...yours.map((y, i) => el('button', {
     class: 'watch-btn mine', nav: true, onclick: () => playAlbum(y, 0),
-  }, el('span', { class: 'wb-name', textContent: y.serverName }), el('small', { textContent: 'Play the album' }))));
+  }, el('span', { class: 'wb-name', textContent: y.serverName }), el('small', { textContent: which[i] || 'Play the album' }))));
 
   // The music services you use: straight to the album, or their search when we don't know where.
   const listen = $('al-listen');
@@ -380,6 +382,16 @@ async function openAlbum(item) {
   // Where to start: the song you picked, or the first way to listen.
   const picked = $('al-tracks').querySelector('.picked');
   if (picked) { picked.focus(); picked.scrollIntoView({ block: 'center' }); } else ($('al-yours').firstElementChild || listen.firstElementChild || $('al-tracks').querySelector('.al-track') || $('al-artist')).focus();
+}
+// What tells your copies of one album apart: what's in brackets in its name ("25th Anniversary",
+// "Japan, MVCG-163"), else its version tag, and the year; the number of tracks when that's not enough.
+function copyLabels(list) {
+  const inBrackets = (t) => (String(t || '').match(/[([][^)\]]+[)\]]/g) || []).map((s) => s.slice(1, -1).trim()).join(' · ');
+  const labels = list.map((y) => [inBrackets(y.title) || y.version || '', y.year].filter(Boolean).join(' · '));
+  return labels.map((l, i) => {
+    const alike = labels.filter((x) => x === l).length > 1;
+    return [l, alike && list[i].songs ? `${list[i].songs} tracks` : ''].filter(Boolean).join(' · ') || 'Play the album';
+  });
 }
 const normSong = (s) => String(s || '').toLowerCase().replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/[^a-z0-9]+/g, '');
 
@@ -566,7 +578,7 @@ async function renderMusicFolders() {
 
 async function addMusicServer() {
   const note = (t, good) => { $('mu-note').textContent = t; $('mu-note').classList.toggle('good', Boolean(good)); };
-  const url = await askFor({ label: 'Your server\'s address', eyebrow: 'Music · Add a server', hint: 'For example my-server:4533 or http://192.168.1.10:4533', placeholder: 'my-server:4533' });
+  const url = await askFor({ label: 'Your server\'s address', eyebrow: 'Music · Add a server', address: true, hint: 'For example my-server:4533 or http://192.168.1.10:4533', placeholder: 'my-server:4533' });
   if (!url) return focusLater('#mu-add');
   const user = await askFor({ label: 'Your user name on it', eyebrow: 'Music · Add a server' });
   if (!user) return focusLater('#mu-add');
@@ -886,7 +898,7 @@ function renderRadioSettings(st) {
   $('ra-somafm').classList.toggle('on', st.somafm);
 }
 $('ra-add').addEventListener('click', async () => {
-  const url = await askFor({ label: 'The station\'s address', eyebrow: 'Radio · Add a station', hint: 'A stream, or an M3U or PLS playlist. Paste it from your phone.', placeholder: 'https://…' });
+  const url = await askFor({ label: 'The station\'s address', eyebrow: 'Radio · Add a station', address: true, hint: 'A stream, or an M3U or PLS playlist. Paste it from your phone.', placeholder: 'https://…' });
   if (!url) return focusLater('#ra-add');
   const name = await askFor({ label: 'What to call it', eyebrow: 'Radio · Add a station', suggest: 'words' });
   const r = await tv.radioAdd(name || '', url);

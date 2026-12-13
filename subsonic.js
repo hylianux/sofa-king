@@ -119,7 +119,7 @@ function createSubsonic({ log = { debug() {} } } = {}) {
     artists: [...new Set([...(a.artists || []), ...(a.albumArtists || [])].map((x) => x.name).filter(Boolean))],
     year: a.year ? String(a.year) : '', cover: a.coverArt ? `jfimg://${encodeURIComponent(server.id)}/Items/${encodeURIComponent(a.coverArt)}/Images/Primary` : '',
     releaseTypes: (a.releaseTypes || []).map((t) => String(t).toLowerCase()), compilation: Boolean(a.isCompilation), mbid: a.musicBrainzId || '',
-    songs: a.songCount || 0,
+    songs: a.songCount || 0, version: a.version || '',
   });
 
   async function searchAlbums(server, query, count = 30) {

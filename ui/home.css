@@ -351,6 +351,9 @@ body {
   overflow: hidden;
 }
 
+/* (A space at the end shows: without this it vanished, so Space and Delete seemed to do nothing.) */
+#query-text, #ask-text { white-space: pre; }
+
 .query.empty #query-text::before {
   content: "Search";
   color: var(--faint);

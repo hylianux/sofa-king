@@ -720,7 +720,7 @@ function openSearch(opts) {
   searchSuggestSoon(0);
 }
 
-function type(ch) { setQuery((search.query + ch).replace(/^\s+/, '').slice(0, 60)); }
+function type(ch) { setQuery((search.query + ch).replace(/^\s+/, '').replace(/ {2,}/g, ' ').slice(0, 60)); }
 function erase() { setQuery(search.query.slice(0, -1)); }
 
 function updateQueryView() {
@@ -2013,7 +2013,8 @@ tv.onTypingDone(() => { if (screen === 'ask') askKeys.handle('menu'); });
 
 // suggest: what to suggest while typing ('words', or 'radio' for earlier station searches too);
 // nothing for addresses, names and passwords.
-function askFor({ label, eyebrow = '', hint = '', value = '', secret = false, placeholder = '', suggest = '', phone = true }) {
+// address: it's an address being typed (the keyboard gets : and :// keys).
+function askFor({ label, eyebrow = '', hint = '', value = '', secret = false, placeholder = '', suggest = '', phone = true, address = false }) {
   if (ask.resolve) finishAsk(null);
   go('ask');
   ask.secret = secret;
@@ -2022,7 +2023,7 @@ function askFor({ label, eyebrow = '', hint = '', value = '', secret = false, pl
   $('ask-label').textContent = label;
   $('ask-hint').textContent = hint;
   $('ask-field').dataset.placeholder = placeholder;
-  askKeys.reset({ suggest: Boolean(ask.suggest) });
+  askKeys.reset({ suggest: Boolean(ask.suggest), address });
   setAsk(value);
   tv.setTyping(true);
   if (phone) askPhone(label, secret);
@@ -2137,6 +2138,7 @@ $('jf-type').addEventListener('click', async () => {
   const typed = await askFor({
     eyebrow: 'Add a Jellyfin server',
     label: 'Server address',
+    address: true,
     hint: 'Like 192.168.1.20 or jellyfin.example.com. Port 8096 is assumed if you leave it out.',
     placeholder: '192.168.1.20',
   });
@@ -3509,7 +3511,7 @@ function liveStep(n) {
       actions: [
         ['Paste it from my phone', setupPhone, 'primary'],
         ['Type the address', async () => {
-          const value = await askFor({ eyebrow: 'Live TV', label: 'Channel list address', hint: 'FastChannels: http:// and its address, then :5523', placeholder: 'http://', value: 'http://' });
+          const value = await askFor({ eyebrow: 'Live TV', label: 'Channel list address', address: true, hint: 'FastChannels: http:// and its address, then :5523', placeholder: 'http://', value: 'http://' });
           if (screen !== 'setup') return;
           if (value) setupSave(value);
         }],
@@ -3895,7 +3897,7 @@ $('apps-again').addEventListener('click', async () => {
 });
 
 $('apps-vt-path').addEventListener('click', async () => {
-  const p = await askFor({ label: 'Where is VacuumTube?', eyebrow: 'VacuumTube', hint: 'The full path of the program, like /opt/VacuumTube/vacuumtube. Leave empty to find it by itself again.', placeholder: '/opt/VacuumTube/vacuumtube' });
+  const p = await askFor({ label: 'Where is VacuumTube?', eyebrow: 'VacuumTube', address: true, hint: 'The full path of the program, like /opt/VacuumTube/vacuumtube. Leave empty to find it by itself again.', placeholder: '/opt/VacuumTube/vacuumtube' });
   if (screen !== 'settings') back();
   if (p == null) return;
   const r = await tv.setAppPath('vacuumtube', p.trim());

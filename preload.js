@@ -296,7 +296,7 @@ if (location.protocol === 'file:') {
     /search|query|find/i.test(`${el.name || ''} ${el.id || ''} ${el.placeholder || ''} ${el.getAttribute('aria-label') || ''}`) ||
     Boolean(el.closest && el.closest('form[role="search"], [role="search"]'));
   const isEmail = (el) => el.type === 'email' || /email/i.test(`${el.name || ''} ${el.getAttribute('autocomplete') || ''}`);
-  const kindOf = (el) => (el.type === 'password' ? 'password' : isEmail(el) ? 'email' : isSearch(el) ? 'search' : 'text');
+  const kindOf = (el) => (el.type === 'password' ? 'password' : isEmail(el) ? 'email' : isSearch(el) ? 'search' : el.type === 'url' ? 'url' : 'text');
 
   window.addEventListener('focusin', (e) => {
     if (isTextField(e.target)) {

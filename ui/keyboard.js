@@ -11,6 +11,7 @@
 //   - The keys that have a button of their own show it (Delete, Space, Shift, Done).
 //   - Start: Done. Asks "are you sure?" first (and B asks before cancelling), unless that's
 //     switched off in Settings → Controller.
+//   - Typing an address: a colon key and a :// key sit beside Space (the slash is on the letters).
 //   - Suggestions (when the page asks for them): a row above the keys, reached with Up. Picking
 //     one puts it in what you've typed and goes back to the key you came from. The row keeps its
 //     height while it's empty, so the keys never move as suggestions come and go.
@@ -37,10 +38,10 @@
   function create({ root, extras = {}, onType, onErase, onSubmit, onCancel, onNext, onPick, confirm = () => true, buttonName = () => '', describe = () => '' }) {
     const kb = {
       layout: 'letters', held: new Set(), caps: false, chord: false, sel: null, dialog: null, keys: [],
-      suggOn: false, sugg: [], suggRow: null, chips: [], cameFrom: null,
+      suggOn: false, sugg: [], suggRow: null, chips: [], cameFrom: null, address: false,
     };
 
-    const bottomRow = () => [kb.layout === 'letters' ? '?123' : 'ABC', 'space', ...(extras.com ? ['.com'] : []), '⌫', ...(extras.next ? ['Next'] : []), 'Done'];
+    const bottomRow = () => [kb.layout === 'letters' ? '?123' : 'ABC', ...(kb.address ? [':', '://'] : []), 'space', ...(extras.com ? ['.com'] : []), '⌫', ...(extras.next ? ['Next'] : []), 'Done'];
     const shiftHeld = () => kb.held.size > 0;
     const upper = () => kb.caps !== shiftHeld(); // caps lock, flipped while L2 / R2 is held
     const charOf = (k) => {
@@ -49,7 +50,7 @@
       return k;
     };
     const LABEL = { space: 'Space', '⌫': '⌫ Delete', Done: 'Done' };
-    const CLASS = { '⇧': 'fn', '?123': 'fn mid', ABC: 'fn mid', space: 'space', '.com': 'fn mid', '⌫': 'fn mid', Next: 'fn mid', Done: 'done mid' };
+    const CLASS = { ':': 'fn', '://': 'fn mid', '⇧': 'fn', '?123': 'fn mid', ABC: 'fn mid', space: 'space', '.com': 'fn mid', '⌫': 'fn mid', Next: 'fn mid', Done: 'done mid' };
     // Which button does each special key (shown on the key).
     const BADGE = { '⌫': ['delete'], space: ['playpause'], Done: ['menu'], '⇧': ['rclick', 'lclick'] };
 
@@ -182,6 +183,8 @@
         case 'ABC': kb.layout = 'letters'; render('?123'); break;
         case 'space': onType(' '); break;
         case '.com': onType('.com'); break;
+        case ':': onType(':'); break;
+        case '://': onType('://'); break;
         case '⌫': onErase(); break;
         case 'Next': if (onNext) onNext(); break;
         case 'Done': ask('submit'); break;
@@ -275,8 +278,9 @@
       }
       relabel();
     }
-    // suggest: whether this keyboard shows a suggestion row this time.
-    function reset({ suggest = false } = {}) {
+    // suggest: whether this keyboard shows a suggestion row this time; address: typing an address.
+    function reset({ suggest = false, address = false } = {}) {
+      kb.address = Boolean(address);
       kb.layout = 'letters'; kb.caps = false; kb.held.clear(); kb.chord = false;
       kb.suggOn = Boolean(suggest); kb.sugg = []; kb.chips = []; kb.cameFrom = null;
       closeDialog();

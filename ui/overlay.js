@@ -133,7 +133,7 @@ function showKeyboard(state) {
   kb.confirm = state.kbConfirm !== false;
   kb.suggest = state.suggest !== false;
   kb.field = field || { label: 'Text', kind: 'text' };
-  keys.reset({ suggest: suggesting() });
+  keys.reset({ suggest: suggesting(), address: kb.field.kind === 'url' });
   setField(field);
   $('kb-phone').hidden = !phone;
   // The QR code is an SVG the app generated itself from the remote's link.
@@ -154,8 +154,9 @@ window.tv.onKbHold((action, down) => keys.hold(action, down));
 // Another field focused while the keyboard is up (Next, or the website moved on by itself).
 window.tv.onKbField((field) => {
   const was = suggesting();
+  const wasUrl = Boolean(kb.field && kb.field.kind === 'url');
   kb.field = field || { label: 'Text', kind: 'text' };
-  if (was !== suggesting()) keys.reset({ suggest: suggesting() });
+  if (was !== suggesting() || wasUrl !== (kb.field.kind === 'url')) keys.reset({ suggest: suggesting(), address: kb.field.kind === 'url' });
   else keys.suggestions([]);
   setField(field);
 });
