@@ -712,7 +712,13 @@
       <p class="sub-label" data-group="Pictures">What's on screen while music and radio play</p>
       <p class="lede">The album's cover (or the station's logo), or a visualiser that moves with the music. <span id="mu-visual-how">While it plays, <strong id="mu-visual-button">R3</strong> changes it, and the one you end on is used next time.</span></p>
       <div class="segmented" id="mu-visual"></div>
-      <p class="fine">Visualisers are drawn by your computer's processor: on a slow one (or to save a Steam Deck's battery), Album art, Waterfall and Spectrogram are the lightest.</p>
+      <button class="pill toggle" data-nav id="mu-show-cover">
+        <span>Album art on top of the picture</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <button class="pill toggle" data-nav id="mu-show-words">
+        <span>The song, artist and album (and what's next)</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <p class="fine">Both can also be switched while it plays: the menu (▲ or Start) → Picture. Visualisers are drawn by your computer's processor: on a slow one (or to save a Steam Deck's battery), Soft glow, Waterfall and Spectrogram are the lightest.</p>
 
       <p class="sub-label" data-group="Music services">Your music services</p>
       <p class="lede">Each one you switch on gets a button on every album's page.</p>

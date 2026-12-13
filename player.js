@@ -339,6 +339,7 @@ function connect(socketPath, onMessage, watch = []) {
 //                                      buttons on with press() while it plays (optional)
 //   onSound(value)                     the speaker layout was changed with the sound button (optional)
 //   onVisual(id)                       the picture for music was changed with its button (optional)
+//   onShow(show)                       album art / song details switched on or off in mpv's menu (optional)
 // help: [{ keys: ['A'], label: 'Pause' }] for the panel of buttons, helpFooter: the line under it.
 // sound: the speaker layout to start with ('auto-safe', 'stereo', '5.1', '7.1').
 // motion: false when Animations are off (the panels appear and go without fading).
@@ -350,7 +351,8 @@ function connect(socketPath, onMessage, watch = []) {
 // volume: mpv's volume to start at (0–130; null: mpv's own). onVolume(v): it changed (to keep).
 // visual: for music and radio, the picture to show (visuals.js: 'cover', 'bars', … 'off'); null
 // for films. cover(index): a promise of the cover picture's path on disk for that entry, or null.
-function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, kind = 'video', links, appPad = true, padHint = null, colors = null, volume = null, onVolume, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
+// show: { cover, words } the album art over the picture, and the song's details (both on by default).
+function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, show: showStart = null, onShow, kind = 'video', links, appPad = true, padHint = null, colors = null, volume = null, onVolume, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
   setColors(colors); // (the theme's colours for the panels: Settings → Look)
   const dir = sharedDir(how.via);
   const id = `tv-overlay-${process.pid}-${Date.now()}`;
@@ -609,6 +611,8 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
   // (visuals.js). Each file gets its cover when it arrives; a file with real pictures of its own
   // (a music video) is left alone.
   let visualNow = visual && visuals.visualIds.includes(visual) ? visual : null;
+  const show = { cover: true, words: true, ...(showStart || {}) };
+  const graphOf = (p) => visuals.graphFor(visualNow, p, show.cover);
   const covers = new Map(); // entry index -> path or null
   let graphNow = '';
   let hasVideo = false; // this file has its own moving pictures
@@ -620,7 +624,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     if (!visualNow || !cover || coverWait.has(i)) return;
     coverWait.set(i, Promise.resolve().then(() => cover(i)).catch(() => null).then((p) => {
       covers.set(i, p || null);
-      if (loadedFile === i && graphNow !== visuals.graphFor(visualNow, p)) applyVisual(); // (a late cover)
+      if (loadedFile === i && graphNow !== graphOf(p)) applyVisual(); // (a late cover)
     }));
   }
   async function visualLoaded(i) {
@@ -636,7 +640,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
   function applyVisual() {
     if (finished || !visualNow || loadedFile == null) return;
     const path = covers.get(loadedFile) || null;
-    const graph = hasVideo ? '' : visuals.graphFor(visualNow, path);
+    const graph = hasVideo ? '' : graphOf(path);
     redrawCard();
     if (graph === graphNow) return;
     if (log) log.debug(`[mpv] picture: ${hasVideo ? 'the file\'s own' : visualNow}${path ? ' with its cover' : ''}`);
@@ -664,21 +668,81 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     applyVisual();
     showPanel(TOAST_ID, (k) => toastPanel([`Picture: ${visuals.visualName(visualNow)}`], k), 2500);
   }
+  // The album art on top of the picture, and the song's details: each on or off.
+  function setShow(key, on) {
+    if (!(key in show)) return;
+    show[key] = Boolean(on);
+    if (onShow) onShow({ ...show });
+    applyVisual();
+    redrawCard();
+    showPanel(TOAST_ID, (k) => toastPanel([`${key === 'cover' ? 'Album art' : 'Song details'}: ${on ? 'on' : 'off'}`], k), 2500);
+  }
 
-  // ---- the card: what's playing (a station and its song, or a song, its artist and album). Where
-  // it goes depends on the picture: beside a big cover, in the top-left corner over a visualiser,
-  // or in the middle.
+  // ---- the card: what's playing (a station and its song, or a song, its artist and album), and
+  // what's next. Where it goes depends on the picture: beside the big cover, in the top-left corner
+  // over a visualiser, or in the middle. A long name gets smaller, then goes over two lines, then
+  // is cut short with "…": nothing runs off the screen.
   const CARD_ID = 62;
   let cardLines = null;
+  let cardNext = null; // { title, left } the next song and how many after this one
+  // A line of text fitted to a width: [lines, size].
+  function fitLines(s, maxW, fs, minFs, w, maxLines = 2) {
+    const str = String(s || '');
+    for (let f = fs; f >= minFs; f -= 2) if (textWidth(str, f, w) <= maxW) return [[str], f];
+    const words = str.split(' ');
+    if (maxLines > 1 && words.length > 1) {
+      // Two lines, broken where they come out most even.
+      let best = null;
+      for (let i = 1; i < words.length; i++) {
+        const l1 = words.slice(0, i).join(' '); const l2 = words.slice(i).join(' ');
+        const widest = Math.max(textWidth(l1, 1, w), textWidth(l2, 1, w));
+        if (!best || widest < best.widest) best = { l1, l2, widest };
+      }
+      for (let f = fs; f >= minFs; f -= 2) if (best.widest * f <= maxW) return [[best.l1, best.l2], f];
+      // Still too long: the first line as full as it'll go, the rest on the second, cut short.
+      let i = 1;
+      while (i < words.length - 1 && textWidth(words.slice(0, i + 1).join(' '), minFs, w) <= maxW) i++;
+      return [[cut(words.slice(0, i).join(' '), maxW, minFs, w), cut(words.slice(i).join(' '), maxW, minFs, w)], minFs];
+    }
+    return [[cut(str, maxW, minFs, w)], minFs];
+  }
+  function cut(s, maxW, fs, w) {
+    if (textWidth(s, fs, w) <= maxW) return s;
+    let t = s;
+    while (t.length > 1 && textWidth(`${t}…`, fs, w) > maxW) t = t.slice(0, -1);
+    return `${t.trimEnd()}…`;
+  }
   function redrawCard() {
-    if (!cardLines || !cardLines.length) { ipc.send({ name: 'osd-overlay', id: CARD_ID, format: 'none', data: '' }); return; }
-    const spot = visualNow && !hasVideo ? visuals.cardSpot(visualNow, Boolean(loadedFile != null && covers.get(loadedFile))) : 'middle';
+    if (!cardLines || !cardLines.length || (visualNow && !show.words)) { ipc.send({ name: 'osd-overlay', id: CARD_ID, format: 'none', data: '' }); return; }
+    const coverShown = Boolean(visualNow && !hasVideo && show.cover && loadedFile != null && covers.get(loadedFile));
+    const spot = visualNow && !hasVideo ? visuals.cardSpot(visualNow, coverShown) : 'middle';
+    const corner = spot === 'corner';
+    const x = { beside: 660, corner: 56, middle: 640 }[spot];
+    const maxW = { beside: 1280 - 660 - 56, corner: 760, middle: 1080 }[spot];
+    const an = spot === 'middle' ? 8 : 7;
     const [first, ...rest] = cardLines;
-    const at = { beside: '{\\an4\\pos(660,360)}', corner: '{\\an7\\pos(56,44)}', middle: '{\\an5\\pos(640,360)}' }[spot];
-    const big = spot === 'corner' ? 34 : 46;
-    const lines = rest.filter(Boolean).map((l, i) => `\\N{\\fs${i ? (spot === 'corner' ? 18 : 22) : (spot === 'corner' ? 24 : 30)}}{\\alpha&H${i ? '60' : '10'}&}${escapeAss(l)}`).join('');
-    ipc.send({ name: 'osd-overlay', id: CARD_ID, format: 'ass-events', res_x: 1280, res_y: 720,
-      data: `${at}{\\bord1.2}{\\3c&H000000&}{\\3a&H90&}{\\shad0}{\\fs${big}}${escapeAss(first)}${lines}` });
+    // Each part: its lines and size; the title biggest, then the artist, then the album.
+    const parts = [{ ...fit(first, corner ? 34 : 46, corner ? 22 : 26, 700), a: '&H00&' }];
+    rest.filter(Boolean).forEach((l, i) => parts.push({ ...fit(l, i ? (corner ? 18 : 22) : (corner ? 24 : 30), i ? 15 : 18, i ? 400 : 500, i ? 1 : 2), a: i ? '&H50&' : '&H18&' }));
+    if (cardNext && cardNext.title) {
+      const more = cardNext.left > 1 ? ` · ${cardNext.left - 1} more after` : '';
+      parts.push({ ...fit(`Next: ${cardNext.title}${more}`, corner ? 16 : 19, 14, 500, 1), a: '&H60&', gap: corner ? 10 : 18 });
+    }
+    function fit(s, fs, minFs, w, lines = 2) { const [ls, f] = fitLines(s, maxW, fs, minFs, w, lines); return { lines: ls, fs: f, w }; }
+    const height = parts.reduce((h, p) => h + (p.gap || 6) + p.lines.length * p.fs * 1.2, 0);
+    let y = corner ? 40 : Math.round(360 - height / 2);
+    const out = [];
+    for (const p of parts) {
+      y += p.gap || 6;
+      for (const l of p.lines) { out.push(text(l, { x, y, an, fs: p.fs, w: p.w, a: p.a, font: p === parts[0] ? DISPLAY : FONT })); y += p.fs * 1.2; }
+    }
+    ipc.send({ name: 'osd-overlay', id: CARD_ID, format: 'ass-events', res_x: 1280, res_y: 720, data: out.join('\n') });
+  }
+
+  // ---- the queue: every entry, the one playing ticked (mpv's menu → Queue)
+  function queueList() {
+    const at = current != null ? current : state.index;
+    return entries.map((e, i) => ({ label: `${i + 1}. ${String(e.label || e.title || '').replace(/ · /, ' — ')}`, on: i === at, choose: () => ipc.send(['playlist-play-index', i]) }));
   }
 
   // ---- the controller, read by the app: plain presses, the hold buttons, and the menu (mpvcontrols.js)
@@ -704,6 +768,9 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     visuals: visualNow ? visuals.VISUALS.map((v) => ({ id: v.id, name: v.name })) : null,
     visual: () => visualNow,
     setVisual,
+    show: () => ({ ...show }),
+    setShow,
+    queue: kind === 'song' && entries.length > 1 ? queueList : null,
     links: links ? () => links(current != null ? current : state.index) : null,
     hideHelp,
     hideSeek,
@@ -725,7 +792,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       p = await Promise.race([Promise.resolve().then(() => cover(startIndex)).catch(() => null), new Promise((r) => setTimeout(() => r(undefined), 2500))]);
       if (p !== undefined) { covers.set(startIndex, p || null); coverWait.set(startIndex, Promise.resolve()); }
     }
-    graphNow = visuals.graphFor(visualNow, p || null);
+    graphNow = graphOf(p || null);
     args.splice(args.indexOf(`--playlist-start=${startIndex}`), 0, `--lavfi-complex=${graphNow}`);
   }
   Promise.all([controls ? true : canGamepad(how), visualStart(), mpvOptions(how)]).then(([pad, , known]) => {
@@ -798,7 +865,8 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     },
     // A card that stays on screen (for music and radio): a big first line, smaller ones under it.
     // Empty clears it.
-    card: (lines) => { cardLines = lines && lines.length ? lines : null; redrawCard(); },
+    // lines: [title, by, album]; next: { title, left } what plays after this one (or null).
+    card: (lines, next = null) => { cardLines = lines && lines.length ? lines : null; cardNext = next; redrawCard(); },
   };
 }
 

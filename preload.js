@@ -74,6 +74,7 @@ if (location.protocol === 'file:') {
     musicSetFolder: (id, folder, on) => ipcRenderer.invoke('music:set-folder', String(id), String(folder), Boolean(on)),
     musicSetService: (id, on) => ipcRenderer.invoke('music:set-service', String(id), Boolean(on)),
     musicSetVisual: (id) => ipcRenderer.invoke('music:visual', String(id)),
+    musicSetShow: (key, on) => ipcRenderer.invoke('music:show', String(key), Boolean(on)),
     musicUse: (kind, on) => ipcRenderer.invoke('music:use', String(kind), Boolean(on)),
     onMusicChanged: listen('music:changed'),
     radioState: () => ipcRenderer.invoke('radio:state'),

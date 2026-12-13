@@ -33,13 +33,10 @@ const VISUALS = [
   {
     // The cover, big and sharp, over a blurred copy of itself, with soft light rising from the
     // bottom. (Drawn full size, so the cover stays crisp.)
-    id: 'cover', name: 'Album art',
+    id: 'cover', name: 'Soft glow',
     graph: (p) => [
       `[a]showcqt=s=${W}x${H}:r=${FPS}:axis=0:sono_h=0:bar_g=2:bar_t=0.6:bar_v=10,colorchannelmixer=rr=0.5:gg=0.5:bb=0.5[bars]`,
-      ...overBackdrop('bars', p, 0.55, 'back'),
-      ...(pathOk(p)
-        ? ['[back]scale=1280:720:flags=fast_bilinear[big]', `${cover(p)},scale=440:440:force_original_aspect_ratio=decrease[c]`, '[big][c]overlay=x=150+(440-w)/2:y=(720-h)/2:repeatlast=1[vo]']
-        : ['[back]null[vo]']),
+      ...overBackdrop('bars', p, 0.55, 'vo'),
     ],
   },
   {
@@ -100,15 +97,32 @@ const visualIds = VISUALS.map((v) => v.id);
 const visualName = (id) => (VISUALS.find((v) => v.id === id) || VISUALS[0]).name;
 const nextVisual = (id) => visualIds[(visualIds.indexOf(id) + 1) % visualIds.length];
 
+// The album art, big and sharp on the left, over whatever [inp] is (scaled to the full 1280×720,
+// so the cover stays crisp).
+const coverOver = (inp, p) => [`[${inp}]scale=1280:720:flags=fast_bilinear[big]`, `${cover(p)},scale=440:440:force_original_aspect_ratio=decrease[c]`, '[big][c]overlay=x=150+(440-w)/2:y=(720-h)/2:repeatlast=1[vo]'];
+
 // The whole lavfi-complex for a visualiser. coverPath: the cover picture on disk, or null.
-function graphFor(id, coverPath) {
+// withCover: the album art on top (Settings → Music → Pictures; on by default).
+function graphFor(id, coverPath, withCover = true) {
   const v = VISUALS.find((x) => x.id === id);
   if (!v) return '';
-  if (!v.graph) return '[aid1]anull[ao];color=c=black:s=64x36:r=2[vo]';
-  return ['[aid1]asplit[ao][a]', ...v.graph(pathOk(coverPath) ? coverPath : null)].join(';');
+  const p = pathOk(coverPath) ? coverPath : null;
+  const art = withCover && p;
+  // Off: black (with the cover, on its own blurred copy).
+  if (!v.graph) {
+    // (With the cover: a blank picture kept in step with the sound, as the others are, under the
+    // blurred cover; a picture of its own pace made radio stall when switched to.)
+    return art
+      ? ['[aid1]asplit[ao][a]', `[a]showwaves=s=${W}x${H}:r=${FPS}:mode=point:colors=0x000000[blank]`, ...overBackdrop('blank', p, 0.55, 'back'), ...coverOver('back', p)].join(';')
+      : '[aid1]anull[ao];color=c=black:s=64x36:r=2[vo]';
+  }
+  const parts = v.graph(p);
+  if (art) { parts[parts.length - 1] = parts[parts.length - 1].replace(/\[vo\]$/, '[vz]'); parts.push(...coverOver('vz', p)); }
+  return ['[aid1]asplit[ao][a]', ...parts].join(';');
 }
 
-// Where the "now playing" words go for each: beside the big cover, or the top-left corner.
-const cardSpot = (id, hasCover) => (id === 'cover' && hasCover ? 'beside' : id === 'cover' || id === 'off' ? 'middle' : 'corner');
+// Where the "now playing" words go: beside the big cover, the top-left corner over a moving
+// picture, or the middle when there's nothing else on screen.
+const cardSpot = (id, coverShown) => (coverShown ? 'beside' : id === 'cover' || id === 'off' ? 'middle' : 'corner');
 
 module.exports = { VISUALS, visualIds, visualName, nextVisual, graphFor, cardSpot, pathOk };

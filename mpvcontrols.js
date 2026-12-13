@@ -34,7 +34,7 @@ const ALWAYS = [A, B, DPAD.left, DPAD.right];
 const MENU_ITEMS = {
   video: ['playhead', 'pause', 'skip', 'prev', 'next', 'subs', 'audio', 'speakers', 'qr', 'stop'],
   live: ['pause', 'prev', 'next', 'whatson', 'subs', 'audio', 'speakers', 'stop'],
-  song: ['playhead', 'pause', 'prev', 'next', 'speakers', 'picture', 'stop'],
+  song: ['playhead', 'pause', 'prev', 'next', 'queue', 'speakers', 'picture', 'stop'],
   station: ['pause', 'prev', 'next', 'speakers', 'picture', 'stop'],
 };
 
@@ -49,6 +49,8 @@ const MENU_ITEMS = {
 //   run(action)      for actions the player does itself: 'stop', 'skip', 'sound', 'visual', 'help'
 //   sounds, sound()  the speaker choices [{ value, name }] and the one in use; setSound(value)
 //   visuals, visual() the pictures [{ id, name }] (music only) and the one in use; setVisual(id)
+//   show(), setShow(key, on)  album art on top ('cover') and the song's details ('words'), on or off
+//   queue()          music: every song in the queue [{ label, on, choose }] (null: one song)
 //   links()          promise of [{ name, url }] for the QR codes (or none)
 //   hideHelp()       the button panel goes while the menu's up
 //   showTrigger(on)  the trigger menu's panel: show it (true) or hide it (false)
@@ -59,7 +61,8 @@ function createControls(opts) {
   const { send, ask, state, kind, bindings } = opts;
   const seeks = opts.seeks || {};
   const items = (MENU_ITEMS[kind] || MENU_ITEMS.video).filter((x) => x !== 'qr' || opts.links)
-    .filter((x) => x !== 'picture' || (opts.visuals && opts.visuals.length));
+    .filter((x) => x !== 'picture' || (opts.visuals && opts.visuals.length))
+    .filter((x) => x !== 'queue' || opts.queue);
   const actionOf = (button) => Object.keys(bindings).find((a) => bindings[a] === button) || null;
   const metaButtons = () => [bindings.meta, bindings.meta2].filter((b) => b != null);
 
@@ -87,15 +90,15 @@ function createControls(opts) {
   // ---- the menu along the bottom
   const LABEL = {
     playhead: 'Playhead', skip: 'Skip intro', whatson: 'What\'s on', prev: 'Previous', next: 'Next', subs: 'Subtitles',
-    audio: 'Audio', speakers: 'Speakers', picture: 'Picture', qr: 'QR codes', stop: 'Stop',
+    audio: 'Audio', speakers: 'Speakers', picture: 'Picture', qr: 'QR codes', stop: 'Stop', queue: 'Queue',
   };
   const labelOf = (id) => (id === 'pause' ? (state.paused ? 'Play' : 'Pause') : LABEL[id]);
   // The highlight slides from button to button (unless Animations is off): where it's drawn now.
   let glide = null; // { x, r } of the highlight as drawn
   let glideTimer = null;
-  const ICON_OF = { playhead: 'playhead', pause: null, skip: 'skip', whatson: 'whatson', prev: 'prev', next: 'next', subs: 'subs', audio: 'audio', speakers: 'speakers', picture: 'picture', qr: 'qr', stop: 'stop' };
+  const ICON_OF = { playhead: 'playhead', pause: null, skip: 'skip', whatson: 'whatson', prev: 'prev', next: 'next', subs: 'subs', audio: 'audio', speakers: 'speakers', picture: 'picture', qr: 'qr', stop: 'stop', queue: 'queue' };
   // Buttons come in groups, a little apart: getting around, the picture and sound, stopping.
-  const GROUP = { playhead: 0, pause: 1, skip: 1, prev: 1, next: 1, whatson: 1, subs: 2, audio: 2, speakers: 2, picture: 2, qr: 2, stop: 3 };
+  const GROUP = { playhead: 0, pause: 1, skip: 1, prev: 1, next: 1, whatson: 1, queue: 1, subs: 2, audio: 2, speakers: 2, picture: 2, qr: 2, stop: 3 };
   const circleBack = (cx, cy, r) => roundRectBack(cx - r, cy - r, 2 * r, 2 * r, r);
   const BAR_Y = 584; const ROW = 646;
   const info = () => ({ title: opts.title(), kind, position: state.position, duration: state.duration, chapters: state.chapters });
@@ -239,6 +242,15 @@ function createControls(opts) {
     } else if (id === 'picture') {
       title = 'Picture';
       options = opts.visuals.map((v) => ({ label: v.name, on: v.id === opts.visual(), choose: () => opts.setVisual(v.id) }));
+      // Then what goes on top of it, each a switch.
+      if (opts.show) {
+        const sh = opts.show();
+        options.push({ label: `Album art on top: ${sh.cover ? 'on' : 'off'}`, on: false, gap: true, choose: () => opts.setShow('cover', !sh.cover) });
+        options.push({ label: `Song details: ${sh.words ? 'on' : 'off'}`, on: false, choose: () => opts.setShow('words', !sh.words) });
+      }
+    } else if (id === 'queue') {
+      options = opts.queue();
+      title = `Queue · ${options.length} songs`;
     }
     if (mode !== 'menu') return;
     list = { title, options, at: Math.max(0, options.findIndex((o) => o.on)) };

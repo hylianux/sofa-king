@@ -17,11 +17,12 @@ execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsr
 
 const visuals = require('../../visuals');
 let bad = 0;
-for (const cover of [LOGO, null]) {
+// (Each with a cover shown on top, a cover only behind, and none.)
+for (const [cover, art] of [[LOGO, true], [LOGO, false], [null, true]]) {
   for (const v of visuals.VISUALS) {
-    if (!v.graph) continue;
-    const g = visuals.graphFor(v.id, cover).replace('[aid1]asplit[ao][a]', '[0:a]anull[a]');
-    try { execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-t', '2', '-i', SONG, '-filter_complex', g, '-map', '[vo]', '-f', 'null', '-'], { stdio: 'pipe' }); say(`graph ${v.id}${cover ? ' (cover)' : ''}: ok`); } catch (e) { bad++; say(`graph ${v.id}${cover ? ' (cover)' : ''}: FAIL ${String(e.stderr).slice(0, 300)}`); }
+    const g = visuals.graphFor(v.id, cover, art).replace('[aid1]asplit[ao][a]', '[0:a]anull[a]').replace('[aid1]anull[ao]', '[0:a]anullsink');
+    const name = `graph ${v.id}${cover ? (art ? ' (cover on top)' : ' (cover behind)') : ''}`;
+    try { execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-t', '2', '-i', SONG, '-filter_complex', g, '-map', '[vo]', '-t', '2', '-f', 'null', '-'], { stdio: 'pipe', timeout: 60000 }); say(`${name}: ok`); } catch (e) { bad++; say(`${name}: FAIL ${String(e.stderr).slice(0, 300)}`); }
   }
 }
 say('a path with odd characters is refused:', visuals.graphFor('cover', '/tmp/a;b[x].jpg').includes('movie=') ? 'FAIL' : 'PASS');

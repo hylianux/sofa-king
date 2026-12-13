@@ -213,6 +213,8 @@ function loadConfig() {
     mpvVolume: Number.isInteger(merged.mpvVolume) && merged.mpvVolume >= 0 && merged.mpvVolume <= 130 ? merged.mpvVolume : null,
     mpvSound: player.SOUND_CHOICES.some((c) => c.value === merged.mpvSound) ? merged.mpvSound : 'auto-safe',
     mpvVisual: visuals.visualIds.includes(merged.mpvVisual) ? merged.mpvVisual : 'cover',
+    // Over the music's picture: the album art, and the song's details (Settings → Music → Pictures).
+    mpvShow: { cover: !(merged.mpvShow && merged.mpvShow.cover === false), words: !(merged.mpvShow && merged.mpvShow.words === false) },
     gamescope: cleanGamescope(merged.gamescope),
     fullScreen: merged.fullScreen !== false, // the app fills the screen (unless started with --windowed)
     motion: merged.motion !== false, // animations (off: everything moves straight to where it's going)
@@ -2812,6 +2814,12 @@ function mpvMusic(how, urlOf) {
   return {
     visual: CONFIG.mpvVisual,
     onVisual: (id) => { CONFIG.mpvVisual = id; saveUserConfig({ mpvVisual: id }); },
+    show: CONFIG.mpvShow,
+    onShow: (show) => {
+      CONFIG.mpvShow = { cover: Boolean(show.cover), words: Boolean(show.words) };
+      saveUserConfig({ mpvShow: CONFIG.mpvShow });
+      home?.webContents.send('music:changed', publicMusic()); // (Settings → Music follows)
+    },
     cover: (i) => coverFile(how, urlOf(i)),
   };
 }
@@ -3531,7 +3539,8 @@ async function playQueue(queue, index, how, played) {
     const opts = !sub(q) && q.server.token ? [`--http-header-fields=${q.server.type === 'plex' ? 'X-Plex-Token' : 'X-Emby-Token'}: ${q.server.token}`] : [];
     const by = t.artist && (!q.albumArtist || normTitle(t.artist) !== normTitle(q.albumArtist)) ? ` · ${t.artist}` : '';
     const album = q.album || t.album;
-    return { url: sub(q) ? `${base}/${encodeURIComponent(q.server.id)}/${encodeURIComponent(t.id)}` : t.url, title: `${t.title}${by}${album ? ` · ${album}` : ''}`, start: 0, opts };
+    // (label: how it reads in mpv's Queue: the song, and who by when it isn't the album's artist.)
+    return { url: sub(q) ? `${base}/${encodeURIComponent(q.server.id)}/${encodeURIComponent(t.id)}` : t.url, title: `${t.title}${by}${album ? ` · ${album}` : ''}`, label: `${t.title}${by}`, start: 0, opts };
   });
   if (entries.some((e) => !e.url)) throw Object.assign(new Error('no address'), { code: 'failed' });
   const scrobbled = new Set();
@@ -3579,7 +3588,11 @@ async function playQueue(queue, index, how, played) {
     // What's playing: the song, who by, and the album.
     onPlaying: (i) => {
       const q = queue[i];
-      if (q) ctl.card([q.track.title, q.track.artist || q.albumArtist, q.album || q.track.album]);
+      const n = queue[i + 1];
+      // (Who by only when it's someone else.)
+      const nBy = n && (n.track.artist || n.albumArtist);
+      const next = n ? { title: [n.track.title, nBy && q && normTitle(nBy) !== normTitle(q.track.artist || q.albumArtist) ? nBy : ''].filter(Boolean).join(' · '), left: queue.length - i - 1 } : null;
+      if (q) ctl.card([q.track.title, q.track.artist || q.albumArtist, q.album || q.track.album], next);
     },
     onState: () => {},
     onMessage: (args) => { if (args[0] === 'tv-overlay-stop') confirmStop(sess, ctl, 'listening'); },
@@ -3607,7 +3620,7 @@ const publicMusic = () => ({
     on: !CONFIG.music.lastfm.skip.includes(s.id),
   })),
   shelves: { ...CONFIG.music.shelves },
-  visual: CONFIG.mpvVisual, visuals: visuals.VISUALS.map(({ id, name }) => ({ id, name })),
+  visual: CONFIG.mpvVisual, visuals: visuals.VISUALS.map(({ id, name }) => ({ id, name })), show: { ...CONFIG.mpvShow },
   visualButton: CONFIG.mpvBindings.visual == null ? null : buttonName(CONFIG.mpvBindings.visual),
 });
 function saveMusic() {
@@ -3630,6 +3643,11 @@ musicHandler('saver:pictures', async () => {
 // The picture while music and radio play (its button in mpv changes it too).
 musicHandler('music:visual', (id) => {
   if (visuals.visualIds.includes(String(id))) { CONFIG.mpvVisual = String(id); saveUserConfig({ mpvVisual: CONFIG.mpvVisual }); }
+  return publicMusic();
+});
+// Album art over the picture, and the song's details: on or off.
+musicHandler('music:show', (key, on) => {
+  if (['cover', 'words'].includes(String(key))) { CONFIG.mpvShow = { ...CONFIG.mpvShow, [key]: Boolean(on) }; saveUserConfig({ mpvShow: CONFIG.mpvShow }); }
   return publicMusic();
 });
 musicHandler('music:add-server', async (url, user, password) => {
