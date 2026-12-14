@@ -1,5 +1,7 @@
 'use strict';
 
+const { PARTY_PAGE } = require('./party-page');
+
 // Phone remote: a small web page served on your home network. Scan the QR code on the TV,
 // and your phone can type into the TV or paste a TMDB key into settings.
 // Every request needs the random token that's in the QR code's link, so only a phone
@@ -85,6 +87,8 @@ function createPhoneRemote({ getPort, handlers }) {
   async function handle(req, res) {
     if (handlers.seen) handlers.seen(); // something on the network reached us
     const url = new URL(req.url, 'http://phone.local');
+    // A party's page and its questions: their own codes (a guest's reaches nothing else here).
+    if (handlers.party && (url.pathname === '/party' || url.pathname.startsWith('/party/'))) return partyRoute(req, res, url);
     if (!validToken(url.searchParams.get('t') || req.headers['x-token'])) return send(res, 403, 'text/plain', 'Scan the code on the TV to connect.');
 
     try {
@@ -121,6 +125,26 @@ function createPhoneRemote({ getPort, handlers }) {
       }
       return json(res, 404, { error: 'not-found' });
     } catch (err) {
+      return json(res, 400, { error: 'bad-request' });
+    }
+  }
+
+  async function partyRoute(req, res, url) {
+    const p = handlers.party;
+    const token = url.pathname === '/party' ? (url.searchParams.get('h') || url.searchParams.get('p')) : req.headers['x-party'];
+    const role = p.role(token);
+    if (!role) return send(res, 403, 'text/plain; charset=utf-8', 'This party is over, or the code is old. Scan the code on the TV again.');
+    try {
+      if (req.method === 'GET' && url.pathname === '/party') return send(res, 200, 'text/html; charset=utf-8', PARTY_PAGE);
+      if (req.method === 'GET' && url.pathname === '/party/api/state') return json(res, 200, p.state(role, url.searchParams.get('name') || ''));
+      if (req.method === 'POST' && url.pathname === '/party/api/search') {
+        const { q } = await readBody(req);
+        return json(res, 200, await p.search(String(q || '')));
+      }
+      if (req.method === 'POST' && url.pathname === '/party/api/add') return json(res, 200, await p.add(role, await readBody(req)));
+      if (req.method === 'POST' && url.pathname === '/party/api/host' && role === 'host') return json(res, 200, await p.host(await readBody(req)));
+      return json(res, 404, { error: 'not-found' });
+    } catch {
       return json(res, 400, { error: 'bad-request' });
     }
   }
@@ -168,6 +192,16 @@ function createPhoneRemote({ getPort, handlers }) {
 
   return {
     start,
+    // The party's page addresses (guests', and the host's own), with their QR codes.
+    async partyLinks(tokens) {
+      const i = await start();
+      if (!i || i.error) return i || { error: 'failed' };
+      const base = i.url.replace(/\/\?t=.*$/, '');
+      const qr = (u) => QRCode.toString(u, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#0b0b10', light: '#ffffff' } });
+      const guest = `${base}/party?p=${tokens.guest}`;
+      const host = `${base}/party?h=${tokens.host}`;
+      return { guest, host, guestQr: await qr(guest), hostQr: await qr(host), address: i.address };
+    },
     setState(next) { state = { ...state, ...next }; },
     stop() { if (server) server.close(); server = null; info = null; },
   };

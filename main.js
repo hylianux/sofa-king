@@ -39,6 +39,7 @@ const { createUpdater } = require('./updater');
 const { createSuggester, rememberIn } = require('./suggest');
 const { createLastfm, counts: lastfmCounts } = require('./lastfm');
 const { createLyrics } = require('./lyrics');
+const { createParty, cleanPartySettings, CAPS: PARTY_CAPS } = require('./party');
 const { createParental, cleanParental, goodPin, LEVELS: PARENTAL_LEVELS, LEVEL_NAMES } = require('./parental');
 const { createListenBrainz } = require('./listenbrainz');
 const VERSION = require('./package.json').version;
@@ -226,6 +227,7 @@ function loadConfig() {
     // automatic (as for 1080p on bigger screens, as they are on smaller ones), else { w, h }.
     drawSize: cleanDrawSize(merged.drawSize),
     saver: cleanSaver(merged.saver), // the screen saver (Settings → General → Screen; ui/saver.js)
+    party: cleanPartySettings(merged.party), // a party's rules (party.js): songs per guest, OK first, no explicit, karaoke
     parental: cleanParental(merged.parental), // parental controls (parental.js): on, level, the PIN's hash
     kbConfirm: merged.kbConfirm !== false, // "are you sure?" before sending or cancelling typing (on by default)
     appPaths: merged.appPaths && typeof merged.appPaths === 'object' ? merged.appPaths : {},
@@ -600,6 +602,7 @@ let phoneSeen = false; // has anything on the network reached the remote yet?
 const phone = createPhoneRemote({
   getPort: () => CONFIG.phonePort,
   handlers: {
+    party: { role: (t) => party.role(t), state: (role, name) => party.state(role, name), search: (q) => partySearch(q), add: (role, body) => partyAdd(role, body), host: (body) => partyHost(body) },
     log: () => logForPhone(),
     seen: () => {
       if (phoneSeen) return;
@@ -3795,6 +3798,218 @@ async function playQueue(queue, index, how, played) {
   });
   return { app: 'mpv' };
 }
+
+// ---------------------------------------------------------------- a party
+//
+// Guests add songs from their phones (phone.js serves party-page.js); the queue and its rules are
+// party.js. mpv is given only the song playing and the one after it: when the queue changes, the
+// last one (not started yet) is swapped at the end of mpv's list, so nothing before it moves.
+const party = createParty({
+  getSettings: () => CONFIG.party,
+  saveSettings: (st) => { CONFIG.party = st; saveUserConfig({ party: st }); },
+  onChange: () => { home?.webContents.send('party:changed', partyPublic()); setImmediate(partyFeed); },
+  log,
+});
+let partyMpv = null; // { ctl, items: [song by mpv's playlist index], handed: the not-yet-started last one, ended }
+const LINK_HOSTS = /^(www\.|m\.|music\.)?(youtube\.com|youtu\.be)$|^(www\.|m\.)?soundcloud\.com$|^([a-z0-9-]+\.)?bandcamp\.com$/i;
+const ytdlpPath = () => process.env.SOFA_YTDLP || 'yt-dlp'; // (tests: a pretend one)
+// A link's song: its name, who by, how long, a picture (yt-dlp asked once; not a playlist).
+function linkInfo(url) {
+  return new Promise((resolve) => {
+    let out = '';
+    let child;
+    try {
+      child = require('child_process').spawn(ytdlpPath(), ['-J', '--no-playlist', '--no-warnings', '--', url], { stdio: ['ignore', 'pipe', 'ignore'], env: apps.cleanEnv() });
+    } catch { resolve({ error: 'no-ytdlp' }); return; }
+    const timer = setTimeout(() => { child.kill(); resolve({ error: 'link-failed' }); }, 25000);
+    child.on('error', () => { clearTimeout(timer); resolve({ error: 'no-ytdlp' }); });
+    child.stdout.on('data', (d) => { if (out.length < 4e6) out += d; });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      let j = null;
+      try { j = code === 0 ? JSON.parse(out) : null; } catch { /* not JSON */ }
+      if (!j || j._type === 'playlist') { resolve({ error: 'link-failed' }); return; }
+      if (j.duration > 20 * 60) { resolve({ error: 'too-long' }); return; }
+      const artist = String(j.artist || j.creator || (j.uploader || '').replace(/ - Topic$/, '') || '').split(',')[0].trim();
+      resolve({ title: String(j.track || j.title || 'A song').slice(0, 200), artist: artist.slice(0, 200), album: String(j.album || '').slice(0, 200), seconds: Math.round(j.duration || 0), cover: /^https:\/\//.test(j.thumbnail || '') ? j.thumbnail : '' });
+    });
+  });
+}
+const noExplicit = () => CONFIG.party.clean || parental.active();
+async function partySearch(q) {
+  const query = String(q).trim().slice(0, 100);
+  if (!musicServers().length) return { songs: [], error: 'no-servers' };
+  if (query.length < 2) return { songs: [] };
+  const r = await searchServers(query);
+  return { songs: r.songs.filter((x) => !(noExplicit() && x.explicit)).slice(0, 30).map((x) => ({ key: SONG_KEY(x.serverId, x.id), title: x.title, artist: x.artist, album: x.album })) };
+}
+async function partyAdd(role, body) {
+  const b = body && typeof body === 'object' ? body : {};
+  let song;
+  if (typeof b.key === 'string') {
+    const f = foundSongs.get(b.key);
+    if (!f) return { error: 'gone' };
+    const t = f.song;
+    if (noExplicit() && t.explicit) return { error: 'explicit' };
+    song = { kind: 'server', serverId: f.serverId, songId: t.id, title: t.title, artist: t.artist, album: t.album, seconds: t.seconds, cover: t.cover, explicit: Boolean(t.explicit) };
+  } else if (typeof b.url === 'string') {
+    let u;
+    try { u = new URL(b.url.trim()); } catch { return { error: 'bad-link' }; }
+    if (u.protocol !== 'https:' || !LINK_HOSTS.test(u.hostname) || b.url.length > 500) return { error: 'bad-link' };
+    const info = await linkInfo(u.toString());
+    if (info.error) return info;
+    song = { kind: 'link', url: u.toString(), ...info };
+  } else return { error: 'bad-request' };
+  const r = party.add(song, { by: b.name, next: b.next === true, host: role === 'host' });
+  if (r.error) return r;
+  return { status: r.status, title: song.title, ahead: r.ahead || 0 };
+}
+function partyHost(body) {
+  const b = body && typeof body === 'object' ? body : {};
+  const id = String(b.id || '');
+  const done = b.action === 'approve' ? party.approve(id, b.yes === true)
+    : b.action === 'remove' ? party.remove(id) : b.action === 'up' ? party.moveUp(id) : b.action === 'next' ? party.playNext(id) : false;
+  return { ok: done };
+}
+// What mpv plays for a song: your server's (as for an album) or the link (yt-dlp, sound only).
+async function partyEntry(song) {
+  const label = `${song.title}${song.artist ? ` · ${song.artist}` : ''}`;
+  if (song.kind === 'link') return { url: song.url, title: label, label, start: 0, opts: ['--ytdl-format=bestaudio/best'] };
+  const server = musicServers().find((x) => x.id === song.serverId);
+  if (!server) return null;
+  if (server.type === 'subsonic') return { url: `${(await musicRelay()).base}/${encodeURIComponent(server.id)}/${encodeURIComponent(song.songId)}`, title: label, label, start: 0, opts: [] };
+  const f = foundSongs.get(SONG_KEY(server.id, song.songId));
+  const url = f && f.song.url;
+  if (!url) return null;
+  return { url, title: label, label, start: 0, opts: server.token ? [`--http-header-fields=${server.type === 'plex' ? 'X-Plex-Token' : 'X-Emby-Token'}: ${server.token}`] : [] };
+}
+// Keeps mpv in step with the queue: starts it for the first song, hands it the next one, and
+// swaps that one when the queue changes before it starts.
+let feeding = false;
+async function partyFeed() {
+  if (!party.on || feeding) return;
+  feeding = true;
+  try {
+    const want = party.next;
+    if (!partyMpv) {
+      if (want && !externalApp && !partyHeld) await partyStart(want);
+      return;
+    }
+    const { ctl } = partyMpv;
+    if (partyMpv.handed && (!want || partyMpv.handed.id !== want.id)) {
+      if (ctl.dropLast()) { partyMpv.items.pop(); partyMpv.handed = null; }
+    }
+    if (want && !partyMpv.handed && partyMpv.items[partyMpv.items.length - 1] !== want) {
+      const e = await partyEntry(want);
+      if (!e) { party.remove(want.id); return; }
+      if (!partyMpv) return;
+      partyMpv.items.push(want);
+      partyMpv.handed = want;
+      ctl.append(e);
+    }
+  } finally { feeding = false; }
+}
+let partyHeld = false; // stopped by the host (B in mpv): the music waits for Play on the TV
+async function partyStart(first) {
+  const how = await apps.locate('mpv');
+  if (!how) { home?.webContents.send('toast', 'The party plays in mpv. Install it from your package manager (Settings → Apps shows whether it\'s found).'); partyHeld = true; return; }
+  const e = await partyEntry(first);
+  if (!e) { party.remove(first.id); return; }
+  const items = [first];
+  const songAt = (i) => items[i];
+  const howHere = process.env.SOFA_YTDLP ? { ...how, args: [...how.args, `--script-opts=ytdl_hook-ytdl_path=${process.env.SOFA_YTDLP}`] } : how;
+  stepAside('mpv');
+  const sess = {};
+  partyMpv = { ctl: null, items, handed: null, lastEnd: null };
+  const me = partyMpv;
+  const ctl = playMpv({
+    how: howHere,
+    entries: [e],
+    startIndex: 0,
+    token: null,
+    screenArgs: mpvScreenArgs(),
+    bindings: CONFIG.mpvBindings,
+    help: mpvHelp('song'),
+    kind: 'song',
+    keepAwake: true,
+    ...mpvCommon(),
+    ...mpvMusic(howHere, (i) => songAt(i) && songAt(i).cover),
+    karaoke: CONFIG.party.karaoke,
+    loadingText: (i) => `Loading ${songAt(i) ? songAt(i).title : ''}…`,
+    lyrics: (i) => {
+      const x = songAt(i);
+      if (!x) return null;
+      const server = x.kind === 'server' && musicServers().find((s) => s.id === x.serverId);
+      const own = !server ? null : server.type === 'subsonic' ? () => subsonic.lyrics(server, x.songId) : server.type === 'plex' ? null : () => be(server).musicLyrics(server, x.songId);
+      return lyricsFinder.find({ title: x.title, artist: x.artist, album: x.album, seconds: x.seconds }, own, x.kind === 'link' ? `link|${x.url}` : `${x.serverId}|${x.songId}`);
+    },
+    log, logFile: mpvLogFile(howHere),
+    autoplay: true,
+    onFileStart: (i) => {
+      ctl.card(null);
+      const x = songAt(i);
+      if (!x) return;
+      if (me.handed === x) me.handed = null;
+      party.started(x);
+    },
+    onFileEnd: (i, reason) => { me.lastEnd = { i, reason }; },
+    onPlaying: (i) => {
+      const x = songAt(i);
+      const n = party.next;
+      if (x) ctl.card([x.title, x.artist, `Added by ${x.by}`], n ? { title: `${n.title} · for ${n.by}`, left: party.state().queue.length - 1 } : null);
+    },
+    onState: () => {},
+    onMessage: (args) => { if (args[0] === 'tv-overlay-stop') confirmStop(sess, ctl, 'listening'); },
+    onExit: (error) => {
+      partyMpv = null;
+      stepBack();
+      // The last song simply ended: carry on when there's more. Stopped (B): wait for Play.
+      const natural = !error && me.lastEnd && me.lastEnd.reason === 'eof' && me.lastEnd.i === items.length - 1;
+      partyHeld = !natural;
+      home?.webContents.send('party:changed', partyPublic());
+      if (natural) setTimeout(partyFeed, 300);
+    },
+  });
+  me.ctl = ctl;
+}
+function partyPublic() {
+  return { ...party.state('host'), playing: Boolean(partyMpv), held: partyHeld, caps: PARTY_CAPS };
+}
+ipcMain.handle('party:start', async (event) => {
+  if (!fromHome(event)) return { error: 'failed' };
+  party.start();
+  partyHeld = false;
+  const links = await phone.partyLinks(party.tokens()).catch(() => ({ error: 'failed' }));
+  if (links.error) return { error: links.error, state: partyPublic() };
+  return { ok: { ...partyPublic(), links } };
+});
+ipcMain.handle('party:state', (event) => (fromHome(event) ? partyPublic() : null));
+ipcMain.handle('party:end', (event) => {
+  if (!fromHome(event)) return null;
+  party.end();
+  if (partyMpv && partyMpv.ctl) partyMpv.ctl.command(['quit']);
+  return partyPublic();
+});
+ipcMain.handle('party:set', (event, patch) => {
+  if (!fromHome(event) || !patch || typeof patch !== 'object') return null;
+  const p = {};
+  if (PARTY_CAPS.includes(patch.cap)) p.cap = patch.cap;
+  for (const k of ['approve', 'clean', 'karaoke']) if (typeof patch[k] === 'boolean') p[k] = patch[k];
+  party.setSettings(p);
+  return partyPublic();
+});
+ipcMain.handle('party:host', (event, action, id, yes) => {
+  if (!fromHome(event)) return null;
+  partyHost({ action, id, yes });
+  return partyPublic();
+});
+// Play (after the host stopped it with B, or mpv wasn't found).
+ipcMain.handle('party:play', (event) => {
+  if (!fromHome(event)) return null;
+  partyHeld = false;
+  partyFeed();
+  return partyPublic();
+});
 
 // Settings → Music.
 const publicMusic = () => ({

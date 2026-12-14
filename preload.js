@@ -209,6 +209,17 @@ if (location.protocol === 'file:') {
     onPhoneConnected: listen('phone:connected'),
     onOpenSettings: listen('open-settings'),
     // Parental controls: the PIN asked for here when main needs it, and Settings → Parental controls.
+    // A party (Music tab): the host's screen.
+    partyStart: () => ipcRenderer.invoke('party:start'),
+    partyState: () => ipcRenderer.invoke('party:state'),
+    partyEnd: () => ipcRenderer.invoke('party:end'),
+    partyPlay: () => ipcRenderer.invoke('party:play'),
+    partySet: (patch) => ipcRenderer.invoke('party:set', {
+      ...(patch && Number.isInteger(patch.cap) ? { cap: patch.cap } : {}),
+      ...Object.fromEntries(['approve', 'clean', 'karaoke'].filter((k) => patch && typeof patch[k] === 'boolean').map((k) => [k, patch[k]])),
+    }),
+    partyHost: (action, id, yes) => ipcRenderer.invoke('party:host', String(action || ''), String(id || ''), yes === true),
+    onPartyChanged: listen('party:changed'),
     onParentalAsk: listen('parental:ask'),
     onParentalChanged: listen('parental:changed'),
     parentalAnswer: (pin) => ipcRenderer.invoke('parental:answer', pin == null ? null : String(pin).slice(0, 16)),

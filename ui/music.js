@@ -12,6 +12,7 @@
 screens.artist = $('screen-artist');
 screens.album = $('screen-album');
 screens.playlist = $('screen-playlist');
+screens.party = $('screen-party');
 
 const musicState = { loaded: false, loading: false, artistSeq: 0, albumSeq: 0, settings: null };
 
@@ -979,3 +980,80 @@ document.addEventListener('focusin', (e) => {
   if (screen !== 'settings' || !e.target.closest('.s-panel[data-tab="music"] .s-rail')) return;
   tv.radioState().then((r) => { if (r.ok) renderRadioSettings(r.ok); });
 });
+
+// ------------------------------------------------------------ a party (Music tab → Start a party)
+//
+// Guests scan the big code and add songs from their phones; the small code is the host's own,
+// to run the queue from a phone while mpv is in front. Here: what's playing, songs waiting for
+// an OK, what's next (▲ moves one up, Next plays it next, ✕ takes it out) and the rules. B leaves
+// this screen with the party still going; only End the party ends it.
+const partyUi = { st: null };
+
+async function openParty() {
+  go('party');
+  const r = await tv.partyStart();
+  if (r.error) {
+    toast(r.error === 'no-network' ? 'A party needs this computer on your Wi-Fi, so phones can reach it.' : 'Couldn\'t start the phones\' page.', 6000);
+  } else {
+    $('pt-qr').innerHTML = r.ok.links.guestQr; // (SVGs the app made itself from its own addresses)
+    $('pt-host-qr').innerHTML = r.ok.links.hostQr;
+    $('pt-address').textContent = 'Phones need the same Wi-Fi as this computer.';
+  }
+  renderParty(r.ok || r.state);
+  focusLater(partyUi.st && partyUi.st.queue.length ? '#pt-queue .pill' : '#pt-end');
+}
+$('open-party').addEventListener('click', openParty);
+
+function partyRow(x, buttons) {
+  const row = el('div', { class: 'pt-row' },
+    el('div', { class: 'what' }, el('div', { class: 't', textContent: x.title }), el('div', { class: 's', textContent: [x.artist, `for ${x.by}`].filter(Boolean).join(' · ') })));
+  for (const [label, action, yes] of buttons) {
+    const b = el('button', { class: 'pill', nav: true, textContent: label, onclick: async () => renderParty(await tv.partyHost(action, x.id, yes)) });
+    b.dataset.k = `${action}:${x.id}:${yes ? 1 : 0}`;
+    row.append(b);
+  }
+  return row;
+}
+
+function renderParty(st) {
+  if (!st) return;
+  partyUi.st = st;
+  $('open-party').textContent = st.on ? 'Party: who\'s next' : 'Start a party';
+  if (screen !== 'party') return;
+  // Keep the highlight on the same button (or near it) as the lists change.
+  const was = document.activeElement && document.activeElement.dataset.k;
+  const wasList = document.activeElement && document.activeElement.closest('.pt-list');
+  $('pt-now').textContent = st.now ? st.now.title : 'Nothing yet';
+  $('pt-now-sub').textContent = st.now ? [st.now.artist, `added by ${st.now.by}`].filter(Boolean).join('  ·  ') : 'Songs start as soon as someone adds one.';
+  $('pt-play').hidden = !(st.held && st.queue.length && !st.playing);
+  const waiting = st.waiting || [];
+  $('pt-waiting-head').hidden = !waiting.length;
+  $('pt-waiting').replaceChildren(...waiting.map((x) => partyRow(x, [['OK', 'approve', true], ['No', 'approve', false]])));
+  $('pt-next-head').textContent = st.queue.length ? `Up next · ${st.queue.length}` : 'Up next';
+  $('pt-queue').replaceChildren(...(st.queue.length
+    ? st.queue.map((x, i) => partyRow(x, [...(i > 0 ? [['▲', 'up'], ['Next', 'next']] : []), ['✕', 'remove']]))
+    : [el('p', { class: 'pt-empty', textContent: 'Nothing yet: scan the code to add a song.' })]));
+  for (const b of $('pt-cap').children) b.classList.toggle('chosen', Number(b.dataset.cap) === st.settings.cap);
+  $('pt-approve').classList.toggle('on', st.settings.approve);
+  $('pt-clean').classList.toggle('on', st.settings.clean);
+  $('pt-karaoke').classList.toggle('on', st.settings.karaoke);
+  if (was && !document.activeElement.isConnected) {
+    const same = document.querySelector(`#screen-party [data-k="${CSS.escape(was)}"]`);
+    (same || (wasList && wasList.querySelector('.pill')) || $('pt-end')).focus();
+  }
+}
+tv.onPartyChanged(renderParty);
+tv.partyState().then(renderParty);
+$('pt-play').addEventListener('click', async () => renderParty(await tv.partyPlay()));
+$('pt-end').addEventListener('click', async () => {
+  if (!(await askSure({ eyebrow: 'Party', title: 'End the party?', yes: 'End it', no: 'Keep going', fine: 'The queue is emptied, the music stops, and the guests\' page closes.' }))) return focusLater('#pt-end');
+  renderParty(await tv.partyEnd());
+  back();
+});
+$('pt-cap').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-cap]');
+  if (b) renderParty(await tv.partySet({ cap: Number(b.dataset.cap) }));
+});
+for (const k of ['approve', 'clean', 'karaoke']) {
+  $(`pt-${k}`).addEventListener('click', async () => renderParty(await tv.partySet({ [k]: !partyUi.st.settings[k] })));
+}

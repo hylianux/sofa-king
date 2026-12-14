@@ -353,7 +353,7 @@ function connect(socketPath, onMessage, watch = []) {
 // visual: for music and radio, the picture to show (visuals.js: 'cover', 'bars', … 'off'); null
 // for films. cover(index): a promise of the cover picture's path on disk for that entry, or null.
 // show: { cover, words } the album art over the picture, and the song's details (both on by default).
-function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, lyrics: lyricsFor, show: showStart = null, onShow, kind = 'video', links, appPad = true, padHint = null, colors = null, volume = null, onVolume, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
+function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, lyrics: lyricsFor, karaoke = false, show: showStart = null, onShow, kind = 'video', links, appPad = true, padHint = null, colors = null, volume = null, onVolume, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
   setColors(colors); // (the theme's colours for the panels: Settings → Look)
   const dir = sharedDir(how.via);
   const id = `tv-overlay-${process.pid}-${Date.now()}`;
@@ -793,13 +793,15 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     const next = (l.lines.slice(lyricLine + 1).find((x) => x.text) || {}).text || '';
     const out = [];
     let y = 690;
+    // (Karaoke, for a party: bigger, to sing along from across the room.)
+    const big = karaoke ? 1.6 : 1;
     if (next) {
-      const [ls, fs] = fitLines(next, 1080, 24, 18, 500, 1);
+      const [ls, fs] = fitLines(next, 1080, Math.round(24 * big), 18, 500, 1);
       out.push(text(ls[0], { x: 640, y, an: 2, fs, w: 500, a: alpha(0x70, 1) }));
       y -= fs * 1.25 + 6;
     }
     if (now) {
-      const [ls, fs] = fitLines(now, 1120, 38, 24, 700, 2);
+      const [ls, fs] = fitLines(now, 1120, Math.round(38 * big), 24, 700, 2);
       for (const line of ls.slice().reverse()) {
         out.push(text(line, { x: 640, y, an: 2, fs, w: 700, font: DISPLAY, a: alpha(0x00, lyricK) }));
         y -= fs * 1.2;
@@ -915,8 +917,29 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     onExit(error || null);
   }
 
+  // A party's queue changes while it plays: a song goes on the end, or the last one (not yet
+  // started) comes off again. Only ever the end, so every earlier entry keeps its place.
+  // (Per-file options as in entries above: --name=value.)
+  const optString = (opts) => (opts || []).map((o) => /^--([^=]+)=(.*)$/s.exec(o)).filter(Boolean)
+    .map(([, k, v]) => `${k}=%${Buffer.byteLength(v)}%${v}`).join(',');
+  function append(e) {
+    entries.push(e);
+    ipc.send(['loadfile', e.url, 'append', -1, optString([`--force-media-title=${e.title}`, ...(e.opts || [])])]);
+  }
+  function dropLast() {
+    const i = entries.length - 1;
+    if (i < 0 || i === current || (current == null && i === state.index)) return false;
+    ipc.send(['playlist-remove', i]);
+    entries.pop();
+    coverWait.delete(i); covers.delete(i); lyricsOf.delete(i);
+    return true;
+  }
+
   return {
     command: (cmd) => ipc.send(cmd),
+    append,
+    dropLast,
+    get count() { return entries.length; },
     // A controller button (standard number), passed on as if mpv had read it itself: its own
     // bindings (Settings → Controller → In mpv) decide what it does. For an mpv that can't read
     // the controller.

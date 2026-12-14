@@ -64,6 +64,16 @@ Once either is connected, each of your music servers gets its own switch. Switch
 
 A song counts once you've heard half of it or four minutes of it, whichever comes first. Songs under 30 seconds never count. Internet radio isn't sent.
 
+## A party
+
+**Start a party** (beside the search bar on the Music tab) lets everyone add songs from their phones to one queue that plays in mpv.
+
+- **Guests** scan the big code on the TV (phones need the same Wi-Fi), pick a name, then find a song on your music servers (*Marigold Nirvana* works) or paste a YouTube, SoundCloud or Bandcamp link. *Add* puts it at the end, *Next* asks for it to play next. Their page shows what's playing and what's coming, with who added each one. Links need **yt-dlp** installed on this computer, and play as sound only.
+- **The host** (you) runs it from the party screen, or from your phone with the small code: ▲ moves a song up, *Next* plays it next, ✕ takes it out. Keep the small code to yourself: it's the one with those buttons.
+- **The rules:** how many songs each guest can have waiting (no limit, 3, 5 or 10); *Guests' songs wait for my OK* (you OK each one first); *No explicit songs* (as marked by your server; links have no mark); *Big lyrics, for singing along*.
+- The first song starts as soon as someone adds one, and the queue carries on by itself. B in mpv stops the music: the party screen then has **Play**. B on the party screen leaves it with the party still going; **End the party** stops the music, empties the queue and closes the guests' page.
+- A guest's code only reaches the party page: not the phone remote, and not the host's buttons.
+
 ## Radio
 
 *All stations* on the Music tab's Radio shelf opens the Radio screen: *Favourites*, *Your stations*, *Recently played* (newest first; ✕ takes a station off, *Clear all* empties it after asking), *Popular* in your country, *SomaFM*, *Search* and *Country*. ☆ beside a station makes it a favourite. **L1 / R1** switch between the tabs (passing over Search, which asks you to type).

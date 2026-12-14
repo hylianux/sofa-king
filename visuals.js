@@ -114,7 +114,9 @@ function graphFor(id, coverPath, withCover = true) {
     // blurred cover; a picture of its own pace made radio stall when switched to.)
     return art
       ? ['[aid1]asplit[ao][a]', `[a]showwaves=s=${W}x${H}:r=${FPS}:mode=point:colors=0x000000[blank]`, ...overBackdrop('blank', p, 0.55, 'back'), ...coverOver('back', p)].join(';')
-      : '[aid1]anull[ao];color=c=black:s=64x36:r=2[vo]';
+      // (Without: black drawn from the sound too, so the song still ends when its sound does;
+      // a picture of its own, endless, kept a song playing for ever.)
+      : '[aid1]asplit[ao][a];[a]showwaves=s=64x36:r=2:mode=point:colors=0x000000,format=yuv420p[vo]';
   }
   const parts = v.graph(p);
   if (art) { parts[parts.length - 1] = parts[parts.length - 1].replace(/\[vo\]$/, '[vz]'); parts.push(...coverOver('vz', p)); }

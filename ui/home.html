@@ -110,10 +110,13 @@
 
     <!-- Music: search the catalogue, then what's new on your servers and what's popular -->
     <main class="view music-view" id="view-music" hidden>
-      <button class="searchbar" data-nav id="open-music-search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
-        Search artists, albums and songs
-      </button>
+      <div class="music-top">
+        <button class="searchbar" data-nav id="open-music-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+          Search artists, albums and songs
+        </button>
+        <button class="pill party-btn" data-nav id="open-party">Start a party</button>
+      </div>
       <div class="shelves" id="music-rows"></div>
       <div class="home-empty" id="music-empty" hidden>
         <h2>Music</h2>
@@ -411,6 +414,49 @@
         <p class="fine" id="pl-about"></p>
       </div>
       <div class="al-tracks" id="pl-tracks"></div>
+    </div>
+  </section>
+
+  <!-- A party: guests add songs from their phones; the host runs it from here (or their phone) -->
+  <section class="screen" id="screen-party" hidden>
+    <div class="party-page">
+      <div class="party-side">
+        <p class="eyebrow">Party</p>
+        <h1>Scan to add songs</h1>
+        <div class="qr" id="pt-qr"></div>
+        <p class="fine" id="pt-address"></p>
+        <div class="party-host">
+          <div class="qr" id="pt-host-qr"></div>
+          <p class="fine"><strong>For you, the host:</strong> run the queue from your phone while the music plays. Keep this one to yourself.</p>
+        </div>
+      </div>
+      <div class="party-main" id="pt-main">
+        <div class="party-now">
+          <p class="eyebrow">Playing now</p>
+          <p class="pt-title" id="pt-now"></p>
+          <p class="meta" id="pt-now-sub"></p>
+        </div>
+        <div class="actions" id="pt-actions">
+          <button class="pill primary" data-nav id="pt-play" hidden>Play</button>
+          <button class="pill quiet" data-nav id="pt-end">End the party</button>
+        </div>
+        <h2 class="eyebrow" id="pt-waiting-head" hidden>Waiting for your OK</h2>
+        <div class="pt-list" id="pt-waiting"></div>
+        <h2 class="eyebrow" id="pt-next-head">Up next</h2>
+        <div class="pt-list" id="pt-queue"></div>
+        <h2 class="eyebrow">The rules</h2>
+        <p class="sub-label">Songs each guest can have waiting</p>
+        <div class="segmented" id="pt-cap">
+          <button class="pill" data-nav data-cap="0">No limit</button>
+          <button class="pill" data-nav data-cap="3">3</button>
+          <button class="pill" data-nav data-cap="5">5</button>
+          <button class="pill" data-nav data-cap="10">10</button>
+        </div>
+        <button class="pill toggle" data-nav id="pt-approve"><span>Guests' songs wait for my OK</span><span class="switch" aria-hidden="true"></span></button>
+        <button class="pill toggle" data-nav id="pt-clean"><span>No explicit songs</span><span class="switch" aria-hidden="true"></span></button>
+        <button class="pill toggle" data-nav id="pt-karaoke"><span>Big lyrics, for singing along</span><span class="switch" aria-hidden="true"></span></button>
+        <p class="fine">Guests find songs on your music servers, or paste a YouTube, SoundCloud or Bandcamp link (links need yt-dlp installed). Explicit means marked so by your server; links have no mark.</p>
+      </div>
     </div>
   </section>
 
