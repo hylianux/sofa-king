@@ -1057,3 +1057,153 @@ $('pt-cap').addEventListener('click', async (e) => {
 for (const k of ['approve', 'clean', 'karaoke']) {
   $(`pt-${k}`).addEventListener('click', async () => renderParty(await tv.partySet({ [k]: !partyUi.st.settings[k] })));
 }
+
+// ------------------------------------------------------------ the Music Library tab
+//
+// Everything on one of your music servers: artists, album artists, albums, albums by year, or
+// genres (then a genre's albums). Down the left, A–Z (or the decades, for years) jumps there. The
+// whole list comes at once (sorted by main); cards are added 60 at a time as you go down, so a
+// big library never makes the page wait.
+const ml = { servers: [], serverId: null, by: 'albums', genre: null, items: [], shown: 0, lastHead: null, seq: 0, genreCard: null };
+const ML_CHUNK = 60;
+const ML_LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+const mlYears = () => ml.by === 'years' && !ml.genre;
+// Which button down the side a card belongs to, and the heading over it in the grid.
+function mlRailOf(x) {
+  if (mlYears()) { const y = Number(x.year); return y ? `${Math.floor(y / 10) * 10}s` : 'No year'; }
+  const ch = (x.key || '').charAt(0).toUpperCase();
+  return /[A-Z]/.test(ch) ? ch : '#';
+}
+const mlHeadOf = (x) => (mlYears() ? (x.year || 'No year') : mlRailOf(x));
+
+function mlCard(x) {
+  if (x.kind !== 'genre') return musicCard(x);
+  const card = el('button', { class: 'card m-card ml-genre', nav: true, onclick: () => openMlGenre(x.name, card) },
+    musicArt(null, x.name), el('span', { class: 'name', textContent: x.name }),
+    el('span', { class: 'sub', textContent: x.albums ? `${x.albums} album${x.albums === 1 ? '' : 's'}` : 'Genre' }));
+  card.dataset.key = `genre|${x.name}`;
+  return card;
+}
+
+// The next cards, with a heading wherever the letter (or year) changes.
+function mlMore() {
+  const grid = $('ml-grid');
+  const stop = Math.min(ml.items.length, ml.shown + ML_CHUNK);
+  for (let i = ml.shown; i < stop; i++) {
+    const x = ml.items[i];
+    const head = mlHeadOf(x);
+    if (head !== ml.lastHead) { ml.lastHead = head; grid.append(el('h3', { class: 'letter-head', textContent: head })); }
+    const card = mlCard(x);
+    card.dataset.rail = mlRailOf(x);
+    grid.append(card);
+  }
+  ml.shown = stop;
+}
+// Cards from the nth one on (where a letter starts), the grid back at the top.
+function mlFrom(n) {
+  const grid = $('ml-grid');
+  grid.replaceChildren();
+  grid.scrollTop = 0;
+  ml.shown = n; ml.lastHead = null;
+  mlMore();
+  while (ml.shown < ml.items.length && grid.scrollHeight <= grid.clientHeight + 300) mlMore();
+}
+$('ml-grid').addEventListener('focusin', (e) => {
+  const card = e.target.closest('.card');
+  if (!card) return;
+  for (const b of $('ml-rail').children) b.classList.toggle('here', b.dataset.rail === card.dataset.rail);
+  const cards = $('ml-grid').querySelectorAll('.card');
+  if ([...cards].indexOf(card) > cards.length - 25) mlMore();
+});
+$('ml-grid').addEventListener('scroll', () => {
+  const g = $('ml-grid');
+  if (g.scrollTop + g.clientHeight > g.scrollHeight - 600) mlMore();
+});
+
+// Down the side: A–Z (every letter, as in the Video Library), or the decades the albums are from.
+function mlRail() {
+  const keys = mlYears() ? [...new Set(ml.items.map(mlRailOf))] : ML_LETTERS;
+  $('ml-rail').classList.toggle('years', mlYears());
+  $('ml-rail').replaceChildren(...keys.map((k) => {
+    const b = el('button', { nav: true, textContent: k === 'No year' ? '?' : k, onclick: () => mlJump(k) });
+    b.dataset.rail = k;
+    if (mlYears()) b.title = k;
+    return b;
+  }));
+}
+// Jump to a letter: its first card, or the next letter that has one.
+function mlJump(k) {
+  const order = mlYears() ? [...$('ml-rail').children].map((b) => b.dataset.rail) : ML_LETTERS;
+  const from = order.indexOf(k);
+  let n = -1;
+  for (let j = from; j < order.length && n < 0; j++) n = ml.items.findIndex((x) => mlRailOf(x) === order[j]);
+  if (n < 0) return;
+  mlFrom(n);
+  $('ml-grid').querySelector('.card')?.focus();
+}
+
+async function loadMusicLibrary(focus) {
+  const seq = ++ml.seq;
+  $('ml-genre').hidden = !ml.genre;
+  $('ml-genre').textContent = ml.genre ? `‹ All genres · ${ml.genre}` : '';
+  for (const b of $('ml-by').children) b.classList.toggle('chosen', b.dataset.by === ml.by);
+  ml.items = []; ml.shown = 0;
+  $('ml-rail').replaceChildren();
+  $('ml-grid').replaceChildren(el('p', { class: 'grid-note', textContent: 'Loading…' }));
+  const r = await tv.musicLibrary({ serverId: ml.serverId, by: ml.by, genre: ml.genre });
+  if (seq !== ml.seq) return;
+  if (r.error) {
+    $('ml-grid').replaceChildren(el('p', { class: 'grid-note', textContent: r.error === 'unreachable' ? 'Your server isn\'t answering.' : ERRORS[r.error] || ERRORS.failed }));
+    return;
+  }
+  ml.items = r.ok;
+  mlRail();
+  mlFrom(0);
+  if (!ml.items.length) $('ml-grid').append(el('p', { class: 'grid-note', textContent: 'Nothing here.' }));
+  if (focus) ($('ml-grid').querySelector('.card') || $('ml-by').querySelector('.chosen')).focus();
+}
+
+async function showMusicLibrary(focus) {
+  const servers = await tv.musicLibraryServers();
+  if (view !== 'musiclib') return;
+  const none = !servers.length;
+  $('ml-empty').hidden = !none;
+  for (const part of $('view-musiclib').querySelectorAll('.lib-bar, .lib-body')) part.hidden = none;
+  if (none) { ml.servers = []; if (focus) $('ml-setup').focus(); return; }
+  const changed = servers.map((x) => x.id).join() !== ml.servers.map((x) => x.id).join();
+  ml.servers = servers;
+  if (!servers.some((x) => x.id === ml.serverId)) ml.serverId = servers[0].id;
+  if (changed) {
+    $('ml-servers').replaceChildren(...servers.map((x) => {
+      const b = el('button', { class: `pill${x.id === ml.serverId ? ' chosen' : ''}`, nav: true, textContent: x.name });
+      b.addEventListener('click', () => {
+        ml.serverId = x.id; ml.genre = null;
+        for (const y of $('ml-servers').children) y.classList.toggle('chosen', y === b);
+        loadMusicLibrary(false);
+      });
+      return b;
+    }));
+    await loadMusicLibrary(focus);
+  } else if (focus) {
+    ($('ml-grid').querySelector('.card') || $('ml-by').querySelector('.chosen')).focus();
+  }
+}
+
+for (const b of $('ml-by').children) {
+  b.addEventListener('click', () => { ml.by = b.dataset.by; ml.genre = null; loadMusicLibrary(false); });
+}
+function openMlGenre(name, card) {
+  ml.genre = name; ml.genreCard = card && card.dataset.key;
+  loadMusicLibrary(true);
+}
+// Back from a genre's albums to the genres, with the genre lit.
+async function leaveMlGenre() {
+  const was = ml.genreCard;
+  ml.genre = null;
+  await loadMusicLibrary(false);
+  const at = ml.items.findIndex((x) => `genre|${x.name}` === was);
+  while (at >= ml.shown && ml.shown < ml.items.length) mlMore(); // (the whole list, down to it)
+  ($('ml-grid').querySelector(`.card[data-key="${CSS.escape(was || '')}"]`) || $('ml-grid').querySelector('.card') || $('ml-by').querySelector('.chosen'))?.focus();
+}
+$('ml-genre').addEventListener('click', leaveMlGenre);
+$('ml-setup').addEventListener('click', () => openSettings({ focus: 'mu-add' }));

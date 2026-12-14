@@ -194,7 +194,7 @@
 
     // ---------------------------------------------------------------- "are you sure?"
     function ask(kind) {
-      if (!confirm()) return finish(kind, true);
+      if (!confirm(kind)) return finish(kind, true);
       const box = document.createElement('div');
       box.className = 'kb-dialog';
       const text = describe();

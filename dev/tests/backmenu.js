@@ -1,8 +1,9 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
 require('./quiet'); // (no sound from tests: see quiet.js)
-// B where it has nothing to do (Home, nothing to step back to) opens the menu; B in that menu goes
-// to Quit; B (or A) on Quit asks "Quit SOFA King?"; B there drops the question, back on Quit.
-// B somewhere with a step back (Settings) still steps back. Nothing is ever quit.
+// B on a tab other than Home goes straight to Home. B where it has nothing to do (Home, nothing to
+// step back to) opens the menu; B in the menu closes it. A on Quit asks "Quit SOFA King?"; B there
+// drops the question, back on Quit. B somewhere with a step back (Settings) still steps back.
+// Nothing is ever quit.
 const path = require('path'); const fs = require('fs');
 const { app, BaseWindow, webContents } = require('electron');
 const UD = path.join(__dirname, 'out', 'userdata-backmenu');
@@ -29,27 +30,31 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 3 && (await home.executeJavaScript('screen')) !== 'home'; i++) { await key(home, 'Escape'); await wait(300); }
     check('B out of Settings steps back to Home, no menu', (await home.executeJavaScript('screen')) === 'home' && !shown(), await home.executeJavaScript('screen'));
 
+    // Any other tab: B goes straight back to Home (from deep in Live's channel list too).
+    for (const v of ['live', 'genres', 'library', 'musiclib', 'music']) {
+      await home.executeJavaScript(`setView('${v}'); 0`); await wait(700);
+      await key(home, 'Escape');
+      const st = await home.executeJavaScript("({ screen, view, tab: document.activeElement && document.activeElement.closest('#tabs') ? 1 : 0 })");
+      check(`B on ${v} goes to Home`, st.screen === 'home' && st.view === 'home' && !shown(), JSON.stringify(st));
+    }
+
     // Home, nothing to step back to: B opens the menu.
     await key(home, 'Escape'); await wait(400);
     let m = await menu();
     check('B on Home opens the menu', shown() && m.open && !m.asking, JSON.stringify(m));
-    // B in the menu: to Quit.
-    await key(ov, 'Escape'); m = await menu();
-    check('B in the menu goes to Quit', shown() && m.focus === 'quit' && !m.asking, JSON.stringify(m));
-    // B on Quit: asked.
-    await key(ov, 'Escape'); m = await menu();
-    check('B on Quit asks "Quit SOFA King?"', m.asking && m.focus === 'cq-cancel', JSON.stringify(m));
-    // B: question gone, back on Quit.
-    await key(ov, 'Escape'); m = await menu();
-    check('B drops the question, back on Quit', shown() && !m.asking && m.focus === 'quit', JSON.stringify(m));
-    // A on Quit: asked too.
+    // B in the menu: closed.
+    await key(ov, 'Escape');
+    check('B in the menu closes it', !shown());
+    // A on Quit: asked; B drops the question, back on Quit; B again closes the menu.
+    await key(home, 'Escape'); await wait(400);
+    await ov.executeJavaScript("document.getElementById('quit').focus(); 0");
     ov.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); ov.sendInputEvent({ type: 'char', keyCode: '\r' }); ov.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' });
     await wait(500); m = await menu();
-    check('A on Quit asks too', m.asking && m.focus === 'cq-cancel', JSON.stringify(m));
+    check('A on Quit asks', m.asking && m.focus === 'cq-cancel', JSON.stringify(m));
+    await key(ov, 'Escape'); m = await menu();
+    check('B drops the question, back on Quit', shown() && !m.asking && m.focus === 'quit', JSON.stringify(m));
     await key(ov, 'Escape');
-    // Close menu still closes it.
-    await ov.executeJavaScript("document.getElementById('resume').click(); 0"); await wait(500);
-    check('Close menu closes it', !shown());
+    check('B again closes the menu', !shown());
     check('never quit', !quitTried);
   } catch (err) { check('no error', false, err.stack); }
   app.exit(0);

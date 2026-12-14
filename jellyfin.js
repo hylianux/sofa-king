@@ -712,6 +712,25 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
     return ((r && r.Items) || []).map((it) => albumOf(server, it));
   }
 
+  // The Music Library: everything of one kind (see subsonic.js's library for the kinds).
+  async function musicLibrary(server, by, genre) {
+    const pic = (x) => (x.ImageTags && x.ImageTags.Primary ? `jfimg://${encodeURIComponent(server.id)}/Items/${encodeURIComponent(x.Id)}/Images/Primary?fillHeight=500&quality=85` : '');
+    const q = { userId: server.userId, recursive: 'true', enableUserData: 'false' };
+    if (by === 'artists' || by === 'albumartists') {
+      const r = await req(server.url, by === 'artists' ? '/Artists' : '/Artists/AlbumArtists', { token: server.token, query: { ...q, fields: 'SortName' } });
+      return ((r && r.Items) || []).map((x) => ({ kind: 'artist', name: x.Name || '', sortName: x.SortName || '', picture: pic(x), serverId: server.id }));
+    }
+    if (by === 'genres' && !genre) {
+      const r = await req(server.url, '/MusicGenres', { token: server.token, query: { ...q, fields: 'ItemCounts' } });
+      return ((r && r.Items) || []).map((x) => ({ kind: 'genre', name: x.Name || '', id: x.Id, albums: x.AlbumCount || 0, serverId: server.id })).filter((g) => g.name);
+    }
+    const r = await itemsQuery(server, {
+      includeItemTypes: 'MusicAlbum', recursive: 'true', fields: `${ALBUM_FIELDS},SortName`, sortBy: by === 'years' ? 'ProductionYear,SortName' : 'SortName',
+      ...(genre ? { genres: genre } : {}),
+    });
+    return ((r && r.Items) || []).map((it) => ({ ...albumOf(server, it), sortName: it.SortName || '' }));
+  }
+
   // A song's timed lyrics (Jellyfin 10.9 and later, from its tags or a .lrc file beside it), as
   // [{ t, text }] in seconds, or null (none, untimed, or an older server).
   async function musicLyrics(server, id) {
@@ -723,7 +742,7 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
   }
 
   return {
-    musicAlbums, musicAlbum, musicRecent, musicRandom, musicSongs, musicFind, musicLyrics,
+    musicAlbums, musicAlbum, musicRecent, musicRandom, musicSongs, musicFind, musicLyrics, musicLibrary,
     normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find,
     showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report, extras,
     allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,

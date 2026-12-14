@@ -206,6 +206,49 @@ function createSubsonic({ log = { debug() {} } } = {}) {
     return out;
   }
 
+  // The Music Library: everything of one kind, for browsing A to Z (or by year).
+  //   by: 'artists' (everyone on a song), 'albumartists', 'albums', 'years' (albums, oldest first),
+  //   'genres'; with a genre, that genre's albums.
+  // (Asked in pages of 500, up to 20,000; the app sorts them itself.)
+  const LIB_PAGE = 500; const LIB_MAX = 20000;
+  async function library(server, by, genre) {
+    const pic = (id) => (id ? `jfimg://${encodeURIComponent(server.id)}/Items/${encodeURIComponent(id)}/Images/Primary` : '');
+    const artistOf = (a) => ({ kind: 'artist', name: a.name || '', sortName: a.sortName || '', picture: pic(a.coverArt), serverId: server.id, albums: a.albumCount || 0 });
+    const out = [];
+    for (const folder of folderIds(server)) {
+      if (by === 'genres' && !genre) {
+        const r = await call(server, 'getGenres');
+        for (const g of (r.genres && r.genres.genre) || []) {
+          const name = g.value != null ? g.value : g.name;
+          if (name && (g.albumCount || 0) > 0) out.push({ kind: 'genre', name: String(name), albums: g.albumCount || 0, serverId: server.id });
+        }
+        break; // (genres aren't per folder)
+      }
+      if (by === 'albumartists') {
+        const r = await call(server, 'getArtists', { musicFolderId: folder });
+        for (const ix of (r.artists && r.artists.index) || []) out.push(...(ix.artist || []).map(artistOf));
+        continue;
+      }
+      for (let offset = 0; offset < LIB_MAX; offset += LIB_PAGE) {
+        let got;
+        if (by === 'artists') {
+          // Everyone the server knows (an empty search lists them all; some servers only list
+          // album artists here too).
+          const r = await call(server, 'search3', { query: '', artistCount: LIB_PAGE, artistOffset: offset, albumCount: 0, songCount: 0, musicFolderId: folder });
+          got = (r.searchResult3 && r.searchResult3.artist) || [];
+          out.push(...got.map(artistOf));
+        } else {
+          const params = genre ? { type: 'byGenre', genre } : by === 'years' ? { type: 'byYear', fromYear: 0, toYear: 9999 } : { type: 'alphabeticalByName' };
+          const r = await call(server, 'getAlbumList2', { ...params, size: LIB_PAGE, offset, musicFolderId: folder });
+          got = (r.albumList2 && r.albumList2.album) || [];
+          out.push(...got.map((a) => ({ ...albumOf(server, a), sortName: a.sortName || '' })));
+        }
+        if (got.length < LIB_PAGE) break;
+      }
+    }
+    return out;
+  }
+
   // The raw response for a song or a picture (for the app's own little relay; see main.js).
   const fetchRaw = (server, method, params, headers = {}) => send(server, method, params, headers);
   const cover = (server, id, size = 500) => fetchRaw(server, 'getCoverArt', { id, size }, { Accept: 'image/*' });
@@ -227,7 +270,7 @@ function createSubsonic({ log = { debug() {} } } = {}) {
     return tidy(timed.line.map((l) => ({ t: Math.max(0, ((Number(l.start) || 0) - offset) / 1000), text: l.value })));
   }
 
-  return { normalize, connect, folders, searchAlbums, searchSongs, find, artistAlbums, album, recent, random, cover, stream, scrobble, lyrics };
+  return { normalize, connect, folders, searchAlbums, searchSongs, find, artistAlbums, album, recent, random, library, cover, stream, scrobble, lyrics };
 }
 
 const sameName = (a, b) => String(a || '').toLowerCase().replace(/[^a-z0-9]+/g, '') === String(b || '').toLowerCase().replace(/[^a-z0-9]+/g, '');

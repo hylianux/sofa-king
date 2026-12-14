@@ -497,6 +497,39 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
     return out;
   }
 
+  // The Music Library: everything of one kind (see subsonic.js's library for the kinds). Plex
+  // lists album artists only, so Artists and Album artists are the same here.
+  async function musicLibrary(server, by, genre) {
+    const libs = await sections(server, 'artist');
+    const out = [];
+    await Promise.all(libs.map(async (d) => {
+      if (by === 'artists' || by === 'albumartists') {
+        const r = await get(server, `/library/sections/${d.key}/all`, { type: '8' }).catch(() => null);
+        out.push(...(mc(r).Metadata || []).map((x) => ({
+          kind: 'artist', name: x.title || '', sortName: x.titleSort || '', serverId: server.id,
+          picture: x.thumb ? `jfimg://${encodeURIComponent(server.id)}/Items/${encodeURIComponent(x.ratingKey)}/Images/Primary` : '',
+        })));
+      } else if (by === 'genres' && !genre) {
+        const r = await get(server, `/library/sections/${d.key}/genre`, { type: '9' }).catch(() => null);
+        out.push(...(mc(r).Directory || []).map((g) => ({ kind: 'genre', name: g.title || '', serverId: server.id })).filter((g) => g.name));
+      } else {
+        const q = { type: '9', sort: by === 'years' ? 'year,titleSort' : 'titleSort' };
+        if (genre) {
+          const gl = await get(server, `/library/sections/${d.key}/genre`, { type: '9' }).catch(() => null);
+          const g = (mc(gl).Directory || []).find((x) => x.title === genre);
+          if (!g) return;
+          // (Its id: the key, or the genre= part of an address.)
+          const m = /[?&]genre=([^&]+)/.exec(String(g.fastKey || g.key || ''));
+          q.genre = m ? decodeURIComponent(m[1]) : String(g.key).replace(/^.*\//, '');
+        }
+        const r = await get(server, `/library/sections/${d.key}/all`, q).catch(() => null);
+        out.push(...(mc(r).Metadata || []).filter((x) => x.type === 'album').map((x) => ({ ...albumOf(server, x), sortName: x.titleSort || '' })));
+      }
+    }));
+    // (The same genre in two music libraries: once.)
+    return by === 'genres' && !genre ? [...new Map(out.map((g) => [g.name, g])).values()] : out;
+  }
+
   // Albums picked at random (the screen saver's covers).
   async function musicRandom(server, limit = 60) {
     const libs = await sections(server, 'artist');
@@ -523,7 +556,7 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
   return {
     pinStart, pinCheck, account, servers, reconnect, find, getItem, seasons, episodes, allEpisodes, nextUp, seriesTmdbId,
     musicRandom, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras,
-    headers, musicAlbums, musicAlbum, musicRecent, musicSongs, musicFind,
+    headers, musicAlbums, musicAlbum, musicRecent, musicSongs, musicFind, musicLibrary,
   };
 }
 

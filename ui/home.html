@@ -24,7 +24,8 @@
           <button class="tab" data-nav data-view="live">Live</button>
           <button class="tab" data-nav data-view="music">Music</button>
           <button class="tab" data-nav data-view="genres">Genres</button>
-          <button class="tab" data-nav data-view="library">Library</button>
+          <button class="tab" data-nav data-view="library">Video Library</button>
+          <button class="tab" data-nav data-view="musiclib">Music Library</button>
           <kbd class="tab-key" data-bind="scrolldown"></kbd>
         </nav>
       </div>
@@ -148,9 +149,33 @@
         <div class="grid lib-grid" id="lib-grid"></div>
       </div>
       <div class="home-empty" id="lib-empty" hidden>
-        <h2>Your library</h2>
-        <p>Add a Jellyfin server to browse every movie and show on it.</p>
+        <h2>Your video library</h2>
+        <p>Add a Jellyfin or Plex server to browse every movie and show on it.</p>
         <button class="pill primary" data-nav id="lib-setup">Add a server</button>
+      </div>
+    </main>
+
+    <!-- Music Library: everything on one of your music servers, A to Z (or by year) -->
+    <main class="view library" id="view-musiclib" hidden>
+      <div class="lib-bar">
+        <div class="lib-servers segmented" id="ml-servers"></div>
+        <div class="segmented" id="ml-by">
+          <button class="pill" data-nav data-by="artists">Artists</button>
+          <button class="pill" data-nav data-by="albumartists">Album artists</button>
+          <button class="pill chosen" data-nav data-by="albums">Albums</button>
+          <button class="pill" data-nav data-by="years">Years</button>
+          <button class="pill" data-nav data-by="genres">Genres</button>
+        </div>
+        <button class="pill" data-nav id="ml-genre" hidden></button>
+      </div>
+      <div class="lib-body">
+        <div class="letters" id="ml-rail"></div>
+        <div class="grid lib-grid ml-grid" id="ml-grid"></div>
+      </div>
+      <div class="home-empty" id="ml-empty" hidden>
+        <h2>Your music library</h2>
+        <p>Add a Navidrome (or any Subsonic) server, or Jellyfin or Plex with music, to browse every artist and album on it.</p>
+        <button class="pill primary" data-nav id="ml-setup">Add a server</button>
       </div>
     </main>
 
@@ -909,7 +934,7 @@
       <p class="sub-label" data-group="On-screen keyboard">Typing with the controller.</p>
       <p class="fine">L2 or R2 on its own works like holding Shift: while you hold it you type capitals and the second character on each key (! instead of 1), and letting go goes back. Pressing L2 and R2 together turns caps lock on, and pressing both again turns it off; with caps lock on, holding L2 or R2 types small letters. Start is Done. Each key that has a button of its own shows it.</p>
       <button class="pill toggle on" data-nav id="s-kb-confirm">
-        <span>Ask "are you sure?" before sending (Start) or cancelling (B)</span><span class="switch" aria-hidden="true"></span>
+        <span>Ask "are you sure?" before cancelling (B), and before sending (Start) on websites</span><span class="switch" aria-hidden="true"></span>
       </button>
       <p class="fine">Suggestions show in a row above the keys: press Up to reach them. They finish the word you're typing, and on search screens also offer titles and your earlier searches. Nothing is suggested for passwords.</p>
       <button class="pill toggle on" data-nav id="s-suggest">

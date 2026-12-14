@@ -35,13 +35,6 @@ window.tv.onConfirmQuit((show) => {
   else $('quit').focus();
 });
 
-// B in the menu over Home: to Quit first, then (B on Quit, like A) ask.
-window.tv.onToQuit(() => {
-  if ($('menu').hidden || !$('confirm-quit').hidden) return;
-  if (document.activeElement === $('quit')) window.tv.action('quit');
-  else { $('quit').focus(); window.tvSound('move'); }
-});
-
 window.tv.onNotice((text) => {
   $('notice').textContent = text;
   $('notice').hidden = false;

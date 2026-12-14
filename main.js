@@ -1382,9 +1382,7 @@ function handleAction(wc, action) {
 
   if (action === 'back') {
     if (overlayOpen && quitAsking) { quitAsking = false; overlay.webContents.send('overlay:confirm-quit', false); return; }
-    // The menu over Home (no website open): B goes to Quit, and B on Quit asks "Quit SOFA King?".
-    if (overlayOpen && !service) return overlay.webContents.send('overlay:to-quit');
-    if (overlayOpen) return hideOverlay(true);
+    if (overlayOpen) return hideOverlay(true); // B closes the menu
     if (onService && current && current.tvPage) {
       // YouTube's TV page steps back by itself on Escape; on its home screen, offer the way home.
       if (/^#?\/?$/.test(new URL(wc.getURL() || ytTools.TV_URL).hash)) return showOverlay();
@@ -3440,12 +3438,13 @@ const musicBe = (server) => (server.type === 'subsonic'
   ? {
     albums: (q) => subsonic.searchAlbums(server, q.title), artistAlbums: (name) => subsonic.artistAlbums(server, name), album: (id) => subsonic.album(server, id),
     recent: () => subsonic.recent(server), songs: (title) => subsonic.searchSongs(server, title), random: () => subsonic.random(server),
-    find: (q) => subsonic.find(server, q),
+    find: (q) => subsonic.find(server, q), library: (by, genre) => subsonic.library(server, by, genre),
   }
   : {
     albums: (q) => be(server).musicAlbums(server, q), artistAlbums: (name) => be(server).musicAlbums(server, { artist: name }),
     album: (id) => be(server).musicAlbum(server, id), recent: () => be(server).musicRecent(server), songs: (title) => be(server).musicSongs(server, title),
     random: () => be(server).musicRandom(server), find: (q) => be(server).musicFind(server, q),
+    library: (by, genre) => be(server).musicLibrary(server, by, genre),
   });
 const musicServerFor = (id) => {
   const server = musicServers().find((s) => s.id === id);
@@ -3477,6 +3476,47 @@ function musicHandler(channel, fn) {
     }
   });
 }
+
+// The Music Library's servers: Navidrome (and other Subsonic servers) first.
+ipcMain.handle('music:library-servers', (event) => {
+  if (!fromHome(event)) return [];
+  const all = musicServers();
+  return [...all.filter((s) => s.type === 'subsonic'), ...all.filter((s) => s.type !== 'subsonic')].map((s) => ({
+    id: s.id, name: s.name, kind: s.type === 'subsonic' ? s.kind || 'Subsonic' : s.type === 'plex' ? 'Plex' : 'Jellyfin',
+  }));
+});
+
+// The Music Library: one server's artists, album artists, albums, years or genres (or a genre's
+// albums), sorted here so the A–Z (or years) down the side always matches the order. Kept for
+// 5 minutes, so flicking between kinds doesn't ask again.
+const LIB_KINDS = ['artists', 'albumartists', 'albums', 'years', 'genres'];
+const musicLibCache = new Map();
+// Sorted as you'd look for them: "The Beatles" under B, accents ignored, numbers before letters.
+const libSortKey = (x) => String(x.sortName || x.name || x.title || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().trim().replace(/^(the|a|an)\s+/, '');
+const libCollator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+musicHandler('music:library', async (spec) => {
+  const s = spec || {};
+  const by = LIB_KINDS.includes(s.by) ? s.by : 'albums';
+  const genre = typeof s.genre === 'string' && s.genre ? s.genre.slice(0, 200) : null;
+  const server = musicServerFor(String(s.serverId || ''));
+  const key = `${server.id}|${by}|${genre || ''}`;
+  const have = musicLibCache.get(key);
+  if (have && Date.now() - have.at < 5 * 60 * 1000) return have.items;
+  const raw = await musicBe(server).library(by, genre);
+  const seen = new Set();
+  const items = raw.filter((x) => {
+    const id = x.kind === 'album' ? `a|${x.itemId}` : `${x.kind}|${(x.name || '').toLowerCase()}`;
+    if (!x.name && !x.title) return false;
+    if (seen.has(id)) return false;
+    seen.add(id); return true;
+  }).map((x) => ({ ...x, key: libSortKey(x) }));
+  const year = (x) => Number(x.year) || 99999; // (no year: last)
+  items.sort((a, b) => (by === 'years' && !genre ? year(a) - year(b) : 0) || libCollator.compare(a.key, b.key));
+  musicLibCache.set(key, { at: Date.now(), items });
+  if (musicLibCache.size > 30) musicLibCache.delete(musicLibCache.keys().next().value);
+  return items;
+});
 
 musicHandler('music:search', (q) => music.search(String(q || '').slice(0, 100)));
 musicHandler('music:charts', async () => {

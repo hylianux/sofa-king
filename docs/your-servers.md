@@ -15,7 +15,7 @@
 Your servers show up all over the app:
 
 - **Jump back in** and **Up next** on Home.
-- **Library**, with everything on your server, A to Z.
+- **Video Library**, with every movie and show on your server, A to Z (and the **Music Library** for its music: see [Getting started](getting-started.md)).
 - On a title's page, a button for each server that has it, always first. Movies offer *Resume* or *Start over*; shows open their episodes. Titles are matched by their TMDB id, so your copy is found even when its name on the server differs from TMDB's ("Christmas Vacation" on the server, "National Lampoon's Christmas Vacation" on TMDB).
 
 Episodes with no proper name or description get them from TMDB.

@@ -19,7 +19,10 @@ Search, title pages and the suggestion rows use a free key from TMDB (themoviedb
 - **Genres:** the usual genres, plus **See all genres** for 50-odd more (holidays, superheroes, anime, K-dramas, the '80s…). A genre's full list has **Hide what I've watched this month** at the top: films and series you've watched in the past 30 days (going by Trakt, your Jellyfin and Plex servers, and films you marked watched in the app; a series counts once you've watched any episode) are left out, and it says how many. Mark a film watched on its page and it's gone from the list as soon as you go back. It stays on until you switch it off. Under Movies / Shows, **All lengths**, **Half length** and **Full length** narrow the list: half length is films under an hour (TV specials like the Christmas classics, and shorts) and half-hour shows; full length is films of an hour or more and longer shows. Each list starts on All lengths.
 - **Did you watch it?** When you go to watch a film somewhere else (a streaming service's website, YouTube or VacuumTube, mpv) and come back 20 minutes or more later, the app asks whether you watched it: **Mark it as watched** or **Leave it alone** (where it starts). It isn't asked when you're back sooner, or when your server or Trakt already says you watched it. Marking a film watched, here or on its page with **Mark as watched** (under *Seen it?* on the right-hand side), works without Trakt too: the app keeps its own list, and tells Trakt as well when it's connected.
 - **Music:** see [Music and radio](music.md).
-- **Library:** everything on your server, A to Z. The letter bar on the left jumps to a letter.
+- **Video Library:** every movie and show on your Jellyfin or Plex server, A to Z. The letter bar on the left jumps to a letter.
+- **Music Library:** everything on one of your music servers (Navidrome or any Subsonic server, and Jellyfin or Plex music): **Artists**, **Album artists**, **Albums**, **Years** (albums oldest first, with the decades down the left) or **Genres** (pick one for its albums; B goes back to the genres). A to Z down the left jumps to a letter ("The Beatles" is under B). Your servers are along the top when you have more than one.
+
+On any tab but Home, **B** goes straight back to Home.
 
 Pick a title to see which of your services streams it. Your own servers always come first.
 
@@ -33,7 +36,7 @@ These are the defaults. Change any of them in **Settings → Controller**.
 |---|---|
 | D-pad / left stick | Move around |
 | A | Select |
-| B | Back (on websites, a page back). Where there's nothing to go back to, B opens the menu; in the menu on Home, B goes to Quit, and B again asks whether to quit |
+| B | Back (on websites, a page back). On a tab other than Home, B goes to Home. Where there's nothing to go back to, B opens the menu; in the menu, B closes it |
 | Start | Open or close the menu (F10 on a keyboard) |
 | Select | Leave full screen on websites |
 | R3 | On-screen keyboard on websites (A on a text box works too) |
@@ -43,7 +46,7 @@ These are the defaults. Change any of them in **Settings → Controller**.
 | R2 / L2 | Click / right-click at the pointer on websites; in the app, a screenful down / up in long lists |
 | R1 / L1 | Scroll on websites; switch tabs in the app |
 
-A keyboard works everywhere too. **Quit SOFA King** is the last item in the menu (it asks first). From Home, pressing **B** a few times gets you there: the menu, then Quit, then "Quit SOFA King?" (B there says no). You sign in to each streaming service once; it's remembered.
+A keyboard works everywhere too. **Quit SOFA King** is the last item in the menu (it asks first). B on Home opens the menu; B in the menu closes it again. You sign in to each streaming service once; it's remembered.
 
 ## Settings
 

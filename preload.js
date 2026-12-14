@@ -36,6 +36,8 @@ if (location.protocol === 'file:') {
 
     // music (home page)
     musicSearch: (q) => ipcRenderer.invoke('music:search', String(q || '')),
+    musicLibraryServers: () => ipcRenderer.invoke('music:library-servers'),
+    musicLibrary: (spec) => ipcRenderer.invoke('music:library', { serverId: String((spec && spec.serverId) || ''), by: String((spec && spec.by) || ''), genre: spec && spec.genre ? String(spec.genre) : '' }),
     musicSearchServers: (q) => ipcRenderer.invoke('music:search-servers', String(q || '')),
     musicCharts: () => ipcRenderer.invoke('music:charts'),
     musicArtist: (spec) => ipcRenderer.invoke('music:artist', plain(spec, ['name', 'mbid', 'deezerId'])),
@@ -151,7 +153,6 @@ if (location.protocol === 'file:') {
     setAppPath: (id, p) => ipcRenderer.invoke('apps:set-path', String(id), String(p || '')),
     onSoundSet: listen('sound:set'),
     onConfirmQuit: listen('overlay:confirm-quit'),
-    onToQuit: listen('overlay:to-quit'),
     liveState: (paged) => ipcRenderer.invoke('live:state', Boolean(paged)),
     livePage: (version, from, count) => ipcRenderer.invoke('live:page', Number(version), Number(from), Number(count)),
     liveRefresh: () => ipcRenderer.invoke('live:refresh'),

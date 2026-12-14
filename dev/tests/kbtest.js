@@ -34,17 +34,15 @@ app.whenReady().then(async () => { try {
   await js("document.querySelector('#ask-keys .k.sel').classList.remove('sel')");
   const row1 = await js("[...document.querySelectorAll('#ask-keys .kb-row')][1].firstElementChild.dataset.k");
   await js("askKeys.render('q')"); await key('Left'); LOG('left from q ->', await sel()); await key('Right'); LOG('right again ->', await sel());
-  // Start: asks first
-  await js("window.__typingDone = 0"); ipcMain.emit('pad', { sender: wc }, 'menu'); await wait(400);
-  LOG('Start -> dialog:', await js("!!document.querySelector('#ask-keys .kb-dialog')"), await js("document.querySelector('.kb-q') && document.querySelector('.kb-q').textContent"), '| default:', await js("document.querySelector('.kb-dialog .k.sel').textContent"));
-  await shot('kb-dialog');
-  await key('Left'); await key('Enter'); await wait(200);
-  LOG('Left, A on "No": still typing?', await js('screen'), await js("!!document.querySelector('.kb-dialog')"));
+  // B: asks first ("Cancel? What you typed will be lost."), starting on No.
   await key('Escape'); await wait(300);
-  LOG('B -> dialog:', await js("document.querySelector('.kb-q') && document.querySelector('.kb-q').textContent"));
-  await key('Escape'); await wait(200);
-  ipcMain.emit('pad', { sender: wc }, 'menu'); await wait(300); await key('Enter'); await wait(300);
-  LOG('Start, A (already on Yes) -> sent:', JSON.stringify(await js('window.__r')), '| screen', await js('screen'));
+  LOG('B -> dialog:', await js("document.querySelector('.kb-q') && document.querySelector('.kb-q').textContent"), '| default:', await js("document.querySelector('.kb-dialog .k.sel') && document.querySelector('.kb-dialog .k.sel').textContent"));
+  await shot('kb-dialog');
+  await key('Enter'); await wait(200);
+  LOG('A on "No": still typing?', await js('screen'), await js("!!document.querySelector('.kb-dialog')"));
+  // Start: sends straight away (no "Send it?" on the app's own typing screen).
+  ipcMain.emit('pad', { sender: wc }, 'menu'); await wait(400);
+  LOG('Start -> sent at once:', JSON.stringify(await js('window.__r')), '| dialog:', await js("!!document.querySelector('.kb-dialog')"), '| screen', await js('screen'));
   // with "ask first" off
   await js("tv.setKbConfirm(false).then(s => { settings.kbConfirm = s.kbConfirm; }); 0"); await wait(300);
   await js("window.__r = 'pending'; askFor({ label: 'Again' }).then((v) => { window.__r = v; }); 0"); await wait(400);

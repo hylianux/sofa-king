@@ -2025,3 +2025,16 @@ body.less-motion .saver-slide.shown .saver-blur, body.less-motion .saver-slide.s
 .pt-row .pill { padding: 0.35rem 0.9rem; font-size: 0.95rem; }
 .pt-row:focus-within { background: rgba(255, 255, 255, 0.06); }
 .pt-empty { color: var(--muted); margin: 0.2rem 0.6rem; }
+
+/* ---- the Music Library (square covers, round artists; the decades down the side) */
+.ml-grid { grid-template-columns: repeat(auto-fill, minmax(9.4rem, 1fr)); }
+.ml-grid .m-card { width: auto; }
+.letters.years button { width: 3.8rem; }
+#ml-genre { font-size: 1rem; padding: 0.7rem 1.1rem; }
+
+/* Six tabs: every name and the clock on one line. The greeting steps aside when the bar would
+   otherwise run off the screen (fitTop() in home.js). */
+.top h1, .tab, #clock { white-space: nowrap; }
+.top-left { gap: 2rem; }
+.tab { padding: 0.45rem 0.8rem; }
+.top.tight #greeting { display: none; }

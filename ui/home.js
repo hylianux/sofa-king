@@ -66,6 +66,7 @@ function show(name) {
   // A new screen gets the theme's "screen" sound (the keyboard has its own sounds).
   if (name !== screen && name !== 'ask' && window.tvSound) window.tvSound('screen');
   screen = name;
+  if (name === 'home') fitTop();
 }
 
 function go(name) {
@@ -98,19 +99,12 @@ function back() {
     }
     rememberSettingsPlace();
   }
-  // Live TV: B along the categories goes back to the first one (B there, to the tabs).
-  if (screen === 'home' && view === 'live' && document.activeElement && document.activeElement.closest('#live-groups')) {
-    const first = $('live-groups').firstElementChild;
-    if (first && document.activeElement !== first) {
-      first.focus(); $('live-groups').scrollTo({ left: 0, behavior: lessMotion() ? 'auto' : 'smooth' });
-      if (window.tvSound) window.tvSound('move');
-      return true;
-    }
-  }
-  // Live TV: B in the channel list goes up to the categories (B again, to the tabs).
-  if (screen === 'home' && view === 'live' && document.activeElement && document.activeElement.closest('#live-list')) {
-    const cat = $('live-groups').querySelector('.chosen') || $('live-groups').firstElementChild;
-    if (cat) { cat.focus(); if (window.tvSound) window.tvSound('move'); return true; }
+  // Any tab but Home: B goes straight back to Home (from a genre's albums in the Music Library,
+  // first back to the genres).
+  if (screen === 'home' && view !== 'home') {
+    if (view === 'musiclib' && ml.genre) { leaveMlGenre(); return true; }
+    setView('home');
+    return true;
   }
   const prev = trail.pop();
   if (!prev) return false;
@@ -141,7 +135,18 @@ function tick() {
   $('clock').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const h = now.getHours();
   $('greeting').textContent = h < 5 ? 'Up late?' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
+  fitTop();
 }
+// The greeting only shows when it fits beside the tabs and the clock.
+function fitTop() {
+  const top = document.querySelector('#screen-home .top');
+  if (!top || !top.offsetParent) return;
+  top.classList.remove('tight');
+  const left = top.querySelector('.top-left');
+  if (top.scrollWidth > top.clientWidth + 1 || (left && left.scrollWidth > left.clientWidth + 1)) top.classList.add('tight');
+}
+window.addEventListener('resize', fitTop);
+document.fonts.ready.then(() => fitTop());
 
 async function renderHome() {
   services = await tv.services(); // still needed: which "Watch on" buttons a title gets
@@ -286,7 +291,7 @@ function openJfCard(c) {
 
 // ------------------------------------------------------------ views (L1 / R1)
 
-const VIEWS = ['home', 'live', 'music', 'genres', 'library'];
+const VIEWS = ['home', 'live', 'music', 'genres', 'library', 'musiclib'];
 let view = 'home';
 
 let viewSeq = 0;
@@ -297,14 +302,14 @@ function setView(name, { focus = true } = {}) {
   for (const v of VIEWS) $(`view-${v}`).hidden = v !== name;
   for (const t of document.querySelectorAll('#tabs .tab')) t.classList.toggle('chosen', t.dataset.view === name);
   if (name === 'live') showLive(focus);
-  else if (name === 'genres' || name === 'library' || name === 'music') {
+  else if (name === 'genres' || name === 'library' || name === 'music' || name === 'musiclib') {
     // (Loaded once you've stopped on the tab for a moment, so flicking past it never waits.)
     const seq = (viewSeq += 1);
     if (focus) $('tabs').querySelector('.tab.chosen')?.focus({ preventScroll: true });
     setTimeout(() => {
       if (view !== name || seq !== viewSeq) return;
       const onTabs = $('tabs').contains(document.activeElement) || document.activeElement === document.body;
-      ({ genres: showGenres, library: showLibrary, music: showMusic })[name](focus && onTabs);
+      ({ genres: showGenres, library: showLibrary, music: showMusic, musiclib: showMusicLibrary })[name](focus && onTabs);
     }, 160);
   }
   else if (focus) {
@@ -2000,7 +2005,9 @@ const askKeys = window.TVKeyboard.create({
   onSubmit: () => finishAsk(ask.value),
   onCancel: () => finishAsk(null),
   onPick: (item) => setAsk(item.value),
-  confirm: () => settings.kbConfirm !== false,
+  // (Done sends straight away here: addresses, names and passwords don't need a "Send it?".
+  // Cancelling still asks, so what you typed isn't lost by one press.)
+  confirm: (kind) => kind !== 'submit' && settings.kbConfirm !== false,
   buttonName: (a) => window.tvButtons.buttonFor(a),
   describe: () => (ask.secret ? '•'.repeat(ask.value.length) : ask.value),
 });
@@ -4830,7 +4837,7 @@ function scrollRowsTo(from, to) {
 // from wherever the last one had got to. A tile at the top of its group brings the group's name
 // into view with it; the first and last rows go all the way to the ends.
 const GLIDE_MS = 280;
-const glideBoxes = () => [$('genre-grid'), $('allgenres-body'), $('lib-grid'), $('more-grid'), $('results')];
+const glideBoxes = () => [$('genre-grid'), $('allgenres-body'), $('lib-grid'), $('ml-grid'), $('more-grid'), $('results')];
 for (const box of glideBoxes()) box.dataset.ownScroll = ''; // (nav's "show the ends" jump stays out)
 let glideBefore = null;
 document.addEventListener('keydown', (e) => {
