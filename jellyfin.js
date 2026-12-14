@@ -6,6 +6,7 @@
 
 const dgram = require('dgram');
 const os = require('os');
+const { tidy } = require('./lyrics');
 
 const CLIENT = 'SOFA King';
 const TIMEOUT = 8000;
@@ -696,8 +697,18 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
     return ((r && r.Items) || []).map((it) => albumOf(server, it));
   }
 
+  // A song's timed lyrics (Jellyfin 10.9 and later, from its tags or a .lrc file beside it), as
+  // [{ t, text }] in seconds, or null (none, untimed, or an older server).
+  async function musicLyrics(server, id) {
+    let r;
+    try { r = await req(server.url, `/Audio/${encodeURIComponent(id)}/Lyrics`, { token: server.token }); } catch { return null; }
+    const lines = (r && Array.isArray(r.Lyrics) && r.Lyrics) || [];
+    if (!lines.length || !lines.every((l) => typeof l.Start === 'number')) return null;
+    return tidy(lines.map((l) => ({ t: l.Start / 1e7, text: l.Text })));
+  }
+
   return {
-    musicAlbums, musicAlbum, musicRecent, musicRandom, musicSongs,
+    musicAlbums, musicAlbum, musicRecent, musicRandom, musicSongs, musicLyrics,
     normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find,
     showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report, extras,
     allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,

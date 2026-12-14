@@ -36,6 +36,14 @@ While songs and stations play, the screen shows the album's cover (or the statio
 
 Most of them have the blurred cover behind them too. mpv draws them with your computer's processor: on a slow computer (or to save a Steam Deck's battery), Album art, Waterfall and Spectrogram are the lightest. Songs with their own video (music videos) show that instead.
 
+### Lyrics
+
+While a song plays, its lyrics show along the bottom of the screen, in time with the song: the line being sung, big, with the next one under it. They step out of the way while the menu or the progress line is up.
+
+They come from your own server when the song has timed lyrics there (Navidrome and Jellyfin read them from the song's tags, or from a `.lrc` file beside it), and otherwise from [LRCLIB](https://lrclib.net), a free collection of timed lyrics that needs no account. Songs without timed lyrics show none.
+
+To switch them off or on: the menu (▲ or Start) → **Picture → Lyrics** while a song plays, or **Settings → Music → Pictures**. The choice is remembered.
+
 ## Scrobbling (keeping a record of what you play)
 
 Songs you play from your servers can go on your **ListenBrainz** profile. ListenBrainz is free and open (it's run by the people behind MusicBrainz), and it's what **Made for you** playlists are built from.

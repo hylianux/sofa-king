@@ -12,6 +12,7 @@
 // the random "salt" used to make it, which the server checks without needing the password again.
 
 const crypto = require('crypto');
+const { tidy } = require('./lyrics');
 
 const API_VERSION = '1.16.1';
 const CLIENT = 'SOFAKing';
@@ -198,7 +199,19 @@ function createSubsonic({ log = { debug() {} } } = {}) {
   // "now playing" and play counts.
   const scrobble = (server, id, submission) => call(server, 'scrobble', { id, submission: Boolean(submission), time: Date.now() }).catch(() => {});
 
-  return { normalize, connect, folders, searchAlbums, searchSongs, artistAlbums, album, recent, random, cover, stream, scrobble };
+  // A song's timed lyrics (OpenSubsonic's songLyrics: from its tags or a .lrc file beside it), as
+  // [{ t, text }] in seconds, or null. Servers without it say so with an error: also null.
+  async function lyrics(server, id) {
+    let r;
+    try { r = await call(server, 'getLyricsBySongId', { id }); } catch { return null; }
+    const all = (r.lyricsList && r.lyricsList.structuredLyrics) || [];
+    const timed = all.find((l) => l && l.synced && Array.isArray(l.line) && l.line.length);
+    if (!timed) return null;
+    const offset = Number(timed.offset) || 0; // (milliseconds; positive means the words come earlier)
+    return tidy(timed.line.map((l) => ({ t: Math.max(0, ((Number(l.start) || 0) - offset) / 1000), text: l.value })));
+  }
+
+  return { normalize, connect, folders, searchAlbums, searchSongs, artistAlbums, album, recent, random, cover, stream, scrobble, lyrics };
 }
 
 const sameName = (a, b) => String(a || '').toLowerCase().replace(/[^a-z0-9]+/g, '') === String(b || '').toLowerCase().replace(/[^a-z0-9]+/g, '');

@@ -511,6 +511,7 @@ function renderMusicSettings(st) {
   $('mu-visual-button').textContent = st.visualButton || '';
   $('mu-show-cover').classList.toggle('on', !st.show || st.show.cover !== false);
   $('mu-show-words').classList.toggle('on', !st.show || st.show.words !== false);
+  $('mu-show-lyrics').classList.toggle('on', !st.show || st.show.lyrics !== false);
   $('mu-use-jellyfin').classList.toggle('on', st.useJellyfin);
   $('mu-use-plex').classList.toggle('on', st.usePlex);
   $('mu-use-jellyfin').hidden = !st.jellyfin;
@@ -715,8 +716,8 @@ for (const k of ['unofficial', 'tribute', 'appears', 'related']) {
     if (r.ok) renderMusicSettings(r.ok);
   });
 }
-// Album art over the picture, and the song's details, while music plays.
-for (const k of ['cover', 'words']) {
+// Album art over the picture, the song's details, and lyrics, while music plays.
+for (const k of ['cover', 'words', 'lyrics']) {
   $(`mu-show-${k}`).addEventListener('click', async () => {
     const r = await tv.musicSetShow(k, !$(`mu-show-${k}`).classList.contains('on'));
     if (r.ok) renderMusicSettings(r.ok);

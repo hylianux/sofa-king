@@ -12,6 +12,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const visuals = require('./visuals');
 const { createControls } = require('./mpvcontrols');
+const { lineAt } = require('./lyrics');
 
 // Standard gamepad button numbers -> mpv's names for them.
 const MPV_BUTTON = {
@@ -352,7 +353,7 @@ function connect(socketPath, onMessage, watch = []) {
 // visual: for music and radio, the picture to show (visuals.js: 'cover', 'bars', … 'off'); null
 // for films. cover(index): a promise of the cover picture's path on disk for that entry, or null.
 // show: { cover, words } the album art over the picture, and the song's details (both on by default).
-function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, show: showStart = null, onShow, kind = 'video', links, appPad = true, padHint = null, colors = null, volume = null, onVolume, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
+function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, lyrics: lyricsFor, show: showStart = null, onShow, kind = 'video', links, appPad = true, padHint = null, colors = null, volume = null, onVolume, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
   setColors(colors); // (the theme's colours for the panels: Settings → Look)
   const dir = sharedDir(how.via);
   const id = `tv-overlay-${process.pid}-${Date.now()}`;
@@ -399,7 +400,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
   const ipc = connect(socketPath, (msg) => {
     started = true;
     if (msg.event === 'property-change') {
-      if (msg.name === 'time-pos' && typeof msg.data === 'number') state.position = msg.data;
+      if (msg.name === 'time-pos' && typeof msg.data === 'number') { state.position = msg.data; lyricsTick(); }
       else if (msg.name === 'pause') {
         const was = state.paused;
         state.paused = Boolean(msg.data);
@@ -437,6 +438,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
           state.duration = null;
           startLoading(current);
           visualFile(current);
+          lyricsFile(current);
           onFileStart(current);
         }
         return;
@@ -556,6 +558,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     const want = subLift.size > 0;
     if (want === lifted) return;
     lifted = want;
+    drawLyrics(true); // (the lyrics step aside while the controls are along the bottom)
     if (subBase == null) { const v = await ipc.ask(['get_property', 'sub-pos']); subBase = typeof v === 'number' ? v : 100; }
     ipc.send(['set_property', 'sub-pos', lifted ? Math.min(subBase, 74) : subBase]);
   }
@@ -581,8 +584,9 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
   let triggerTick = null;
   function showTrigger(on) {
     clearInterval(triggerTick); triggerTick = null;
-    if (!on) { hidePanel(HELP_ID); return; }
+    if (!on) { hidePanel(HELP_ID); drawLyrics(true); return; }
     hidePanel(TOAST_ID); hideSeek();
+    setTimeout(() => drawLyrics(true), 0); // (once triggerTick is set, below)
     const draw = () => showPanel(HELP_ID, (k) => triggerPanel(help, helpFooter, { title: state.title, kind, position: state.position, duration: kind === 'live' || kind === 'station' ? 0 : state.duration, chapters: state.chapters }, k), 0);
     draw();
     triggerTick = setInterval(draw, 1000);
@@ -611,7 +615,8 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
   // (visuals.js). Each file gets its cover when it arrives; a file with real pictures of its own
   // (a music video) is left alone.
   let visualNow = visual && visuals.visualIds.includes(visual) ? visual : null;
-  const show = { cover: true, words: true, ...(showStart || {}) };
+  const show = { cover: true, words: true, ...(lyricsFor ? { lyrics: true } : {}), ...(showStart || {}) };
+  if (!lyricsFor) delete show.lyrics;
   const graphOf = (p) => visuals.graphFor(visualNow, p, show.cover);
   const covers = new Map(); // entry index -> path or null
   let graphNow = '';
@@ -675,7 +680,11 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     if (onShow) onShow({ ...show });
     applyVisual();
     redrawCard();
-    showPanel(TOAST_ID, (k) => toastPanel([`${key === 'cover' ? 'Album art' : 'Song details'}: ${on ? 'on' : 'off'}`], k), 2500);
+    drawLyrics(true);
+    const name = { cover: 'Album art', words: 'Song details', lyrics: 'Lyrics' }[key];
+    // (Lyrics switched on for a song that has none: say so, rather than leave you waiting.)
+    const none = key === 'lyrics' && on && current != null && lyricsOf.has(current) && !lyricsOf.get(current);
+    showPanel(TOAST_ID, (k) => toastPanel([`${name}: ${on ? 'on' : 'off'}`, ...(none ? ['None found for this song'] : [])], k), 2500);
   }
 
   // ---- the card: what's playing (a station and its song, or a song, its artist and album), and
@@ -737,6 +746,68 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       for (const l of p.lines) { out.push(text(l, { x, y, an, fs: p.fs, w: p.w, a: p.a, font: p === parts[0] ? DISPLAY : FONT })); y += p.fs * 1.2; }
     }
     ipc.send({ name: 'osd-overlay', id: CARD_ID, format: 'ass-events', res_x: 1280, res_y: 720, data: out.join('\n') });
+  }
+
+  // ---- lyrics: the line being sung, big along the bottom, with the next one under it, dimmer.
+  // Each song's lyrics are asked for as it starts (lyrics.js); a song without timed lyrics shows
+  // none. Out of the way while the progress line, the menu or the trigger menu is up.
+  const LYRICS_ID = 68;
+  const lyricsOf = new Map(); // entry index -> { lines } or null (none); missing: still looking
+  let lyricLine = null; // index of the line on screen (-1: before the first)
+  let lyricShown = false;
+  let lyricK = 1; let lyricAnim = null;
+  function lyricsFile(i) {
+    lyricLine = null;
+    drawLyrics(true);
+    if (!lyricsFor || lyricsOf.has(i)) return;
+    Promise.resolve().then(() => lyricsFor(i)).catch(() => null).then((r) => {
+      lyricsOf.set(i, r && r.lines && r.lines.length ? r : null);
+      if (current === i) drawLyrics(true);
+    });
+  }
+  function lyricsTick() {
+    if (!lyricsFor || !show.lyrics || current == null) return;
+    const l = lyricsOf.get(current);
+    if (!l) return;
+    const at = lineAt(l.lines, state.position);
+    if (at === lyricLine) return;
+    lyricLine = at;
+    // (A new line comes up gently: from dim to full in about 160 ms.)
+    clearInterval(lyricAnim);
+    if (!motion) { lyricK = 1; drawLyrics(); return; }
+    lyricK = 0.35;
+    drawLyrics();
+    lyricAnim = setInterval(() => { lyricK = Math.min(1, lyricK + 0.22); drawLyrics(); if (lyricK >= 1) clearInterval(lyricAnim); }, 40);
+  }
+  function drawLyrics(again = false) {
+    const l = current != null ? lyricsOf.get(current) : null;
+    const hidden = finished || !l || !show.lyrics || subLift.size > 0 || triggerTick;
+    if (hidden) {
+      if (lyricShown) ipc.send({ name: 'osd-overlay', id: LYRICS_ID, format: 'none', data: '' });
+      lyricShown = false;
+      return;
+    }
+    if (again) lyricLine = lineAt(l.lines, state.position);
+    const now = lyricLine >= 0 ? l.lines[lyricLine].text : '';
+    // (The next line with words in it: a gap between verses shows only what's coming.)
+    const next = (l.lines.slice(lyricLine + 1).find((x) => x.text) || {}).text || '';
+    const out = [];
+    let y = 690;
+    if (next) {
+      const [ls, fs] = fitLines(next, 1080, 24, 18, 500, 1);
+      out.push(text(ls[0], { x: 640, y, an: 2, fs, w: 500, a: alpha(0x70, 1) }));
+      y -= fs * 1.25 + 6;
+    }
+    if (now) {
+      const [ls, fs] = fitLines(now, 1120, 38, 24, 700, 2);
+      for (const line of ls.slice().reverse()) {
+        out.push(text(line, { x: 640, y, an: 2, fs, w: 700, font: DISPLAY, a: alpha(0x00, lyricK) }));
+        y -= fs * 1.2;
+      }
+    }
+    if (!out.length) { if (lyricShown) ipc.send({ name: 'osd-overlay', id: LYRICS_ID, format: 'none', data: '' }); lyricShown = false; return; }
+    lyricShown = true;
+    ipc.send({ name: 'osd-overlay', id: LYRICS_ID, format: 'ass-events', res_x: 1280, res_y: 720, data: out.join('\n') });
   }
 
   // ---- the queue: every entry, the one playing ticked (mpv's menu → Queue)
@@ -833,6 +904,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     if (finished) return;
     finished = true;
     clearInterval(spin);
+    clearInterval(lyricAnim);
     for (const p of panels.values()) { clearInterval(p.anim); clearTimeout(p.hide); }
     if (controls) controls.stop();
     clearInterval(triggerTick);

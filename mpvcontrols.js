@@ -49,7 +49,8 @@ const MENU_ITEMS = {
 //   run(action)      for actions the player does itself: 'stop', 'skip', 'sound', 'visual', 'help'
 //   sounds, sound()  the speaker choices [{ value, name }] and the one in use; setSound(value)
 //   visuals, visual() the pictures [{ id, name }] (music only) and the one in use; setVisual(id)
-//   show(), setShow(key, on)  album art on top ('cover') and the song's details ('words'), on or off
+//   show(), setShow(key, on)  album art on top ('cover'), the song's details ('words') and its lyrics
+//                    ('lyrics', songs only), on or off
 //   queue()          music: every song in the queue [{ label, on, choose }] (null: one song)
 //   links()          promise of [{ name, url }] for the QR codes (or none)
 //   hideHelp()       the button panel goes while the menu's up
@@ -247,6 +248,7 @@ function createControls(opts) {
         const sh = opts.show();
         options.push({ label: `Album art on top: ${sh.cover ? 'on' : 'off'}`, on: false, gap: true, choose: () => opts.setShow('cover', !sh.cover) });
         options.push({ label: `Song details: ${sh.words ? 'on' : 'off'}`, on: false, choose: () => opts.setShow('words', !sh.words) });
+        if ('lyrics' in sh) options.push({ label: `Lyrics: ${sh.lyrics ? 'on' : 'off'}`, on: false, choose: () => opts.setShow('lyrics', !sh.lyrics) });
       }
     } else if (id === 'queue') {
       options = opts.queue();

@@ -38,6 +38,7 @@ const { setUpTrailers } = require('./trailers');
 const { createUpdater } = require('./updater');
 const { createSuggester, rememberIn } = require('./suggest');
 const { createLastfm, counts: lastfmCounts } = require('./lastfm');
+const { createLyrics } = require('./lyrics');
 const { createListenBrainz } = require('./listenbrainz');
 const VERSION = require('./package.json').version;
 
@@ -214,7 +215,7 @@ function loadConfig() {
     mpvSound: player.SOUND_CHOICES.some((c) => c.value === merged.mpvSound) ? merged.mpvSound : 'auto-safe',
     mpvVisual: visuals.visualIds.includes(merged.mpvVisual) ? merged.mpvVisual : 'cover',
     // Over the music's picture: the album art, and the song's details (Settings → Music → Pictures).
-    mpvShow: { cover: !(merged.mpvShow && merged.mpvShow.cover === false), words: !(merged.mpvShow && merged.mpvShow.words === false) },
+    mpvShow: { cover: !(merged.mpvShow && merged.mpvShow.cover === false), words: !(merged.mpvShow && merged.mpvShow.words === false), lyrics: !(merged.mpvShow && merged.mpvShow.lyrics === false) },
     gamescope: cleanGamescope(merged.gamescope),
     fullScreen: merged.fullScreen !== false, // the app fills the screen (unless started with --windowed)
     motion: merged.motion !== false, // animations (off: everything moves straight to where it's going)
@@ -2816,7 +2817,7 @@ function mpvMusic(how, urlOf) {
     onVisual: (id) => { CONFIG.mpvVisual = id; saveUserConfig({ mpvVisual: id }); },
     show: CONFIG.mpvShow,
     onShow: (show) => {
-      CONFIG.mpvShow = { cover: Boolean(show.cover), words: Boolean(show.words) };
+      CONFIG.mpvShow = { ...CONFIG.mpvShow, ...Object.fromEntries(['cover', 'words', 'lyrics'].filter((k) => k in show).map((k) => [k, Boolean(show[k])])) };
       saveUserConfig({ mpvShow: CONFIG.mpvShow });
       home?.webContents.send('music:changed', publicMusic()); // (Settings → Music follows)
     },
@@ -3561,6 +3562,14 @@ async function playQueue(queue, index, how, played) {
     ...mpvCommon(),
     ...mpvMusic(how, (i) => queue[i] && (queue[i].cover || queue[i].track.cover)),
     loadingText: (i) => `Loading ${queue[i] ? queue[i].track.title : ''}…`,
+    // Each song's timed lyrics: from its own server when it keeps them, else LRCLIB (lyrics.js).
+    lyrics: (i) => {
+      const q = queue[i];
+      if (!q) return null;
+      const t = q.track;
+      const own = sub(q) ? () => subsonic.lyrics(q.server, t.id) : q.server.type === 'plex' ? null : () => be(q.server).musicLyrics(q.server, t.id);
+      return lyricsFinder.find({ title: t.title, artist: t.artist || q.albumArtist, album: q.album || t.album, seconds: t.seconds }, own, `${q.server.id}|${t.id}`);
+    },
     log, logFile: mpvLogFile(how),
     autoplay: true,
     // Navidrome keeps "now playing" and play counts.
@@ -3645,9 +3654,9 @@ musicHandler('music:visual', (id) => {
   if (visuals.visualIds.includes(String(id))) { CONFIG.mpvVisual = String(id); saveUserConfig({ mpvVisual: CONFIG.mpvVisual }); }
   return publicMusic();
 });
-// Album art over the picture, and the song's details: on or off.
+// Album art over the picture, the song's details, and lyrics: on or off.
 musicHandler('music:show', (key, on) => {
-  if (['cover', 'words'].includes(String(key))) { CONFIG.mpvShow = { ...CONFIG.mpvShow, [key]: Boolean(on) }; saveUserConfig({ mpvShow: CONFIG.mpvShow }); }
+  if (['cover', 'words', 'lyrics'].includes(String(key))) { CONFIG.mpvShow = { ...CONFIG.mpvShow, [key]: Boolean(on) }; saveUserConfig({ mpvShow: CONFIG.mpvShow }); }
   return publicMusic();
 });
 musicHandler('music:add-server', async (url, user, password) => {
@@ -3694,6 +3703,7 @@ musicHandler('music:listenbrainz', async (name) => {
 });
 // ---- Last.fm scrobbling: signing in, on or off, signing out.
 const lastfm = createLastfm({ log });
+const lyricsFinder = createLyrics({ log });
 let lastfmSignIn = null; // { timer, until } while waiting for you to press Allow on Last.fm
 const lastfmAuth = () => ({ key: CONFIG.music.lastfmKey, secret: CONFIG.music.lastfm.secret, session: CONFIG.music.lastfm.session });
 

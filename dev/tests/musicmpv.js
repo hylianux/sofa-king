@@ -106,8 +106,8 @@ app.whenReady().then(async () => {
     await tap(A, 700);
     // (The pictures first, then the two switches.)
     const n = (await js('tv.musicSettings()')).ok.visuals.length;
-    for (let i = 0; i < n + 2; i++) await tap(DOWN, 150);
-    await tap(UP, 150); // (from the last, Song details, up to Album art on top)
+    for (let i = 0; i < n + 3; i++) await tap(DOWN, 150); // (to the last, Lyrics)
+    await tap(UP, 150); await tap(UP, 150); // (up past Song details to Album art on top)
     await shot('picture-list');
     await tap(A, 1500);
     check('Album art on top: off, and remembered', cfg().mpvShow && cfg().mpvShow.cover === false, JSON.stringify(cfg().mpvShow));
@@ -115,7 +115,8 @@ app.whenReady().then(async () => {
     check('…and the cover is gone from the picture', typeof graph === 'string' && !/overlay=x=150/.test(graph), String(graph).slice(-120));
     await wait(1200); await shot('no-cover');
     await tap(A, 700); // (still on Picture)
-    for (let i = 0; i < n + 2; i++) await tap(DOWN, 150); // (the last: Song details)
+    for (let i = 0; i < n + 3; i++) await tap(DOWN, 150); // (the last, Lyrics)
+    await tap(UP, 150); // (up to Song details)
     await tap(A, 1500);
     check('Song details: off, and remembered', cfg().mpvShow && cfg().mpvShow.words === false, JSON.stringify(cfg().mpvShow));
     await wait(1200); await shot('nothing-on-top');
