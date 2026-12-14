@@ -35,6 +35,7 @@ const ERRORS = {
   'bad-key': 'TMDB stopped accepting your saved key. Set a new one in Settings.',
   'not-a-key': 'That doesn\'t look like a TMDB key. Copy the API Read Access Token, the long one.',
   failed: 'Couldn\'t reach TMDB. Check your connection and try again.',
+  parental: 'Parental controls hide this title.',
 };
 
 // ------------------------------------------------------------ screens
@@ -53,7 +54,11 @@ const lessMotion = () => document.body.classList.contains('less-motion') || matc
 // Trailers on Home and on a title's page (see playTrailer); leaving the screen stops its one.
 const trailer = { how: 'muted', page: 'sound', wait: null, spots: { hero: { frame: null, giveUp: null, layer: null }, detail: { frame: null, giveUp: null, layer: null } } };
 const updateOffer = { pending: null }; // a new version waiting to be offered (see offerUpdate)
+// Screens that open from Settings without leaving it (typing, setups, questions).
+const SETTINGS_SIDE = new Set(['settings', 'ask', 'setup', 'slots', 'sure', 'qr', 'choose', 'update']);
 function show(name) {
+  // Leaving Settings locks it again (with parental controls on, the PIN opens it each time).
+  if (screen === 'settings' && !SETTINGS_SIDE.has(name)) tv.parentalLeftSettings();
   if (name !== 'home') stopTrailer('hero');
   if (name !== 'detail') stopTrailer('detail');
   for (const [key, node] of Object.entries(screens)) node.hidden = key !== name;
@@ -1098,7 +1103,7 @@ async function playJellyfin(serverId, item, say, { direct = false, choice = null
     : player === 'mpv' && appsState.mpv ? 'in mpv… stop it to come back here.' : '…';
   say(`Opening ${item.name}${choice && choice.label ? ` (${choice.label})` : ''} ${opening}`);
   const r = await tv.jfPlay(serverId, item.id, item.type, item.name, resume, choice);
-  if (r.error) say(r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t start that. Check the server is running and try again.');
+  if (r.error) say(r.error === 'busy' ? 'Something is already playing.' : r.error === 'parental' ? ERRORS.parental : 'Couldn\'t start that. Check the server is running and try again.');
   else if (r.ok.app === 'desktop' && !r.ok.shown) {
     say('Jellyfin Desktop is open, but couldn\'t jump to this title. Make sure it\'s signed in to the same server and account.');
   } else if (r.ok.app === 'web') say('');
@@ -1727,6 +1732,7 @@ async function saveKey(key) {
 }
 
 async function openSettings(opts) {
+  if (screen !== 'settings' && !(await tv.parentalNeed('settings'))) return;
   const overService = Boolean(opts && opts.overService === true);
   if (screen !== 'settings') go('settings');
   // A particular setting to go straight to (e.g. "Set up search" → the TMDB key's buttons).
@@ -1746,6 +1752,7 @@ async function openSettings(opts) {
   } else if (asked || !restoreSettingsPlace()) { if (!asked) setSettingsTab('general', { focus: false }); focusSettingsTab(); }
   refreshApps();
   refreshGamescope();
+  tv.parentalState().then(renderParental);
   renderServers((await tv.jfList()).ok || []);
   await refreshSettings();
   await checkClipboard({ focus: !asked || asked === 'general' });
@@ -3398,6 +3405,7 @@ function liveInfo(c) {
 async function playLive(shown, c) {
   toast(`Tuning in to ${c.name}…`, 4000);
   const r = await tv.livePlay(shown.map((x) => x.id), c.id);
+  if (r.error === 'parental') { toast(''); return; } // (the PIN wasn't given)
   if (r.error) {
     toast(r.error === 'no-mpv' ? 'Live TV plays in mpv. Install mpv (see Settings → Apps), then try again.'
       : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t start that channel.', 6000);
@@ -3621,6 +3629,7 @@ $('live-hide').addEventListener('click', async () => {
 //
 // The settings page is one long list of sections in the HTML; here it's split into tabs.
 
+const SETTINGS_TABS_PARENTAL = { id: 'parental', name: 'Parental controls', sections: ['Parental controls'] };
 const SETTINGS_TABS = [
   { id: 'general', name: 'General', sections: ['Search', 'More free services', 'Trakt'] },
   { id: 'look', name: 'Look', sections: ['Look', 'Advanced theming'] },
@@ -3630,6 +3639,7 @@ const SETTINGS_TABS = [
   { id: 'youtube', name: 'YouTube', sections: ['YouTube'] },
   { id: 'apps', name: 'Apps', sections: ['Apps'] },
   { id: 'controller', name: 'Controller', sections: ['Controller'] },
+  SETTINGS_TABS_PARENTAL,
   { id: 'advanced', name: 'Advanced', sections: ['Advanced'], menu: true }, // (menu: the section menu shows even with one section)
   { id: 'developer', name: 'Developer', sections: ['Developer'] },
 ];
@@ -5640,3 +5650,71 @@ function scalePreview() {
 }
 window.addEventListener('resize', () => { if (screen === 'settings') scalePreview(); });
 document.addEventListener('focusin', () => { if (screen === 'settings' && settingsTab === 'look') requestAnimationFrame(updatePreview); });
+
+// ------------------------------------------------------------ parental controls
+
+// Main asks for the PIN (Settings, a website, live TV, radio): typed here, checked there.
+const PIN_FOR = { settings: 'Settings is locked.', web: 'Websites and other apps are locked.', live: 'Live TV is locked.', radio: 'Radio is locked.' };
+tv.onParentalAsk(async ({ what }) => {
+  let hint = `${PIN_FOR[what] || 'That\'s locked.'} Type the parental controls PIN.`;
+  for (;;) {
+    const pin = await askFor({ eyebrow: 'Parental controls', label: 'PIN', hint, secret: true, phone: false });
+    const r = await tv.parentalAnswer(pin ? pin : null);
+    if (r === 'wrong') { hint = 'That isn\'t the PIN. Try again.'; continue; }
+    if (r === 'wait') { await tv.parentalAnswer(null); toast('Too many wrong tries. Wait a minute, then try again.', 6000); }
+    return;
+  }
+});
+
+// A new PIN, typed twice: the digits, or null.
+async function choosePin() {
+  const pin = await askFor({ eyebrow: 'Parental controls', label: 'Choose a PIN', hint: '4 to 8 digits. You\'ll need it for Settings, websites, live TV and radio.', secret: true, phone: false });
+  if (pin == null) return null;
+  if (!/^\d{4,8}$/.test(pin)) { toast('A PIN is 4 to 8 digits.', 5000); return null; }
+  const again = await askFor({ eyebrow: 'Parental controls', label: 'The same PIN again', hint: 'To be sure it\'s the one you meant.', secret: true, phone: false });
+  if (again == null) return null;
+  if (again !== pin) { toast('Those weren\'t the same. Nothing was changed.', 5000); return null; }
+  return pin;
+}
+
+function renderParental(st) {
+  if (!st) return;
+  parentalSt = st;
+  $('pc-on').classList.toggle('on', st.on);
+  for (const b of $('pc-level').children) b.classList.toggle('chosen', b.dataset.level === st.level);
+  const level = (st.levels.find((l) => l.id === st.level) || {}).name || '';
+  $('pc-status').textContent = !st.on ? 'Off.'
+    : st.pausedUntil ? `Paused until ${new Date(st.pausedUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}: everything shows, nothing asks for the PIN.`
+      : `On, for ${level.toLowerCase()}.`;
+  $('pc-more').hidden = !st.on;
+  $('pc-pause').textContent = st.pausedUntil ? 'Turn back on now' : 'Pause for 2 hours';
+}
+let parentalSt = null;
+async function parentalSet(patch, focusId) {
+  const r = await tv.parentalSet(patch);
+  if (r.error) toast(r.error === 'bad-pin' ? 'A PIN is 4 to 8 digits.' : 'Couldn\'t change that.', 5000);
+  else renderParental(r.ok);
+  if (focusId) focusLater(`#${focusId}`);
+}
+$('pc-on').addEventListener('click', async () => {
+  if (parentalSt && parentalSt.on) return parentalSet({ on: false }, 'pc-on');
+  const pin = parentalSt && parentalSt.hasPin ? null : await choosePin();
+  if (!(parentalSt && parentalSt.hasPin) && !pin) return focusLater('#pc-on');
+  parentalSet(pin ? { pin, on: true } : { on: true }, 'pc-on');
+});
+$('pc-level').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-level]');
+  if (b) parentalSet({ level: b.dataset.level }, `pc-level [data-level="${b.dataset.level}"]`);
+});
+$('pc-pause').addEventListener('click', () => parentalSet({ pause: parentalSt && parentalSt.pausedUntil ? 0 : 120 }, 'pc-pause'));
+$('pc-pin').addEventListener('click', async () => {
+  const pin = await choosePin();
+  if (pin) { await parentalSet({ pin }, 'pc-pin'); toast('The new PIN is saved.', 3000); } else focusLater('#pc-pin');
+});
+// Switched on or off, a new level, or paused: Home's rows and the music pages show what now suits.
+tv.onParentalChanged((st) => {
+  renderParental(st);
+  if (typeof musicState !== 'undefined') musicState.loaded = false;
+  loadRows();
+});
+tv.parentalState().then(renderParental);

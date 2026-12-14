@@ -67,6 +67,7 @@ The code's layout, the tests and how releases are made are in [For developers](d
 | [Live TV](docs/live-tv.md) | Channel lists, guides, and Live TV from Jellyfin |
 | [Music and radio](docs/music.md) | Artists and albums, your music servers, Last.fm scrobbling, internet radio |
 | [YouTube](docs/youtube.md) | YouTube for TV, VacuumTube, and the ad, SponsorBlock and dislike extras |
+| [Parental controls](docs/parental.md) | A PIN for Settings, websites, live TV and radio; films and shows by age rating |
 | [Typing](docs/typing.md) | The on-screen keyboard, suggestions, and typing on your phone |
 | [Themes](docs/themes.md) | Layouts, moods, colours, fonts, sounds, effects and backgrounds ([making your own](themes/README.md)) |
 | [Tips and troubleshooting](docs/tips.md) | Steam, TV remotes, video quality, and the log |

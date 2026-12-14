@@ -402,6 +402,27 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
     return best ? best.key : null;
   }
 
+  // A title's US rating (a film's certificate, a show's content rating), for parental controls:
+  // '' when there isn't one. Not kept in the cache above (parental.js keeps its own).
+  async function certification(kind, id) {
+    const key = getKey();
+    if (!key) throw Object.assign(new Error('No TMDB key'), { code: 'no-key' });
+    if (kind === 'movie') {
+      const r = await request(`/movie/${Number(id)}/release_dates`, {}, key);
+      const us = (r.results || []).find((x) => x.iso_3166_1 === 'US');
+      const dates = (us && us.release_dates) || [];
+      // Cinema release first (type 3), then any with a certificate.
+      const pick = dates.find((x) => x.type === 3 && x.certification) || dates.find((x) => x.certification);
+      return pick ? pick.certification : '';
+    }
+    if (kind === 'tv') {
+      const r = await request(`/tv/${Number(id)}/content_ratings`, {}, key);
+      const us = (r.results || []).find((x) => x.iso_3166_1 === 'US');
+      return (us && us.rating) || '';
+    }
+    return '';
+  }
+
   async function details(kind, id) {
     if (kind !== 'movie' && kind !== 'tv') throw Object.assign(new Error('Bad kind'), { code: 'failed' });
     const d = await get(`/${kind}/${id}`, { language: 'en-US', append_to_response: 'watch/providers,credits,external_ids,videos' });
@@ -528,7 +549,7 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
     return out.slice(0, 24);
   }
 
-  return { search, searchPage, person, details, moreLike, home, page, genreList, genreArt, seasonEpisodes, cards, validate, reset: () => cache.clear() };
+  return { search, searchPage, person, details, certification, moreLike, home, page, genreList, genreArt, seasonEpisodes, cards, validate, reset: () => cache.clear() };
 }
 
 module.exports = { createTmdb };

@@ -120,7 +120,7 @@ function createSubsonic({ log = { debug() {} } } = {}) {
     artists: [...new Set([...(a.artists || []), ...(a.albumArtists || [])].map((x) => x.name).filter(Boolean))],
     year: a.year ? String(a.year) : '', cover: a.coverArt ? `jfimg://${encodeURIComponent(server.id)}/Items/${encodeURIComponent(a.coverArt)}/Images/Primary` : '',
     releaseTypes: (a.releaseTypes || []).map((t) => String(t).toLowerCase()), compilation: Boolean(a.isCompilation), mbid: a.musicBrainzId || '',
-    songs: a.songCount || 0, version: a.version || '',
+    songs: a.songCount || 0, version: a.version || '', explicit: a.explicitStatus === 'explicit',
   });
 
   async function searchAlbums(server, query, count = 30) {
@@ -153,7 +153,7 @@ function createSubsonic({ log = { debug() {} } } = {}) {
     return {
       ...albumOf(server, a),
       tracks: (a.song || []).map((s) => ({
-        id: String(s.id), title: s.title || '', artist: s.artist || '', n: s.track || 0, disc: s.discNumber || 0, seconds: s.duration || 0,
+        id: String(s.id), title: s.title || '', artist: s.artist || '', n: s.track || 0, disc: s.discNumber || 0, seconds: s.duration || 0, explicit: s.explicitStatus === 'explicit',
       })),
     };
   }
@@ -164,7 +164,7 @@ function createSubsonic({ log = { debug() {} } } = {}) {
     for (const folder of folderIds(server)) {
       const r = await call(server, 'search3', { query, songCount: count, albumCount: 0, artistCount: 0, musicFolderId: folder });
       out.push(...((r.searchResult3 && r.searchResult3.song) || []).map((s) => ({
-        id: String(s.id), title: s.title || '', artist: s.artist || '', album: s.album || '', seconds: s.duration || 0,
+        id: String(s.id), title: s.title || '', artist: s.artist || '', album: s.album || '', seconds: s.duration || 0, explicit: s.explicitStatus === 'explicit',
         cover: s.coverArt ? `jfimg://${encodeURIComponent(server.id)}/Items/${encodeURIComponent(s.coverArt)}/Images/Primary` : '',
       })));
     }
@@ -181,7 +181,7 @@ function createSubsonic({ log = { debug() {} } } = {}) {
       out.artists.push(...(res.artist || []).map((a) => ({ kind: 'artist', name: a.name || '', picture: pic(a.coverArt), serverId: server.id })));
       out.albums.push(...(res.album || []).map((a) => albumOf(server, a)));
       out.songs.push(...(res.song || []).map((x) => ({
-        id: String(x.id), title: x.title || '', artist: x.artist || x.displayArtist || '', album: x.album || '', seconds: x.duration || 0, cover: pic(x.coverArt),
+        id: String(x.id), title: x.title || '', artist: x.artist || x.displayArtist || '', album: x.album || '', seconds: x.duration || 0, cover: pic(x.coverArt), explicit: x.explicitStatus === 'explicit',
       })));
     }
     return out;

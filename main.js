@@ -39,6 +39,7 @@ const { createUpdater } = require('./updater');
 const { createSuggester, rememberIn } = require('./suggest');
 const { createLastfm, counts: lastfmCounts } = require('./lastfm');
 const { createLyrics } = require('./lyrics');
+const { createParental, cleanParental, goodPin, LEVELS: PARENTAL_LEVELS, LEVEL_NAMES } = require('./parental');
 const { createListenBrainz } = require('./listenbrainz');
 const VERSION = require('./package.json').version;
 
@@ -78,7 +79,7 @@ const log = createLogger({
         CONFIG.plex && CONFIG.plex.accountToken, ...((CONFIG.plex && CONFIG.plex.servers) || []).map((s) => s.token),
         ...((CONFIG.music && CONFIG.music.servers) || []).map((s) => s.token), CONFIG.music && CONFIG.music.lastfmKey,
         CONFIG.music && CONFIG.music.lastfm && CONFIG.music.lastfm.secret, CONFIG.music && CONFIG.music.lastfm && CONFIG.music.lastfm.session,
-        CONFIG.music && CONFIG.music.lbScrobble && CONFIG.music.lbScrobble.token].filter(Boolean);
+        CONFIG.music && CONFIG.music.lbScrobble && CONFIG.music.lbScrobble.token, CONFIG.parental && CONFIG.parental.hash].filter(Boolean);
     } catch {
       return []; // too early: settings not read yet
     }
@@ -225,6 +226,7 @@ function loadConfig() {
     // automatic (as for 1080p on bigger screens, as they are on smaller ones), else { w, h }.
     drawSize: cleanDrawSize(merged.drawSize),
     saver: cleanSaver(merged.saver), // the screen saver (Settings → General → Screen; ui/saver.js)
+    parental: cleanParental(merged.parental), // parental controls (parental.js): on, level, the PIN's hash
     kbConfirm: merged.kbConfirm !== false, // "are you sure?" before sending or cancelling typing (on by default)
     appPaths: merged.appPaths && typeof merged.appPaths === 'object' ? merged.appPaths : {},
     layout: typeof merged.layout === 'string' ? merged.layout
@@ -372,6 +374,88 @@ let CONFIG = {
 };
 
 const tmdb = createTmdb({ getKey: () => CONFIG.tmdbKey, getRegion: () => CONFIG.region, services: SERVICES, stores: STORES });
+
+// ---------------------------------------------------------------- parental controls
+//
+// With them on, the PIN is asked before Settings, websites (not YouTube: that's left to its child
+// accounts), other apps, live TV and radio; and every list of films and shows only has what suits
+// the level (see parental.js). Asking happens on the home page: main sends parental:ask, and waits.
+const parental = createParental({
+  getConfig: () => CONFIG.parental, saveConfig: () => saveUserConfig({ parental: CONFIG.parental }), tmdb, userData: app.getPath('userData'), log,
+});
+let settingsUnlocked = false; // the PIN was given for Settings (until you leave Settings)
+let webUnlocked = false; // the PIN was given for a website (until you're back on Home)
+let pinAsk = null; // { resolve, what } while the home page asks for the PIN
+const isYouTubeDef = (def) => Boolean(def && (def.tvPage || def.id === 'youtube' || def.id === 'youtube-music'));
+// Resolves true when it may go ahead: controls off or paused, already unlocked, or the right PIN.
+function needPin(what) {
+  if (!parental.active() || settingsUnlocked || (what === 'web' && webUnlocked)) return Promise.resolve(true);
+  if (!home) return Promise.resolve(false);
+  if (pinAsk) pinAsk.resolve(false);
+  if (activeView() !== home && what !== 'settings') goHome(); // (Settings from the menu: main brings the page up itself)
+  return new Promise((resolve) => {
+    pinAsk = { resolve, what };
+    home.webContents.send('parental:ask', { what });
+  });
+}
+// The home page's answer: a PIN ('ok', 'wrong' or 'wait'), or null when you gave up.
+ipcMain.handle('parental:answer', (event, pin) => {
+  if (!fromHome(event) || !pinAsk) return 'gone';
+  const ask = pinAsk;
+  if (pin == null) { pinAsk = null; ask.resolve(false); return 'cancelled'; }
+  const r = parental.check(String(pin));
+  if (r !== 'ok') return r;
+  pinAsk = null;
+  if (ask.what === 'settings') settingsUnlocked = true;
+  if (ask.what === 'web') webUnlocked = true;
+  log.debug(`[parental] PIN given for ${ask.what}`);
+  ask.resolve(true);
+  return 'ok';
+});
+ipcMain.handle('parental:need', (event, what) => (fromHome(event) ? needPin(what === 'settings' ? 'settings' : 'web') : false));
+ipcMain.on('parental:left-settings', (event) => { if (fromHome(event)) settingsUnlocked = false; });
+const parentalBlocked = () => Object.assign(new Error('parental'), { code: 'parental' });
+// A film or episode on your server: its own rating, else its film's or show's on TMDB.
+async function serverItemAllowed(server, item) {
+  if (!parental.active()) return true;
+  let ref = item.tmdbId ? { kind: item.type === 'Series' || item.type === 'Episode' ? 'tv' : 'movie', id: item.tmdbId } : null;
+  if (!item.rating && item.seriesId) {
+    try { const sr = await be(server).getItem(server, item.seriesId); ref = sr.tmdbId ? { kind: 'tv', id: sr.tmdbId } : null; if (sr.rating) item = { ...item, rating: sr.rating }; } catch { /* TMDB's then */ }
+  }
+  return parental.titleAllowed({ kind: 'jf', item, tmdb: ref });
+}
+function parentalState() {
+  const p = CONFIG.parental;
+  return {
+    on: p.on, level: p.level, hasPin: Boolean(p.hash), pausedUntil: p.pausedUntil > Date.now() ? p.pausedUntil : 0,
+    levels: Object.keys(PARENTAL_LEVELS).map((id) => ({ id, name: LEVEL_NAMES[id] })),
+  };
+}
+const mayChangeParental = () => !parental.active() || settingsUnlocked;
+const parentalChanged = () => { home?.webContents.send('parental:changed', parentalState()); return parentalState(); };
+ipcMain.handle('parental:state', (event) => (fromHome(event) ? parentalState() : null));
+// Switching on for the first time sets the PIN; changing anything later happens in Settings,
+// which the PIN already opened.
+ipcMain.handle('parental:set', (event, patch) => {
+  if (!fromHome(event) || !patch || typeof patch !== 'object') return { error: 'failed' };
+  if (!mayChangeParental()) return { error: 'locked' };
+  const p = CONFIG.parental;
+  if (patch.pin !== undefined) {
+    if (!goodPin(patch.pin)) return { error: 'bad-pin' };
+    parental.setPin(String(patch.pin));
+  }
+  if (patch.level !== undefined && PARENTAL_LEVELS[patch.level]) p.level = patch.level;
+  if (patch.on !== undefined) {
+    if (patch.on && !p.hash) return { error: 'no-pin' };
+    p.on = Boolean(patch.on);
+    if (p.on) settingsUnlocked = true; // (you're in Settings: it stays open until you leave)
+    p.pausedUntil = 0;
+  }
+  if (patch.pause !== undefined) p.pausedUntil = patch.pause ? Date.now() + Math.max(1, Math.min(12 * 60, Number(patch.pause) || 120)) * 60 * 1000 : 0;
+  saveUserConfig({ parental: p });
+  log.debug(`[parental] ${p.on ? `on (${p.level})` : 'off'}${p.pausedUntil > Date.now() ? ', paused' : ''}`);
+  return { ok: parentalChanged() };
+});
 let watchmode = null; // made once the config folder is known (it keeps a cache there)
 const trakt = createTrakt({
   getAuth: () => CONFIG.trakt,
@@ -805,6 +889,10 @@ const youtubeElsewhere = () => CONFIG.youtube.open !== 'website';
 function openService(id, query) {
   const def = typeof id === 'object' ? id : findPage(id);
   if (!def) return;
+  if (parental.active() && !isYouTubeDef(def) && !settingsUnlocked && !webUnlocked) {
+    needPin('web').then((ok) => { if (ok) openService(def, query); });
+    return;
+  }
   const url = query && def.searchUrl ? def.searchUrl.replace('{q}', encodeURIComponent(query)) : def.url;
   log.debug('[web] opening', def.id, url);
 
@@ -887,6 +975,7 @@ function closeService(keepWindow = false) {
 
 function goHome() {
   homeOverService = false;
+  webUnlocked = false;
   lastPlace = 'menu';
   closeService();
   home.setVisible(true);
@@ -1431,7 +1520,7 @@ function tmdbHandler(channel, fn) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (!fromHome(event)) return { error: 'failed' };
     try {
-      return { ok: await fn(...args) };
+      return { ok: await parental.filter(await fn(...args)) };
     } catch (err) {
       if (!err.code) console.error(`[tmdb] ${channel}:`, err.message);
       return { error: err.code || 'failed' };
@@ -1469,6 +1558,7 @@ tmdbHandler('tmdb:search-page', (query, page) => tmdb.searchPage(String(query).s
 tmdbHandler('tmdb:person', (id) => tmdb.person(Number(id)));
 tmdbHandler('tmdb:more-like', (kind, id) => tmdb.moreLike(String(kind), Number(id)));
 tmdbHandler('tmdb:details', async (kind, id) => {
+  if (parental.active() && !(await parental.titleAllowed({ kind: String(kind), id: Number(id) }))) throw parentalBlocked();
   const d = await tmdb.details(String(kind), Number(id));
   if (CONFIG.watchmodeKey) {
     try { mergeWatchmode(d, await watchmode.sources(d.kind, d.id)); } catch (err) { d.watchmodeError = err.code || 'failed'; }
@@ -1890,13 +1980,13 @@ async function jellyfinRows() {
 ipcMain.handle('browse:home', async (event) => {
   if (!fromHome(event)) return { error: 'failed' };
   const jfRows = await jellyfinRows().catch(() => []);
-  if (!CONFIG.tmdbKey) return { ok: { rows: jfRows, tmdbError: 'no-key' } };
+  if (!CONFIG.tmdbKey) return { ok: await parental.filter({ rows: jfRows, tmdbError: 'no-key' }) };
   try {
     const [tRows, tmdbRows] = await Promise.all([traktRows().catch(() => []), seeds().then((x) => tmdb.home(x))]);
-    return { ok: { rows: [...jfRows, ...tRows, ...tmdbRows] } };
+    return { ok: await parental.filter({ rows: [...jfRows, ...tRows, ...tmdbRows] }) };
   } catch (err) {
     if (!err.code) console.error('[browse] home:', err.message);
-    return { ok: { rows: jfRows, tmdbError: err.code || 'failed' } };
+    return { ok: await parental.filter({ rows: jfRows, tmdbError: err.code || 'failed' }) };
   }
 });
 
@@ -1913,9 +2003,9 @@ ipcMain.handle('browse:page', async (event, spec, n) => {
         start: (page - 1) * LIBRARY_PAGE, limit: LIBRARY_PAGE,
         letter: typeof spec.letter === 'string' ? spec.letter : null,
       });
-      return { ok: { items: r.items.map((it) => jfCard(server, it)), more: r.more } };
+      return { ok: await parental.filter({ items: r.items.map((it) => jfCard(server, it)), more: r.more }) };
     }
-    return { ok: await tmdb.page(spec, page, spec.source === 'inspired' ? await seeds() : []) };
+    return { ok: await parental.filter(await tmdb.page(spec, page, spec.source === 'inspired' ? await seeds() : [])) };
   } catch (err) {
     if (!err.code) console.error('[browse] page:', err.message);
     return { error: err.code || 'failed' };
@@ -2313,6 +2403,7 @@ function stepBack() {
 // come straight back, say so, and run fallback (YouTube's website instead of VacuumTube, say).
 async function handOff(id, args = [], fallback = null) {
   if (externalApp) return { error: 'busy' };
+  if (id !== 'vacuumtube' && !(await needPin('web'))) return { error: 'parental' };
   const onFailed = () => {
     if (externalApp !== id) return;
     stepBack();
@@ -3298,6 +3389,7 @@ ipcMain.handle('mpvb:reset', (event) => {
 jfHandler('jf:play', async (serverId, itemId, itemType, name, resume, picked) => {
   const server = serverFor(serverId);
   itemId = String(itemId);
+  if (parental.active() && !(await serverItemAllowed(server, await be(server).getItem(server, itemId)))) throw parentalBlocked();
   // (A version or sound track picked on the title's page: only mpv can be told which.)
   const choice = picked && typeof picked === 'object' ? {
     sourceId: typeof picked.sourceId === 'string' && picked.sourceId.length < 200 ? picked.sourceId : undefined,
@@ -3376,7 +3468,7 @@ function noteLinks(links) { for (const l of links || []) musicLinks.add(l.url); 
 function musicHandler(channel, fn) {
   ipcMain.handle(channel, async (event, ...args) => {
     if (!fromHome(event)) return { error: 'failed' };
-    try { return { ok: await fn(...args) }; } catch (err) {
+    try { return { ok: await parental.filter(await fn(...args)) }; } catch (err) {
       if (!err.code) console.error(`[music] ${channel}:`, err.message);
       return { error: err.code || 'failed' };
     }
@@ -3515,7 +3607,7 @@ async function searchServers(q) {
     const { server: _s, ...song } = x;
     foundSongs.set(SONG_KEY(x.server.id, x.id), { serverId: x.server.id, song });
     if (foundSongs.size > 3000) foundSongs.delete(foundSongs.keys().next().value);
-    return { kind: 'song', serverId: x.server.id, serverName: x.server.name, id: x.id, title: x.title, artist: x.artist, album: x.album, seconds: x.seconds, cover: x.cover };
+    return { kind: 'song', serverId: x.server.id, serverName: x.server.name, id: x.id, title: x.title, artist: x.artist, album: x.album, seconds: x.seconds, cover: x.cover, explicit: Boolean(x.explicit) };
   });
   const albums = ranked(got.albums, (x) => fit(x.title, [x.artist, ...(x.artists || [])]), 30);
   for (const a of albums) delete a.tracks;
@@ -3543,7 +3635,8 @@ musicHandler('music:search-servers', (q) => {
 // Play found songs, in order, from wherever each one is.
 musicHandler('music:play-songs', async (list, start) => {
   const queue = (Array.isArray(list) ? list : []).slice(0, 300).map((x) => foundSongs.get(SONG_KEY(String(x && x.serverId), String(x && x.id))))
-    .filter(Boolean).map((f) => { const server = musicServers().find((s) => s.id === f.serverId); return server ? { server, track: f.song } : null; }).filter(Boolean);
+    .filter(Boolean).filter((f) => !(parental.active() && f.song.explicit))
+    .map((f) => { const server = musicServers().find((s) => s.id === f.serverId); return server ? { server, track: f.song } : null; }).filter(Boolean);
   if (!queue.length) throw Object.assign(new Error('empty'), { code: 'empty' });
   const how = await apps.locate('mpv');
   if (!how) throw Object.assign(new Error('no mpv'), { code: 'no-mpv' });
@@ -3576,6 +3669,7 @@ musicHandler('music:server-album', (serverId, itemId) => musicBe(musicServerFor(
 musicHandler('music:play', async (serverId, itemId, start) => {
   const server = musicServerFor(String(serverId));
   const al = await musicBe(server).album(String(itemId));
+  if (parental.active()) al.tracks = al.tracks.filter((t) => !t.explicit);
   if (!al.tracks.length) throw Object.assign(new Error('empty'), { code: 'empty' });
   const how = await apps.locate('mpv');
   if (!how) throw Object.assign(new Error('no mpv'), { code: 'no-mpv' });
@@ -4032,6 +4126,7 @@ musicHandler('radio:remove', (id) => {
   return radioState();
 });
 musicHandler('radio:play', async (list, index) => {
+  if (!(await needPin('radio'))) throw parentalBlocked();
   const stations = (Array.isArray(list) ? list : []).slice(0, 300).map(cleanStation).filter(Boolean);
   if (!stations.length) throw Object.assign(new Error('nothing'), { code: 'failed' });
   const how = await apps.locate('mpv');
@@ -4481,6 +4576,7 @@ ipcMain.handle('live:on-air', (event, title) => {
 
 ipcMain.handle('live:play', async (event, ids, startId) => {
   if (!fromHome(event) || !Array.isArray(ids)) return { error: 'failed' };
+  if (!(await needPin('live'))) return { error: 'parental' };
   try { return await playLive(ids.map(String), String(startId)); } catch (err) { return { error: err.code || 'failed' }; }
 });
 

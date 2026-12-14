@@ -151,13 +151,13 @@ function createMusic({ getRegion = () => 'US', getServices = () => null, log = {
   const fromDeezerAlbum = (a) => ({
     kind: 'album', deezerId: a.id, title: a.title, artist: (a.artist && a.artist.name) || '', year: year(a.release_date),
     type: { album: 'Album', ep: 'EP', single: 'Single', compile: 'Compilation' }[a.record_type] || '', cover: a.cover_big || a.cover_medium || '',
-    deezerLink: a.link || '',
+    deezerLink: a.link || '', explicit: a.explicit_lyrics === true,
   });
   const fromDeezerArtist = (a) => ({ kind: 'artist', deezerId: a.id, name: a.name, picture: a.picture_big || a.picture_medium || '', fans: a.nb_fan || 0 });
   const fromDeezerTrack = (t) => ({
     kind: 'song', deezerId: t.id, title: t.title, artist: (t.artist && t.artist.name) || '', album: (t.album && t.album.title) || '',
     albumDeezerId: t.album && t.album.id, cover: (t.album && (t.album.cover_big || t.album.cover_medium)) || '', seconds: t.duration || 0,
-    deezerLink: t.link || '',
+    deezerLink: t.link || '', explicit: t.explicit_lyrics === true,
   });
 
   // ---------------------------------------------------------------- search

@@ -208,6 +208,14 @@ if (location.protocol === 'file:') {
     onRemoteKey: listen('remote:key'),
     onPhoneConnected: listen('phone:connected'),
     onOpenSettings: listen('open-settings'),
+    // Parental controls: the PIN asked for here when main needs it, and Settings → Parental controls.
+    onParentalAsk: listen('parental:ask'),
+    onParentalChanged: listen('parental:changed'),
+    parentalAnswer: (pin) => ipcRenderer.invoke('parental:answer', pin == null ? null : String(pin).slice(0, 16)),
+    parentalNeed: (what) => ipcRenderer.invoke('parental:need', String(what || '')),
+    parentalLeftSettings: () => ipcRenderer.send('parental:left-settings'),
+    parentalState: () => ipcRenderer.invoke('parental:state'),
+    parentalSet: (patch) => ipcRenderer.invoke('parental:set', { ...plain(patch, ['level', 'pin', 'pause']), ...(patch && typeof patch.on === 'boolean' ? { on: patch.on } : {}) }),
 
     // other apps and Jellyfin (home page)
     apps: (again) => ipcRenderer.invoke('apps:status', Boolean(again)),

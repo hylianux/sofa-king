@@ -947,6 +947,7 @@ async function playStation(list, index) {
   if (!st) return;
   toast(`Tuning in to ${st.name}…`, 3000);
   const r = await tv.radioPlay(list, index);
+  if (r.error === 'parental') { toast(''); return; } // (the PIN wasn't given)
   if (r.error) toast(r.error === 'no-mpv' ? 'Radio plays in mpv. Install it from your package manager (Settings → Apps shows whether it\'s found).' : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t play that station.', 6000);
 }
 

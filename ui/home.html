@@ -892,6 +892,26 @@
       </button>
       <p class="fine">On: any button opens a menu along the bottom (playhead, subtitles, QR codes and more). Hold L2 or R2 for the trigger menu: it shows the buttons above, and they work while it's held (▲ ▼ change the volume). Press both together to lock them on without holding. Off: mpv reads the controller itself, and the buttons above work straight away.</p>
 
+      <h2 class="section-title" data-group="Parental controls">Parental controls</h2>
+      <p class="lede">A PIN for Settings, websites and other apps, live TV and radio, and only films and shows that suit the age you pick. YouTube isn't covered: use a child account on YouTube itself.</p>
+      <p class="status" id="pc-status"></p>
+      <button class="pill toggle" data-nav id="pc-on">
+        <span>Parental controls</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <div id="pc-more" hidden>
+        <p class="sub-label">Who's watching</p>
+        <div class="segmented" id="pc-level">
+          <button class="pill" data-nav data-level="kids">Young children</button>
+          <button class="pill" data-nav data-level="teens">Early teens</button>
+        </div>
+        <p class="fine">Young children: G and PG films; TV-Y, TV-Y7 and TV-G shows. Early teens: films up to PG-13, shows up to TV-14. These are the US ratings, from your server or TMDB; anything without one is hidden. Music marked explicit is hidden too.</p>
+        <div class="actions">
+          <button class="pill" data-nav id="pc-pause">Pause for 2 hours</button>
+          <button class="pill quiet" data-nav id="pc-pin">Change the PIN</button>
+        </div>
+        <p class="fine">Pausing shows everything and asks for nothing until the time's up. Forgot the PIN? Close the app, open config.json in ~/.config/sofa-king and take out the "parental" part.</p>
+      </div>
+
       <h2 class="section-title" data-group="Debug logging">Developer</h2>
       <p class="lede">The app keeps a log of what it does: handy when something doesn't work. Passwords, keys and sign-ins are never written to it.</p>
       <button class="pill toggle" data-nav id="dev-debug">

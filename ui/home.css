@@ -1931,7 +1931,8 @@ body.less-motion .extra-pic, body.less-motion .extra:focus .extra-pic { transiti
 body.less-motion .m-art, body.less-motion .card:focus .m-art { transition: none; transform: none; }
 /* (The switches here are a list: not the whole width, so the grow on focus fits.) */
 .s-panel[data-tab="youtube"] .toggle, .s-panel[data-tab="music"] .toggle,
-.s-panel[data-tab="advanced"] .toggle, .s-panel[data-tab="developer"] .toggle { max-width: 46rem; }
+.s-panel[data-tab="advanced"] .toggle, .s-panel[data-tab="developer"] .toggle,
+.s-panel[data-tab="parental"] .toggle { max-width: 46rem; }
 
 /* Radio: a list of stations, each with its ☆ (like Live TV's channels). */
 #screen-radio { padding: 3.5rem 5rem 2rem; }

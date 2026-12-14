@@ -130,6 +130,7 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
       sortName: it.titleSort || it.title || '',
       tmdbId: tmdbOf(it),
       imdbId: ((it.Guid || []).map((g) => /^imdb:\/\/(tt\d+)/.exec(g.id || '')).find(Boolean) || [])[1] || null,
+      rating: it.contentRating || null, // (for parental controls)
       // Which item's picture: a show's for its episodes.
       poster: ep ? (it.grandparentRatingKey ? String(it.grandparentRatingKey) : null) : String(it.ratingKey),
       partKey: part ? part.key : null,

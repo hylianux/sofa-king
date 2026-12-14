@@ -254,6 +254,7 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
       sortName: it.SortName || it.Name || '',
       tmdbId: Number((it.ProviderIds || {}).Tmdb || (it.ProviderIds || {}).tmdb) || null,
       imdbId: /^tt\d+$/.test((it.ProviderIds || {}).Imdb || '') ? it.ProviderIds.Imdb : null,
+      rating: it.OfficialRating || null, // (for parental controls)
       // Which item's poster to show: a show's poster for its episodes.
       poster: it.Type === 'Episode'
         ? (it.SeriesPrimaryImageTag && it.SeriesId ? it.SeriesId : null)
