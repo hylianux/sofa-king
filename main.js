@@ -3345,11 +3345,12 @@ const musicBe = (server) => (server.type === 'subsonic'
   ? {
     albums: (q) => subsonic.searchAlbums(server, q.title), artistAlbums: (name) => subsonic.artistAlbums(server, name), album: (id) => subsonic.album(server, id),
     recent: () => subsonic.recent(server), songs: (title) => subsonic.searchSongs(server, title), random: () => subsonic.random(server),
+    find: (q) => subsonic.find(server, q),
   }
   : {
     albums: (q) => be(server).musicAlbums(server, q), artistAlbums: (name) => be(server).musicAlbums(server, { artist: name }),
     album: (id) => be(server).musicAlbum(server, id), recent: () => be(server).musicRecent(server), songs: (title) => be(server).musicSongs(server, title),
-    random: () => be(server).musicRandom(server),
+    random: () => be(server).musicRandom(server), find: (q) => be(server).musicFind(server, q),
   });
 const musicServerFor = (id) => {
   const server = musicServers().find((s) => s.id === id);
@@ -3450,6 +3451,91 @@ musicHandler('music:find-songs', async (list) => {
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
   return out;
+});
+// Searching your servers from the Search screen. People type a song and its artist together
+// ("Marigold Nirvana"), and most servers only match names, so the words are also tried split in
+// two ("Marigold" + "Nirvana"); what comes back is kept when its name and artist cover every word,
+// or when it has exactly one of the halves as its name (every song called Marigold).
+const SEARCH_WORDS = 6;
+const SEARCH_WAIT = 6000;
+const serverSearches = new Map(); // query -> { at, ready }
+const wordsOf = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+  .replace(/&/g, ' and ').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const covers = (have, want) => want.every((w) => have.some((h) => h.startsWith(w)));
+function searchPieces(q) {
+  const words = q.split(/\s+/).filter(Boolean).slice(0, SEARCH_WORDS);
+  const pieces = [words.join(' ')];
+  for (let k = 1; k < words.length; k++) pieces.push(words.slice(0, k).join(' '), words.slice(k).join(' '));
+  return [...new Set(pieces)];
+}
+async function searchServers(q) {
+  const want = wordsOf(q);
+  const pieces = searchPieces(q);
+  const halves = new Set(pieces.slice(1).map((p) => wordsOf(p).join(' ')));
+  const whole = want.join(' ');
+  const got = { artists: [], albums: [], songs: [] };
+  const seen = new Set();
+  const asks = musicServers().map(async (server) => {
+    const b = musicBe(server);
+    for (let i = 0; i < pieces.length; i += 3) {
+      const r = await Promise.allSettled(pieces.slice(i, i + 3).map((p) => b.find(p)));
+      for (const x of r) {
+        if (x.status !== 'fulfilled') { log.debug(`[music] search on ${server.name}: ${x.reason && (x.reason.code || x.reason.message)}`); continue; }
+        for (const kind of ['artists', 'albums', 'songs']) {
+          for (const it of x.value[kind] || []) {
+            const key = `${kind}|${server.id}|${it.itemId || it.id || it.name}`;
+            if (seen.has(key)) continue;
+            seen.add(key);
+            got[kind].push(kind === 'songs' ? { ...it, server } : it);
+          }
+        }
+      }
+    }
+  });
+  // A slow server doesn't hold the rest up: whatever has come back by then is shown.
+  let timer;
+  await Promise.race([Promise.allSettled(asks), new Promise((ok) => { timer = setTimeout(ok, SEARCH_WAIT); })]);
+  clearTimeout(timer);
+  // How well each one fits: 3 = its name is one half and the artist the other (or the whole
+  // thing), 2 = name and artist cover every word, 1 = the same name as one half.
+  const fit = (name, artists) => {
+    const n = wordsOf(name).join(' ');
+    const by = artists.flatMap(wordsOf);
+    if (n === whole) return 3;
+    if (halves.has(n) && covers([...wordsOf(name), ...by], want)) return 3;
+    if (covers([...wordsOf(name), ...by], want)) return 2;
+    return halves.has(n) ? 1 : 0;
+  };
+  const ranked = (list, score, max) => list.map((x) => [score(x), x]).filter(([n]) => n > 0)
+    .sort((a, b) => b[0] - a[0]).slice(0, max).map(([, x]) => x);
+  const songs = ranked(got.songs, (x) => fit(x.title, [x.artist]), 60).map((x) => {
+    const { server: _s, ...song } = x;
+    foundSongs.set(SONG_KEY(x.server.id, x.id), { serverId: x.server.id, song });
+    if (foundSongs.size > 3000) foundSongs.delete(foundSongs.keys().next().value);
+    return { kind: 'song', serverId: x.server.id, serverName: x.server.name, id: x.id, title: x.title, artist: x.artist, album: x.album, seconds: x.seconds, cover: x.cover };
+  });
+  const albums = ranked(got.albums, (x) => fit(x.title, [x.artist, ...(x.artists || [])]), 30);
+  for (const a of albums) delete a.tracks;
+  // One card per artist: their page gathers every server's albums anyway.
+  const byName = new Map();
+  for (const a of ranked(got.artists, (x) => (covers(wordsOf(x.name), want) ? 2 : halves.has(wordsOf(x.name).join(' ')) ? 1 : 0), 40)) {
+    const k = wordsOf(a.name).join(' ');
+    const had = byName.get(k);
+    if (!had) byName.set(k, { kind: 'artist', name: a.name, picture: a.picture, mine: true });
+    else if (!had.picture && a.picture) had.picture = a.picture;
+  }
+  return { artists: [...byName.values()].slice(0, 12), albums, songs };
+}
+musicHandler('music:search-servers', (q) => {
+  const query = String(q || '').trim().slice(0, 100);
+  if (query.length < 2 || !musicServers().length) return { artists: [], albums: [], songs: [] };
+  const have = serverSearches.get(query);
+  if (have && Date.now() - have.at < 60_000) return have.ready;
+  const ready = searchServers(query);
+  serverSearches.set(query, { at: Date.now(), ready });
+  ready.catch(() => serverSearches.delete(query));
+  if (serverSearches.size > 30) serverSearches.delete(serverSearches.keys().next().value);
+  return ready;
 });
 // Play found songs, in order, from wherever each one is.
 musicHandler('music:play-songs', async (list, start) => {

@@ -171,6 +171,22 @@ function createSubsonic({ log = { debug() {} } } = {}) {
     return out;
   }
 
+  // The search screen: artists, albums and songs matching some words, in one ask per folder.
+  async function find(server, query) {
+    const out = { artists: [], albums: [], songs: [] };
+    const pic = (id) => (id ? `jfimg://${encodeURIComponent(server.id)}/Items/${encodeURIComponent(id)}/Images/Primary` : '');
+    for (const folder of folderIds(server)) {
+      const r = await call(server, 'search3', { query, artistCount: 10, albumCount: 20, songCount: 30, musicFolderId: folder });
+      const res = r.searchResult3 || {};
+      out.artists.push(...(res.artist || []).map((a) => ({ kind: 'artist', name: a.name || '', picture: pic(a.coverArt), serverId: server.id })));
+      out.albums.push(...(res.album || []).map((a) => albumOf(server, a)));
+      out.songs.push(...(res.song || []).map((x) => ({
+        id: String(x.id), title: x.title || '', artist: x.artist || x.displayArtist || '', album: x.album || '', seconds: x.duration || 0, cover: pic(x.coverArt),
+      })));
+    }
+    return out;
+  }
+
   async function recent(server, size = 30) {
     const out = [];
     for (const folder of folderIds(server)) {
@@ -211,7 +227,7 @@ function createSubsonic({ log = { debug() {} } } = {}) {
     return tidy(timed.line.map((l) => ({ t: Math.max(0, ((Number(l.start) || 0) - offset) / 1000), text: l.value })));
   }
 
-  return { normalize, connect, folders, searchAlbums, searchSongs, artistAlbums, album, recent, random, cover, stream, scrobble, lyrics };
+  return { normalize, connect, folders, searchAlbums, searchSongs, find, artistAlbums, album, recent, random, cover, stream, scrobble, lyrics };
 }
 
 const sameName = (a, b) => String(a || '').toLowerCase().replace(/[^a-z0-9]+/g, '') === String(b || '').toLowerCase().replace(/[^a-z0-9]+/g, '');

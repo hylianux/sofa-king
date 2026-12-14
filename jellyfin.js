@@ -686,6 +686,20 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
       cover: x.AlbumId && x.AlbumPrimaryImageTag ? `jfimg://${encodeURIComponent(server.id)}/Items/${encodeURIComponent(x.AlbumId)}/Images/Primary?fillHeight=500&quality=85` : '',
     }));
   }
+  // The search screen: artists, albums and songs whose names match some words.
+  async function musicFind(server, query) {
+    const pic = (id) => `jfimg://${encodeURIComponent(server.id)}/Items/${encodeURIComponent(id)}/Images/Primary?fillHeight=500&quality=85`;
+    const [a, b, songs] = await Promise.all([
+      itemsQuery(server, { searchTerm: query, includeItemTypes: 'MusicArtist', recursive: 'true', limit: '10' }),
+      itemsQuery(server, { searchTerm: query, includeItemTypes: 'MusicAlbum', recursive: 'true', fields: ALBUM_FIELDS, limit: '20' }),
+      musicSongs(server, query, 30),
+    ]);
+    return {
+      artists: ((a && a.Items) || []).map((x) => ({ kind: 'artist', name: x.Name || '', picture: x.ImageTags && x.ImageTags.Primary ? pic(x.Id) : '', serverId: server.id })),
+      albums: ((b && b.Items) || []).map((it) => albumOf(server, it)),
+      songs,
+    };
+  }
   async function musicRecent(server, limit = 30) {
     const r = await itemsQuery(server, { includeItemTypes: 'MusicAlbum', recursive: 'true', fields: ALBUM_FIELDS, sortBy: 'DateCreated', sortOrder: 'Descending', limit: String(limit) });
     return ((r && r.Items) || []).map((it) => albumOf(server, it));
@@ -708,7 +722,7 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
   }
 
   return {
-    musicAlbums, musicAlbum, musicRecent, musicRandom, musicSongs, musicLyrics,
+    musicAlbums, musicAlbum, musicRecent, musicRandom, musicSongs, musicFind, musicLyrics,
     normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find,
     showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report, extras,
     allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,

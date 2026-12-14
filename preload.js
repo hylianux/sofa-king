@@ -36,6 +36,7 @@ if (location.protocol === 'file:') {
 
     // music (home page)
     musicSearch: (q) => ipcRenderer.invoke('music:search', String(q || '')),
+    musicSearchServers: (q) => ipcRenderer.invoke('music:search-servers', String(q || '')),
     musicCharts: () => ipcRenderer.invoke('music:charts'),
     musicArtist: (spec) => ipcRenderer.invoke('music:artist', plain(spec, ['name', 'mbid', 'deezerId'])),
     musicExtra: (mbid, which) => ipcRenderer.invoke('music:extra', String(mbid || ''), String(which || '')),

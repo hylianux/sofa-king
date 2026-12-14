@@ -32,11 +32,11 @@ function musicArt(src, label, round = false) {
   return box;
 }
 
-function musicCard(item, { onServers = false } = {}) {
+function musicCard(item, { onServers = false, server = false } = {}) {
   const artist = item.kind === 'artist';
   const sub = artist ? 'Artist'
     : item.kind === 'playlist' ? (item.date ? `Made ${item.date}` : 'Playlist')
-    : item.kind === 'song' ? [item.artist, item.album].filter(Boolean).join(' · ')
+    : item.kind === 'song' ? [item.artist, item.album, server ? item.serverName : ''].filter(Boolean).join(' · ')
       : [item.artist, item.year, item.serverId ? '' : item.type].filter(Boolean).join(' · ');
   const art = musicArt(artist ? item.picture : item.cover, artist ? item.name : item.title, artist);
   if (onServers) art.append(el('span', { class: 'm-mine', title: 'On your servers', textContent: '●' }));
@@ -49,11 +49,12 @@ function musicCard(item, { onServers = false } = {}) {
   return card;
 }
 
-const musicKey = (item) => [item.kind, item.mbid || '', item.deezerId || '', item.serverId || '', item.itemId || '', item.name || item.title || ''].join('|');
+const musicKey = (item) => [item.kind, item.mbid || '', item.deezerId || '', item.serverId || '', item.itemId || item.id || '', item.name || item.title || ''].join('|');
 
 function openMusicItem(item) {
   if (item.kind === 'artist') return openArtist(item);
   if (item.kind === 'playlist') return openPlaylist(item);
+  if (item.kind === 'song' && item.serverId) return playServerSong(item);
   if (item.kind === 'song') return openAlbum({ deezerId: item.albumDeezerId, title: item.album, artist: item.artist, song: item.title });
   return openAlbum(item);
 }
@@ -111,13 +112,17 @@ $('open-music-search').addEventListener('click', () => openSearch({ music: true 
 
 // ------------------------------------------------------------ search (the Search screen, music mode)
 
+// The catalogue's artists, albums and songs, and under "On your servers" what your own servers
+// have: songs there play straight away (every copy is listed: each album it's on, each server).
 async function runMusicSearch() {
   const q = search.query.trim();
   const seq = ++search.seq;
-  const res = await tv.musicSearch(q);
+  const [res, mine] = await Promise.all([tv.musicSearch(q), tv.musicSearchServers(q)]);
   if (seq !== search.seq || !search.music) return;
   $('results-message').hidden = true;
-  if (res.error) {
+  const yours = mine.ok || { artists: [], albums: [], songs: [] };
+  const yourTotal = yours.artists.length + yours.albums.length + yours.songs.length;
+  if (res.error && !yourTotal) {
     $('results').replaceChildren();
     $('results-label').textContent = 'Search';
     $('results-message-text').textContent = res.error === 'unreachable' ? 'The music catalogue isn\'t answering. Check your internet connection.' : ERRORS.failed;
@@ -125,21 +130,36 @@ async function runMusicSearch() {
     $('results-message').hidden = false;
     return;
   }
-  const { artists, albums, songs } = res.ok;
-  const total = artists.length + albums.length + songs.length;
+  const { artists, albums, songs } = res.ok || { artists: [], albums: [], songs: [] };
+  const total = artists.length + albums.length + songs.length + yourTotal;
   $('results-label').textContent = total ? `Results for “${q}”` : `Nothing found for “${q}”`;
   const list = $('results');
   list.replaceChildren();
   list.scrollTop = 0;
   let i = 0;
-  for (const [title, items] of [['Artists', artists], ['Albums', albums], ['Songs', songs]]) {
+  const manyServers = new Set(yours.songs.map((x) => x.serverId)).size > 1;
+  const groups = [
+    ['Songs on your servers', yours.songs, { onServers: true, server: manyServers }],
+    ['Albums on your servers', yours.albums, { onServers: true }],
+    ['Artists on your servers', yours.artists, { onServers: true }],
+    ['Artists', artists], ['Albums', albums], ['Songs', songs],
+  ];
+  for (const [title, items, how] of groups) {
     if (!items.length) continue;
     list.append(el('h3', { class: 'results-head', textContent: title }));
-    for (const it of items) { const c = musicCard(it); c.style.setProperty('--i', String(i++)); list.append(c); }
+    for (const it of items) { const c = musicCard(it, how); c.style.setProperty('--i', String(i++)); list.append(c); }
   }
   // Their names for the suggestions above the keys.
-  searchSugg.titles = [...artists.map((a) => a.name), ...albums.map((a) => a.title), ...songs.map((x) => x.title)];
+  searchSugg.titles = [...new Set([...yours.songs.map((x) => x.title), ...yours.artists.map((a) => a.name), ...artists.map((a) => a.name), ...albums.map((a) => a.title), ...songs.map((x) => x.title)])];
   searchSuggestSoon(0);
+}
+
+// A song found on your servers: it plays at once.
+function playServerSong(item) {
+  toast(`Playing ${item.title}…`, 3000);
+  tv.musicPlaySongs([{ serverId: item.serverId, id: item.id }], 0).then((r) => {
+    if (r.error) toast(r.error === 'no-mpv' ? 'Playing music needs mpv. Install it from your package manager (Settings → Apps shows whether it\'s found).' : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t play that song from your server.', 6000);
+  });
 }
 
 // ------------------------------------------------------------ an artist's page

@@ -473,6 +473,19 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
     }));
     return out;
   }
+  // The search screen: artists, albums and songs whose names match some words.
+  async function musicFind(server, query) {
+    const libs = await sections(server, 'artist');
+    const artists = [];
+    await Promise.all(libs.map(async (d) => {
+      const r = await get(server, `/library/sections/${d.key}/all`, { type: '8', title: query, 'X-Plex-Container-Start': '0', 'X-Plex-Container-Size': '10' }).catch(() => null);
+      artists.push(...(mc(r).Metadata || []).map((x) => ({
+        kind: 'artist', name: x.title || '', picture: x.thumb ? `jfimg://${encodeURIComponent(server.id)}/Items/${encodeURIComponent(x.ratingKey)}/Images/Primary` : '', serverId: server.id,
+      })));
+    }));
+    const [albums, songs] = await Promise.all([musicAlbums(server, { title: query }, 20), musicSongs(server, query, 30)]);
+    return { artists, albums, songs };
+  }
   async function musicRecent(server, limit = 30) {
     const libs = await sections(server, 'artist');
     const out = [];
@@ -509,7 +522,7 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
   return {
     pinStart, pinCheck, account, servers, reconnect, find, getItem, seasons, episodes, allEpisodes, nextUp, seriesTmdbId,
     musicRandom, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras,
-    headers, musicAlbums, musicAlbum, musicRecent, musicSongs,
+    headers, musicAlbums, musicAlbum, musicRecent, musicSongs, musicFind,
   };
 }
 
