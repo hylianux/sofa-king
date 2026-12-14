@@ -107,7 +107,7 @@ app.whenReady().then(async () => {
     say('marked as on your servers:', await js("[...document.querySelectorAll('#ar-shelves .m-mine')].map(m=>m.closest('.card').querySelector('.name').textContent).join(' | ')"));
     say('related artists:', await js("[...document.querySelectorAll('[data-shelf=\"related\"] .name')].slice(0, 5).map(n=>n.textContent).join(', ')"));
     say('appears on:', await js("[...document.querySelectorAll('[data-shelf=\"appears\"] .name')].length"), 'albums');
-    say('only on your servers:', await js("[...document.querySelectorAll('[data-shelf=\"yours-only\"] .name')].map(n=>n.textContent).join(' | ')"));
+    say('only on your servers:', await js("[...document.querySelectorAll('[data-shelf^=\"yours-\"] .name')].map(n=>n.textContent).join(' | ')"));
     say('kazoo tribute with the tributes:', await js("[...document.querySelectorAll('[data-shelf=\"tribute\"] .name')].some(n=>/Kazoo/.test(n.textContent))"));
     // Moving down through the shelves: always onto the next shelf, never sideways.
     const path1 = [];
@@ -129,7 +129,7 @@ app.whenReady().then(async () => {
     say('play with a bad server id:', JSON.stringify(played));
 
     // An unofficial album opened from the pretend server only.
-    await js("openAlbum({ kind: 'album', title: 'Basement Tapes Nobody Has', artist: 'Nirvana', serverId: JSON.parse(JSON.stringify(document.querySelector('[data-shelf=\"yours-only\"] .card') ? 'from-shelf' : 'none')) })");
+    await js("openAlbum({ kind: 'album', title: 'Basement Tapes Nobody Has', artist: 'Nirvana', serverId: JSON.parse(JSON.stringify(document.querySelector('[data-shelf^=\"yours-\"] .card') ? 'from-shelf' : 'none')) })");
     await wait(300);
     const sid = (await js("tv.musicSettings()")).ok.servers[0].id;
     await js(`openAlbum({ kind: 'album', title: 'Basement Tapes Nobody Has', artist: 'Nirvana', serverId: '${sid}', itemId: 'al-3' })`);

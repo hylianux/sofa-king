@@ -190,7 +190,7 @@ async function openArtist(item) {
   }
   const a = res.ok;
   $('ar-name').textContent = a.name;
-  $('ar-about').textContent = a.about;
+  $('ar-about').textContent = a.offline ? 'The music catalogue isn\'t answering, so this is what your servers have.' : a.about;
   if (a.picture) {
     $('ar-picture').replaceChildren(musicArt(a.picture, a.name, true));
     $('ar-backdrop').style.backgroundImage = `url("${a.picture}")`;
@@ -240,8 +240,15 @@ async function openArtist(item) {
     const left = lib.filter((x) => !used.has(x));
     const own = left.filter((x) => !x.credited);
     const credited = left.filter((x) => x.credited);
-    shelves.querySelector('[data-shelf="yours-only"]')?.remove();
-    if (own.length) shelves.append(shelf('Only on your servers', own, { id: 'yours-only' }));
+    for (const old of shelves.querySelectorAll('[data-shelf^="yours-"]')) old.remove();
+    const kinds = new Map(YOUR_KINDS.map(([k]) => [k, []]));
+    for (const x of own) kinds.get(releaseKind(x)).push(x);
+    // When the catalogue has shelves, these are "only on your servers"; otherwise they're the page.
+    const lead = a.shelves.length ? 'Only on your servers: ' : '';
+    for (const [k, title] of YOUR_KINDS) {
+      const items = kinds.get(k);
+      if (items.length) shelves.append(shelf(lead ? `${lead}${title.toLowerCase()}` : title, items, { id: `yours-${k}` }));
+    }
     return credited;
   };
   let credited = placeLibrary();
@@ -273,7 +280,7 @@ async function openArtist(item) {
     const title = { unofficial: 'Unofficial', 'unofficial-live': 'Unofficial live recordings', tribute: 'Tributes and covers', appears: 'Appears on' }[which];
     if (screen !== 'artist' || seq !== musicState.artistSeq) return;
     const ghost = shelfLoading(title, 5);
-    const yoursOnly = shelves.querySelector('[data-shelf="yours-only"]');
+    const yoursOnly = shelves.querySelector('[data-shelf^="yours-"]');
     shelves.insertBefore(ghost, yoursOnly);
     const r = await tv.musicExtra(a.mbid, which);
     if (screen !== 'artist' || seq !== musicState.artistSeq) return;
@@ -291,8 +298,32 @@ async function openArtist(item) {
     credited = placeLibrary();
   }
   // Tributes switched off: albums crediting them still have a place.
-  if (!showShelf('tribute') && credited.length) shelves.insertBefore(shelf('Credits them', credited, { id: 'tribute' }), shelves.querySelector('[data-shelf="yours-only"]'));
+  if (!showShelf('tribute') && credited.length) shelves.insertBefore(shelf('Credits them', credited, { id: 'tribute' }), shelves.querySelector('[data-shelf^="yours-"]'));
   await relatedShelf(a, shelves, seq);
+}
+
+// Your own albums, sorted the way your tags say (OpenSubsonic's release types, which come from the
+// RELEASETYPE tag, or Plex's album kind); without tags, words in the title ("Live at…", "Demos",
+// "- EP"), else an album. A live compilation counts as live: the first kind here that fits wins.
+const YOUR_KINDS = [
+  ['album', 'Albums'], ['ep', 'EPs'], ['single', 'Singles'], ['live', 'Live'], ['compilation', 'Compilations'],
+  ['soundtrack', 'Soundtracks'], ['remix', 'Remixes'], ['demo', 'Demos'], ['bootleg', 'Bootlegs'], ['other', 'Other releases'],
+];
+const KIND_ORDER = ['bootleg', 'demo', 'live', 'soundtrack', 'remix', 'compilation', 'ep', 'single', 'album'];
+const KIND_WORDS = [
+  ['bootleg', /\bbootlegs?\b/], ['demo', /\bdemos?\b/], ['live', /\b(live|unplugged)\b/], ['soundtrack', /\b(soundtrack|ost)\b/],
+  ['remix', /\bremix(es)?\b/], ['compilation', /\b(best of|greatest hits|collection|anthology)\b/], ['ep', /(\s-\s|[([])\s*ep\s*[)\]]?$|\bep$/], ['single', /(\s-\s|[([])\s*single\s*[)\]]?$/],
+];
+const KIND_ALIASES = { 'dj-mix': 'remix', mixtape: 'compilation', 'mixtape/street': 'compilation', 'spokenword': 'other', 'audiobook': 'other', interview: 'other', 'audio drama': 'other', broadcast: 'other' };
+function releaseKind(x) {
+  const tags = (x.releaseTypes || []).map((t) => KIND_ALIASES[t] || t);
+  const k = KIND_ORDER.find((t) => tags.includes(t));
+  if (k) return k;
+  if (x.compilation) return 'compilation';
+  const title = String(x.title || '').toLowerCase();
+  const w = KIND_WORDS.find(([, re]) => re.test(title));
+  if (w) return w[0];
+  return tags.includes('other') ? 'other' : 'album';
 }
 
 // Artists like this one, last on the page.

@@ -3396,10 +3396,13 @@ musicHandler('music:charts', async () => {
 // (the page sorts those in: see home.js).
 musicHandler('music:artist', async (spec) => {
   const s = spec && typeof spec === 'object' ? spec : {};
-  const [a, library] = await Promise.all([
-    music.artist({ name: s.name ? String(s.name) : '', mbid: s.mbid ? String(s.mbid) : null, deezerId: s.deezerId ? Number(s.deezerId) : null }),
+  const [found, library] = await Promise.all([
+    music.artist({ name: s.name ? String(s.name) : '', mbid: s.mbid ? String(s.mbid) : null, deezerId: s.deezerId ? Number(s.deezerId) : null }).then((x) => ({ x }), (err) => ({ err })),
     s.name ? fromEachServer((b) => b.artistAlbums(String(s.name))) : [],
   ]);
+  // An artist the catalogue doesn't know (or can't be reached): their page is what your servers have.
+  if (found.err && !library.length) throw found.err;
+  const a = found.err ? { name: String(s.name), about: '', picture: '', mbid: null, shelves: [], offline: found.err.code === 'unreachable' } : found.x;
   const more = !s.name && a.name ? await fromEachServer((b) => b.artistAlbums(a.name)) : [];
   a.library = [...library, ...more].map((x) => ({ ...x, norm: normTitle(x.title), credited: normTitle(x.artist) !== normTitle(a.name) }));
   return a;
