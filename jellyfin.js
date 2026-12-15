@@ -151,6 +151,11 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
     return ready;
   }
 
+  // Is this TMDB title on the server, by its TMDB id alone? (For search's "your services" filter.)
+  async function hasTmdb(server, kind, tmdbId) {
+    return (await idIndex(server)).has(`${kind === 'tv' ? 'tv' : 'movie'}:${tmdbId}`);
+  }
+
   // Is this TMDB title in this server's libraries? Matches the TMDB id, or failing that name + year.
   async function findOn(server, { kind, tmdbId, title, year }) {
     const r = await itemsQuery(server, {
@@ -743,7 +748,7 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
 
   return {
     musicAlbums, musicAlbum, musicRecent, musicRandom, musicSongs, musicFind, musicLyrics, musicLibrary,
-    normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find,
+    normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find, hasTmdb,
     showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report, extras,
     allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,
   };

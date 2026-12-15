@@ -143,6 +143,7 @@ if (location.protocol === 'file:') {
     setTasteRows: (on) => ipcRenderer.invoke('ui:set-taste-rows', on === true),
     setMyServices: (ids) => ipcRenderer.invoke('ui:set-my-services', Array.isArray(ids) ? ids.map(String) : []),
     setOnlyMine: (on) => ipcRenderer.invoke('ui:set-only-mine', on === true),
+    setSearchMine: (on) => ipcRenderer.invoke('ui:set-search-mine', on === true),
     setDrawSize: (size) => ipcRenderer.invoke('ui:set-draw-size', size && { w: Number(size.w), h: Number(size.h) }),
     setSaver: (patch) => ipcRenderer.invoke('ui:set-saver', { ...(patch && 'on' in patch ? { on: Boolean(patch.on) } : {}), ...(patch && 'minutes' in patch ? { minutes: Number(patch.minutes) } : {}) }),
     saverFront: () => ipcRenderer.invoke('saver:front'),

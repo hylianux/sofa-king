@@ -272,7 +272,12 @@
     </div>
 
     <div class="results-pane">
-      <p class="eyebrow" id="results-label">Type to search</p>
+      <div class="results-top">
+        <p class="eyebrow" id="results-label">Type to search</p>
+        <button class="pill toggle search-mine on" data-nav id="search-mine">
+          <span>Only what's on your services</span><span class="switch" aria-hidden="true"></span>
+        </button>
+      </div>
       <div class="results" id="results"></div>
       <div class="message" id="results-message" hidden>
         <p id="results-message-text"></p>

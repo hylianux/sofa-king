@@ -6,7 +6,8 @@ const { app, BaseWindow, session } = require('electron');
 const UD = path.join(__dirname, 'out', 'userdata-searchnav');
 fs.rmSync(UD, { recursive: true, force: true }); fs.mkdirSync(UD, { recursive: true });
 app.setPath('userData', UD);
-fs.writeFileSync(path.join(UD, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(UD, 'config.json'), JSON.stringify({ searchMine: false, // (search's "only your services" filter off: these pretend titles stream nowhere)
+
   tmdbKey: 'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJnb29kZ29vZGdvb2QifQ.c2lnbmF0dXJlc2lnbmF0dXJl',
   jellyfinServers: [{ id: 'srv-living-room', name: 'Living Room', url: 'http://localhost:8096', userId: 'user-1', userName: 'hylianux', token: 'tok-123' }],
   live: { iptvOrgAsked: true },

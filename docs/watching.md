@@ -14,6 +14,10 @@ A title's page plays the whole trailer, with sound, as soon as it opens: in a bo
 
 Results update as you type: films, shows and people. Pick a person to see what else they're in. More results load as you go down the list.
 
+After the titles named after what you typed comes **About “…”**: films and shows about it, such as documentaries about a person. TMDB can't search descriptions, so these come from its topic tags (a tag must hold every word you typed: *ted bundy*, not just *ted*); those whose description mentions it come first, then the most popular. Titles already found by name aren't repeated.
+
+**Only what's on your services** (beside the heading, on to start) leaves out films and series you can't stream on your services, a free one, or your own server; the heading says how many. See [Your streaming services](getting-started.md#your-streaming-services).
+
 Your live TV channels are searched too: **Live channels** whose names match, and **On your live channels** for programmes in the next two days whose titles match. Choosing one tunes in (a programme that hasn't started yet says when it does).
 
 A title's page shows where you can watch it:
@@ -28,7 +32,7 @@ A title's page shows where you can watch it:
 - **Cast & crew:** the cast first, the stars at the front in the order they're billed, then the creator, directors and writers at the end.
 - **More like this**, at the bottom: the rest of its series first (for a film that's part of one), then more from the same studio when it's a small one (Rankin/Bass, say: Rudolph next to *Santa Claus Is Comin' to Town*), taken in turn with what TMDB recommends to people who liked it. A card from the series or the studio says so under its year. Choose one to open its page; B comes back to the title you were on.
 
-Pressing a service opens its own search for the title. Which services you have is set in `services.json`.
+Pressing a service opens its own search for the title. Your services (Settings → Setup → Your services) come first; ones you don't have come after, dimmer. The services the app knows are in `services.json`.
 
 ## Using websites with a controller
 

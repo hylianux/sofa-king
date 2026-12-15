@@ -163,6 +163,13 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
     return ready;
   }
 
+  // Is this TMDB title on the server, by its TMDB id alone? (For search's "your services" filter.)
+  async function hasTmdb(server, kind, tmdbId) {
+    const type = kind === 'tv' ? 'show' : 'movie';
+    const libs = await sections(server, type);
+    return libs.length ? (await idIndex(server, type, libs)).has(Number(tmdbId)) : false;
+  }
+
   // Is this TMDB title on this server? The TMDB id, or failing that name + year.
   async function findOn(server, { kind, tmdbId, title, year }) {
     const type = kind === 'tv' ? 'show' : 'movie';
@@ -554,7 +561,7 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
   };
 
   return {
-    pinStart, pinCheck, account, servers, reconnect, find, getItem, seasons, episodes, allEpisodes, nextUp, seriesTmdbId,
+    pinStart, pinCheck, account, servers, reconnect, find, hasTmdb, getItem, seasons, episodes, allEpisodes, nextUp, seriesTmdbId,
     musicRandom, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras,
     headers, musicAlbums, musicAlbum, musicRecent, musicSongs, musicFind, musicLibrary,
   };

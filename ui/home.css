@@ -2082,3 +2082,12 @@ body.less-motion .saver-slide.shown .saver-blur, body.less-motion .saver-slide.s
 .my-services { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; max-width: 52rem; }
 .my-services .toggle { width: auto; margin: 0; min-width: 0; }
 .my-services .toggle + .toggle { margin-top: 0; }
+
+/* A title's page: a service you don't have (Settings → Setup → Your services), after yours and quieter. */
+.watch-btn.not-yours:not(:focus) { opacity: 0.6; }
+
+/* Search: the results' heading, with "Only what's on your services" beside it (not for music). */
+.results-top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.9rem; }
+.results-top .eyebrow { margin: 0; min-width: 0; }
+.search-mine { width: auto; flex: none; gap: 1rem; padding: 0.45rem 0.9rem; font-size: 0.9rem; }
+#screen-search.music .search-mine { display: none; }

@@ -265,6 +265,7 @@ function loadConfig() {
     // so all of them count. Free services always count.
     myServices: Array.isArray(merged.myServices) ? merged.myServices.filter((id) => SERVICES.some((s) => s.id === id && !s.free)) : null,
     onlyMine: merged.onlyMine !== false, // a genre's list shows only what's on your services (and free ones)
+    searchMine: merged.searchMine !== false, // search, the same
     // Films you said you'd watched (the title's page, or "Did you watch it?" when you come back): the
     // app's own record, so hiding what you've watched works without Trakt or a server too.
     marked: Array.isArray(merged.marked)
@@ -584,7 +585,7 @@ const settingsState = () => ({
   motion: CONFIG.motion,
   trailers: CONFIG.trailers,
   tasteRows: CONFIG.tasteRows,
-  myServices: CONFIG.myServices, onlyMine: CONFIG.onlyMine,
+  myServices: CONFIG.myServices, onlyMine: CONFIG.onlyMine, searchMine: CONFIG.searchMine,
   drawSize: CONFIG.drawSize,
   // (SOFA_SAVER_MS / SOFA_SAVER_SLIDE_MS: tests only, to wait seconds instead of minutes)
   saver: { ...CONFIG.saver, waitMs: Number(process.env.SOFA_SAVER_MS) || undefined, slideMs: Number(process.env.SOFA_SAVER_SLIDE_MS) || undefined },
@@ -1609,7 +1610,7 @@ async function titleQrs(kind, id, imdbId) {
   return out;
 }
 tmdbHandler('tmdb:qr', (kind, id, imdbId) => titleQrs(String(kind), String(id), imdbId ? String(imdbId) : null));
-tmdbHandler('tmdb:search-page', (query, page) => tmdb.searchPage(String(query).slice(0, 100), Math.max(1, Math.min(25, Number(page) || 1))));
+tmdbHandler('tmdb:search-page', async (query, page) => searchMineBoth(await tmdb.searchPage(String(query).slice(0, 100), Math.max(1, Math.min(25, Number(page) || 1)))));
 tmdbHandler('tmdb:person', (id) => tmdb.person(Number(id)));
 tmdbHandler('tmdb:more-like', (kind, id) => tmdb.moreLike(String(kind), Number(id)));
 tmdbHandler('tmdb:details', async (kind, id) => {
@@ -2078,6 +2079,41 @@ ipcMain.handle('ui:set-taste-rows', (event, on) => {
   CONFIG.tasteRows = on === true;
   saveUserConfig({ tasteRows: CONFIG.tasteRows });
   tasteCache = { at: 0, rows: [] };
+  return settingsState();
+});
+
+// Search: only films and series you can watch: on your services, a free one, or your own server
+// (people are kept). Six titles' where-to-watch asked at a time; TMDB's answers are cached.
+async function searchMine(res) {
+  if (!CONFIG.searchMine || !res || !Array.isArray(res.items)) return res;
+  const servers = mediaServers();
+  const onServer = (it) => Promise.all(servers.map((s) => be(s).hasTmdb(s, it.kind, it.id).catch(() => false))).then((x) => x.some(Boolean));
+  const keep = new Array(res.items.length).fill(true);
+  let next = 0;
+  const worker = async () => {
+    while (next < res.items.length) {
+      const i = next++;
+      const it = res.items[i];
+      if (it.kind !== 'movie' && it.kind !== 'tv') continue;
+      keep[i] = await tmdb.onYours(it.kind, it.id).catch(() => true) || await onServer(it);
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  const items = res.items.filter((_, i) => keep[i]);
+  return { ...res, items, hidden: res.items.length - items.length };
+}
+// (Search's two lists, by name and about it, filtered together.)
+async function searchMineBoth(res) {
+  if (!res || !Array.isArray(res.about) || !res.about.length) return searchMine(res);
+  const n = res.items.length;
+  const all = await searchMine({ ...res, items: [...res.items.map((it) => ({ ...it, part: 'named' })), ...res.about.map((it) => ({ ...it, part: 'about' }))] });
+  if (!all.hidden && all.items.length === n + res.about.length) return res;
+  return { ...res, items: all.items.filter((it) => it.part === 'named'), about: all.items.filter((it) => it.part === 'about'), hidden: all.hidden };
+}
+ipcMain.handle('ui:set-search-mine', (event, on) => {
+  if (!fromHome(event)) return null;
+  CONFIG.searchMine = on === true;
+  saveUserConfig({ searchMine: CONFIG.searchMine });
   return settingsState();
 });
 

@@ -22,6 +22,13 @@ globalThis.fetch = async (url, opts) => {
   const J = (o) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
   const p = u.pathname.replace('/3', '');
   if (/^\/watch\/providers\//.test(p)) return J({ results: PROVIDERS });
+  // Title pages: 21 is on Hulu, Netflix, Disney+ and free on Tubi; 22 only on Hulu.
+  const pv = (list) => list.map((n) => ({ provider_name: n }));
+  if (p === '/movie/21') return J({ id: 21, title: 'Everywhere Film', release_date: '2001-01-01', runtime: 90, vote_count: 0, 'watch/providers': { results: { US: { flatrate: pv(['Hulu', 'Netflix', 'Disney Plus']), free: pv(['Tubi TV']) } } } });
+  if (p === '/search/multi') return J({ page: 1, total_pages: 1, results: [{ media_type: 'movie', id: 21, title: 'Everywhere Film', release_date: '2001-01-01', vote_count: 9 }, { media_type: 'movie', id: 22, title: 'Hulu Film', release_date: '2001-01-01', vote_count: 9 }, { media_type: 'person', id: 5, name: 'Film Person', known_for: [] }] });
+  if (p === '/movie/21/watch/providers') return J({ results: { US: { flatrate: pv(['Hulu', 'Netflix']) } } });
+  if (p === '/movie/22/watch/providers') return J({ results: { US: { flatrate: pv(['Hulu']) } } });
+  if (p === '/movie/22') return J({ id: 22, title: 'Hulu Film', release_date: '2001-01-01', runtime: 90, vote_count: 0, 'watch/providers': { results: { US: { flatrate: pv(['Hulu']) } } } });
   if (/^\/discover\//.test(p)) {
     asked.push({ path: p, providers: u.searchParams.get('with_watch_providers'), how: u.searchParams.get('with_watch_monetization_types'), genres: u.searchParams.get('with_genres') });
     return J({ page: 1, total_pages: 1, results: [{ id: 11, title: 'A Film', release_date: '2001-01-01', vote_count: 100, poster_path: '/x.jpg' }] });
@@ -77,6 +84,36 @@ app.whenReady().then(async () => {
     // Lists that aren't genres don't get it.
     await js("openMore({ title: 'Trending', spec: { source: 'trending' } }); 0"); await wait(1200);
     check('not on other lists', await js("document.getElementById('more-mine').hidden"));
+    // A title's page: your services first (Netflix, then free Tubi), then the ones you don't have.
+    const watchBtns = () => js("[...document.querySelectorAll('#d-watch .watch-btn')].map((b) => b.textContent.trim() + (b.classList.contains('not-yours') ? ' (dim)' : ''))");
+    await js("openDetail({ kind: 'movie', id: 21, title: 'Everywhere Film' }); 0"); await wait(1500);
+    let wb = await watchBtns();
+    log.push('     ' + wb.join(' | '));
+    check('a title\'s page: yours first (Netflix, free Tubi), then Hulu and Disney+', /^Netflix/.test(wb[0]) && /^Tubi/.test(wb[1]) && /^Hulu/.test(wb[2]) && /^Disney/.test(wb[3]), wb.join(' | '));
+    check('...the others say they aren\'t yours, and are quieter', /Not one of yours/.test(wb[2]) && /\(dim\)$/.test(wb[2]) && /\(dim\)$/.test(wb[3]) && !/\(dim\)|Not one/.test(wb[0] + wb[1]));
+    check('...the lit button is your service', /^Netflix/.test(await js('document.activeElement.textContent.trim()')) && (await js("document.getElementById('d-watch-label').textContent")) === 'Watch on');
+    fs.writeFileSync(path.join(__dirname, 'out', 'myservices-title.png'), (await wc.capturePage()).toPNG());
+    await js("openDetail({ kind: 'movie', id: 22, title: 'Hulu Film' }); 0"); await wait(1500);
+    wb = await watchBtns();
+    check('only on a service you don\'t have: still shown, and the heading says so', /^Hulu.*Not one of yours/.test(wb[0]) && /Not on your services/.test(await js("document.getElementById('d-watch-label').textContent")), wb.join(' | '));
+    // Search: only what's on your services (people kept), on to start; off shows the rest.
+    const results = () => js("[...document.querySelectorAll('#results .card')].map((c) => c.textContent.trim().slice(0, 20))");
+    await js("openSearch(); setQuery('film'); 0"); await wait(1800);
+    let rs = await results();
+    check('search: on to start', await js("document.getElementById('search-mine').classList.contains('on') && !!document.getElementById('search-mine').offsetParent"));
+    check('...Hulu-only film left out, Netflix film and the person kept', rs.some((t) => /Everywhere/.test(t)) && rs.some((t) => /Person/.test(t)) && !rs.some((t) => /Hulu Film/.test(t)), rs.join(' | '));
+    check('...and it says one is hidden', /1 not on your services hidden/.test(await js("document.getElementById('results-label').textContent")), await js("document.getElementById('results-label').textContent"));
+    fs.writeFileSync(path.join(__dirname, 'out', 'myservices-search.png'), (await wc.capturePage()).toPNG());
+    await js("document.getElementById('search-mine').click(); 0"); await wait(1500);
+    rs = await results();
+    check('switched off: the Hulu film shows, nothing hidden', rs.some((t) => /Hulu Film/.test(t)) && !/hidden/.test(await js("document.getElementById('results-label').textContent")), rs.join(' | '));
+    check('...remembered', JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8')).searchMine === false);
+    await js("document.getElementById('search-mine').click(); 0"); await wait(1500);
+    // The controller reaches it: Up from the first result.
+    await js("document.querySelector('#results .card').focus(); 0");
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Up' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Up' }); await wait(300);
+    check('Up from the first result reaches the switch', (await js('document.activeElement.id')) === 'search-mine', await js('document.activeElement.id'));
+    await js("go('home'); 0"); await wait(300);
     // The wizard: step 2.
     await js('startWizard(); 0'); await wait(800);
     await js("document.getElementById('wiz-next').click(); 0"); await wait(800);

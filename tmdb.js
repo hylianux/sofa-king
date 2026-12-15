@@ -85,9 +85,40 @@ function createTmdb({ getKey, getRegion, services, stores = [], getMine = () => 
     return (await searchPage(query, 1)).items.slice(0, 30);
   }
   // One page of results (TMDB gives 20 at a time): { items, more }.
+  // The first page also brings `about`: titles about what you typed rather than named after it.
   async function searchPage(query, page = 1) {
-    const json = await get('/search/multi', { query, include_adult: 'false', language: 'en-US', page: String(page) });
-    return { items: json.results.map((r) => card(r)).filter(Boolean), more: page < Math.min(json.total_pages || 1, 25) };
+    const [json, about] = await Promise.all([
+      get('/search/multi', { query, include_adult: 'false', language: 'en-US', page: String(page) }),
+      page === 1 ? aboutSearch(query).catch(() => []) : [],
+    ]);
+    const items = json.results.map((r) => card(r)).filter(Boolean);
+    const named = new Set(items.map((c) => `${c.kind}:${c.id}`));
+    return { items, about: about.filter((c) => !named.has(`${c.kind}:${c.id}`)), more: page < Math.min(json.total_pages || 1, 25) };
+  }
+
+  // Titles about it: TMDB can't search descriptions, but it tags titles with keywords ("ted bundy",
+  // "heist"), so the keywords that contain every word you typed, their films and shows, the ones
+  // whose description mentions it first, then the most popular.
+  const plain = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  async function aboutSearch(query) {
+    const words = plain(query).split(' ').filter((w) => w.length > 1);
+    if (!words.length) return [];
+    const has = (text) => { const t = ` ${plain(text)} `; return words.every((w) => t.includes(` ${w}`)); };
+    const kws = ((await get('/search/keyword', { query, page: '1' })).results || []).filter((k) => has(k.name)).slice(0, 5);
+    if (!kws.length) return [];
+    const params = { ...base, with_keywords: kws.map((k) => k.id).join('|'), sort_by: 'popularity.desc', 'vote_count.gte': '3', page: '1' };
+    const lists = await Promise.all(['movie', 'tv'].map((k) => get(`/discover/${k}`, params).then((j) => (j.results || []).map((r) => ({ ...r, media_type: k }))).catch(() => [])));
+    const all = lists.flat().sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+    const said = (r) => has(r.overview) || has(r.title || r.name);
+    return [...all.filter(said), ...all.filter((r) => !said(r))].map((r) => card(r)).filter(Boolean).slice(0, 40);
+  }
+
+  // Can you stream it on your services (or a free one)? From TMDB's where-to-watch for your region.
+  async function onYours(kind, id) {
+    const r = await get(`/${kind}/${Number(id)}/watch/providers`, {});
+    const where = (r.results && r.results[getRegion()]) || {};
+    const names = [...(where.flatrate || []), ...(where.free || []), ...(where.ads || [])].map((p) => p.provider_name);
+    return matchers.some((m) => yours(m) && names.some((n) => m.re.test(n)));
   }
 
   async function person(id) {
@@ -451,7 +482,10 @@ function createTmdb({ getKey, getRegion, services, stores = [], getMine = () => 
       else if (free.some((n) => m.re.test(n))) serviceHow[m.id] = 'free';
       else if (ads.some((n) => m.re.test(n))) serviceHow[m.id] = 'ads';
     }
-    const onServices = Object.keys(serviceHow);
+    // Yours first (the free ones and those you picked in Settings → Setup → Your services), then
+    // the services you don't have.
+    const yoursIds = Object.keys(serviceHow).filter((id) => yours(matchers.find((m) => m.id === id)));
+    const onServices = [...yoursIds, ...Object.keys(serviceHow).filter((id) => !yoursIds.includes(id))];
 
     // Your services that only sell it: Prime Video members, say, when Amazon only rents or sells
     // this one. Shown up front, so you know before you open Amazon.
@@ -500,6 +534,7 @@ function createTmdb({ getKey, getRegion, services, stores = [], getMine = () => 
       year: year(d.release_date || d.first_air_date),
       imdbId: /^tt\d+$/.test(d.imdb_id || '') ? d.imdb_id : (d.external_ids && /^tt\d+$/.test(d.external_ids.imdb_id || '') ? d.external_ids.imdb_id : null),
       onServices,
+      yours: yoursIds,
       serviceHow,
       rentOnly,
       elsewhere: elsewhere.slice(0, 14),
@@ -573,7 +608,7 @@ function createTmdb({ getKey, getRegion, services, stores = [], getMine = () => 
     return out.slice(0, 24);
   }
 
-  return { search, searchPage, person, details, certification, moreLike, home, page, genreList, genreArt, genreDefs, tasteOf, seasonEpisodes, cards, validate, reset: () => cache.clear() };
+  return { search, searchPage, onYours, person, details, certification, moreLike, home, page, genreList, genreArt, genreDefs, tasteOf, seasonEpisodes, cards, validate, reset: () => cache.clear() };
 }
 
 module.exports = { createTmdb };

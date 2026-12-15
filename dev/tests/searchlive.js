@@ -23,7 +23,8 @@ names.forEach((n, i) => { m3u += `#EXTINF:-1 tvg-id="ch${i}" group-title="G${i %
 names.forEach((n, i) => { for (let h = -1; h < 12; h++) { const s = base + h * 1800000; const t = (i === 12 && h === 0) ? 'Arrival' : (i === 40 && h === 8) ? 'Arrival' : `Show ${h}`; xml += `<programme start="${fmt(s)}" stop="${fmt(s + 1800000)}" channel="ch${i}"><title>${t}</title></programme>`; } });
 xml += '</tv>';
 http.createServer((req, res) => { if (req.url.startsWith('/s/40.m3u8')) { res.writeHead(200, { 'content-type': 'video/x-matroska' }); return fs.createReadStream(FILM).pipe(res); } if (req.url === '/list.m3u') return res.end(m3u); if (req.url === '/guide.xml') return res.end(xml); res.end('#EXTM3U\n'); }).listen(5601);
-fs.writeFileSync(path.join(UD, 'config.json'), JSON.stringify({
+fs.writeFileSync(path.join(UD, 'config.json'), JSON.stringify({ searchMine: false, // (search's "only your services" filter off: these pretend titles stream nowhere)
+
   tmdbKey: 'eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJnb29kZ29vZGdvb2QifQ.c2lnbmF0dXJlc2lnbmF0dXJl',
   jellyfinServers: [{ id: 'srv-living-room', name: 'Living Room', url: 'http://localhost:8096', userId: 'user-1', userName: 'hylianux', token: 'tok-123' }],
   trakt: { clientId: 'cid', clientSecret: 'csec', accessToken: 'trakt-at', refreshToken: 'trakt-rt', expiresAt: Date.now() + 864e5, username: 'tester', rows: false },

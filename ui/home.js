@@ -817,6 +817,18 @@ function setQuery(q) {
 }
 
 const labelFor = (q) => `Results for “${q.trim()}”`;
+// (With "Only what's on your services" on: how many it's leaving out.)
+const hiddenText = () => (search.mine && search.hidden ? ` · ${search.hidden} not on your services hidden` : '');
+
+// Only what's on your services (and free ones, and your own servers): on to start, remembered.
+search.mine = true;
+tv.settings().then((s) => { if (s) { search.mine = s.searchMine !== false; $('search-mine').classList.toggle('on', search.mine); } });
+$('search-mine').addEventListener('click', async () => {
+  search.mine = !search.mine;
+  $('search-mine').classList.toggle('on', search.mine);
+  await tv.setSearchMine(search.mine);
+  if (search.query.trim().length >= 2 && !search.person) runSearch();
+});
 
 async function runSearch() {
   if (search.music) return runMusicSearch();
@@ -826,14 +838,26 @@ async function runSearch() {
   const [res, onLive] = await Promise.all([tv.searchPage(q, 1), tv.liveFind(q).catch(() => null)]);
   if (seq !== search.seq || search.person) return; // a newer search (or a person view) took over
   if (res.error && !(onLive && (onLive.channels.length || onLive.shows.length))) return showMessage(res.error);
-  const items = res.ok ? res.ok.items : [];
-  search.results = items;
-  search.onLive = onLive;
+  let items = res.ok ? res.ok.items : [];
+  const about = (res.ok && res.ok.about) || [];
+  search.hidden = (res.ok && res.ok.hidden) || 0;
   search.page = 1;
   search.more = Boolean(res.ok && res.ok.more);
+  // Everything on the first pages left out by the filter? Look a few pages further.
+  while (!items.length && !about.length && search.more && search.page < 4) {
+    const r = await tv.searchPage(q, search.page + 1);
+    if (seq !== search.seq || search.person) return;
+    if (!r.ok) break;
+    search.page += 1;
+    search.more = r.ok.more;
+    search.hidden += r.ok.hidden || 0;
+    items = r.ok.items;
+  }
+  search.results = items;
+  search.onLive = onLive;
   search.loadingMore = false;
-  const any = items.length || (onLive && (onLive.channels.length || onLive.shows.length));
-  renderResults(items, any ? labelFor(q) : `Nothing found for “${q}”`, onLive);
+  const any = items.length || about.length || (onLive && (onLive.channels.length || onLive.shows.length));
+  renderResults(items, any ? labelFor(q) + hiddenText() : search.hidden ? `Nothing on your services for “${q}” · ${search.hidden} hidden` : `Nothing found for “${q}”`, onLive, { about, q });
   searchSugg.titles = items.map((r) => r.title);
   searchSuggestSoon(0);
 }
@@ -849,16 +873,23 @@ async function searchMore() {
   if (seq !== search.seq || search.person || !res.ok) return;
   search.page += 1;
   search.more = res.ok.more;
+  search.hidden = (search.hidden || 0) + (res.ok.hidden || 0);
+  if (search.hidden && search.results.length) $('results-label').textContent = labelFor(q) + hiddenText();
   const list = $('results');
   const have = new Set([...list.querySelectorAll('.card')].map((c) => c.dataset.key));
   const fresh = res.ok.items.filter((it) => !have.has(cardKey(it)));
   search.results = [...search.results, ...fresh];
-  fresh.forEach((item, i) => { const c = resultCard(item); c.style.setProperty('--i', String(i)); list.append(c); });
+  // (Above the "About …" part, which stays last.)
+  const aboutHead = list.querySelector('.results-head.about');
+  fresh.forEach((item, i) => { const c = resultCard(item); c.style.setProperty('--i', String(i)); list.insertBefore(c, aboutHead); });
   // (A page with nothing new: try the next one.)
   if (!fresh.length && search.more) searchMore();
 }
 $('results').addEventListener('focusin', (e) => {
-  const cards = [...$('results').querySelectorAll(':scope > .card')];
+  // (Not while in the "About …" part: new ones would go in above it and push it down.)
+  const aboutHead = $('results').querySelector('.results-head.about');
+  if (aboutHead && (aboutHead.compareDocumentPosition(e.target) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
+  const cards = [...$('results').querySelectorAll(':scope > .card')].filter((c) => !aboutHead || (c.compareDocumentPosition(aboutHead) & Node.DOCUMENT_POSITION_FOLLOWING));
   if (cards.length - cards.indexOf(e.target) <= 12) searchMore();
 });
 
@@ -916,7 +947,7 @@ function showMessage(code) {
   $('results-message').hidden = false;
 }
 
-function renderResults(items, label, onLive) {
+function renderResults(items, label, onLive, { about = [], q = '' } = {}) {
   $('results-message').hidden = true;
   $('results-label').textContent = label;
   const list = $('results');
@@ -935,8 +966,13 @@ function renderResults(items, label, onLive) {
     list.append(el('h3', { class: 'results-head', textContent: 'On your live channels' }));
     for (const p of shows) { const n = liveCard(p, `${p.name} · ${whenOn(p)}`, p.title); n.style.setProperty('--i', String(i++)); list.append(n); }
   }
-  if (heads && items.length) list.append(el('h3', { class: 'results-head', textContent: 'Films and series' }));
+  if ((heads || about.length) && items.length) list.append(el('h3', { class: 'results-head', textContent: 'Films and series' }));
   items.forEach((item) => { const c = resultCard(item); c.style.setProperty('--i', String(i++)); list.append(c); });
+  // Titles about what you typed (its description or TMDB's keywords), after those named after it.
+  if (about.length) {
+    list.append(el('h3', { class: 'results-head about', textContent: `About “${q.trim()}”` }));
+    about.forEach((item) => { const c = resultCard(item); c.style.setProperty('--i', String(i++)); list.append(c); });
+  }
 }
 
 // A live channel (or a programme on one) among the search results: its logo, its name, and what's
@@ -1453,17 +1489,20 @@ async function openDetail(item, { again = false } = {}) {
   if (d.backdrop) $('d-backdrop').style.backgroundImage = `url("${IMG}w1280${d.backdrop}")`;
   detailTrailer(d);
 
-  const mine = services.filter((s) => d.onServices.includes(s.id));
+  // Your services first (as TMDB's answer lists them), then ones you don't have, marked as such.
+  const mine = d.onServices.map((id) => services.find((s) => s.id === id)).filter(Boolean);
+  const isYours = (s) => !d.yours || d.yours.includes(s.id);
   const sellers = (d.rentOnly || []).map((r) => ({ r, s: services.find((x) => x.id === r.serviceId) })).filter((x) => x.s);
   const watch = $('d-watch');
   watch.replaceChildren();
   // Each button says how you'd watch: included with the service, free, or rent / buy only.
   for (const s of mine) {
+    const howText = HOW_TEXT[(d.serviceHow || {})[s.id]] || 'Included';
     watch.append(el('button', {
-      class: 'watch-btn', nav: true,
+      class: `watch-btn${isYours(s) ? '' : ' not-yours'}`, nav: true,
       style: { '--svc': s.color, '--svc-text': textFor(s.color) },
       onclick: () => { remember(d, s.name); if (d.links && d.links[s.id]) tv.openLink(d.links[s.id], s.id); else tv.open(s.id, d.title); },
-    }, el('span', { class: 'wb-name', textContent: s.name }), el('small', { textContent: HOW_TEXT[(d.serviceHow || {})[s.id]] || 'Included' })));
+    }, el('span', { class: 'wb-name', textContent: s.name }), el('small', { textContent: isYours(s) ? howText : `Not one of yours · ${howText.toLowerCase()}` })));
   }
   for (const { r, s } of sellers) {
     watch.append(el('button', {
@@ -1476,7 +1515,8 @@ async function openDetail(item, { again = false } = {}) {
       },
     }, el('span', { class: 'wb-name', textContent: s.name }), el('small', { textContent: `Not included · ${rentBuyText(r)}` })));
   }
-  if (mine.length) $('d-watch-label').textContent = 'Watch on';
+  if (mine.some(isYours)) $('d-watch-label').textContent = 'Watch on';
+  else if (mine.length) $('d-watch-label').textContent = 'Not on your services; streaming on';
   else if (sellers.length) $('d-watch-label').textContent = 'Not included with your services';
   else {
     $('d-watch-label').textContent = `Not streaming on your services in ${d.region}`;
@@ -5800,7 +5840,7 @@ async function lookUpHero(item, key) {
       extra.meta = d.meta && item.kind !== 'jf' ? d.meta.split('  ·  ').slice(1).filter((x) => !/^\d+h \d+m$|seasons?$/.test(x)).join(' · ') : '';
       extra.minutes = d.minutes;
       extra.trailer = d.trailer || null;
-      for (const s of services.filter((x) => d.onServices.includes(x.id))) {
+      for (const s of d.onServices.map((id) => services.find((x) => x.id === id)).filter(Boolean)) { // (yours first)
         const how = (d.serviceHow || {})[s.id];
         extra.chips.push({ label: how === 'free' || how === 'ads' ? `${s.name} · free` : s.name, color: s.color });
       }
