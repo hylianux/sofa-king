@@ -32,6 +32,10 @@ app.whenReady().then(async () => {
   await wait(4000);
   const main = BaseWindow.getAllWindows()[0];
   const homeWc = main.contentView.children[0].webContents;
+  // Whether the home page is still drawing (it shouldn't be, behind a website: it takes frames
+  // from the video).
+  const homeDrawing = () => homeWc.executeJavaScript('document.visibilityState');
+  await homeWc.executeJavaScript("document.body.classList.add('with-snow'); 0"); // (something moving)
   const act = (name, arg) => ipcMain.emit('ui:action', { sender: homeWc }, name, arg);
   check('app shown full size at the start', shown('1-home') === '1920x1080', shown('1-home'));
 
@@ -46,6 +50,7 @@ app.whenReady().then(async () => {
   check('gamescope shows the website window', shown('2-web') === '1280x720', shown('2-web'));
   check('the menu and hints moved with it', small && small.contentView.children.length === 3 && main.contentView.children.length === 1);
   check('the website has the keyboard focus', svc && svc.isFocused());
+  check('the home page stops drawing behind the website window', (await homeDrawing()) === 'hidden', await homeDrawing());
 
   // Start: the menu, over the website in its window.
   svc.sendInputEvent({ type: 'keyDown', keyCode: 'F10' }); await wait(1200);
@@ -55,8 +60,10 @@ app.whenReady().then(async () => {
   // Settings from the menu: the app's own window, full size; Start goes back to the website.
   act('settings'); await wait(1500);
   check('Settings shows the app\'s window, full size', shown('4-settings') === '1920x1080' && homeWc.isFocused(), shown('4-settings'));
+  check('Settings over the website: the home page draws again', (await homeDrawing()) === 'visible');
   act('return-to-service'); await wait(1500);
   check('back to the website', shown('5-back') === '1280x720' && svc.isFocused(), shown('5-back'));
+  check('back to the website: the home page stops drawing again', (await homeDrawing()) === 'hidden', await homeDrawing());
 
   // Another website straight from the menu: the same small window.
   act('switch', 'netflix'); await wait(2500);
@@ -66,6 +73,7 @@ app.whenReady().then(async () => {
   act('home'); await wait(2000);
   check('Home closes the small window', BaseWindow.getAllWindows().length === 1 && main.contentView.children.length === 3, `${BaseWindow.getAllWindows().length} windows`);
   check('gamescope shows the app again', shown('6-home') === '1920x1080' && homeWc.isFocused(), shown('6-home'));
+  check('Home: the home page draws again', (await homeDrawing()) === 'visible');
 
   // The Settings button: each press, the next size; full size is off.
   const sizes = [];

@@ -35,7 +35,9 @@ The first time it starts, Widevine (what Netflix and the like need) downloads in
 - **Sharpness:** to taste, 0 to 5 (start in the middle and compare on a dark, detailed scene).
 - **Scaling mode: Auto or Fit.** The website window is the screen's shape, so either fills it. Stretch would distort a screen of another shape, Fill crops it, and Integer only enlarges by whole steps (on a 1080p TV a 1280×720 window would stay 1280×720, in a black border).
 
- The menu, the button hints and the keyboard come with the website; Settings opened from the menu shows full size, with the website waiting behind it. Only acts in Game Mode.
+ The menu, the button hints and the keyboard come with the website; Settings opened from the menu shows full size, with the website waiting behind it. The app's own screens stop drawing while the website shows, so a moving background or effects don't take frames from the video. Only acts in Game Mode.
+
+**If a film still looks jerky:** in Steam's ⋯ menu → Performance, make sure the **frame limit** is off (a limit below the screen's rate drops frames), and switch **Half rate shading** off. Netflix shows how many frames it dropped with **Ctrl+Alt+Shift+D** (a keyboard is needed): if that number climbs, the computer is falling behind; if it stays near zero, what you see is the usual small hitch of a 24-frames-a-second film on a 60 Hz screen, which a website can't avoid.
 
 **Its pictures** (Add to Steam does all of this for you). Steam shows a plain grey tile for non-Steam games. Ready-made pictures are in the [build/steam](https://github.com/hylianux/sofa-king/tree/main/build/steam) folder (open each and use *Download raw file*):
 

@@ -956,7 +956,10 @@ function openService(id, query) {
   host().contentView.addChildView(service);
   restack(); // re-adding moves our layers back above the website
   layout();
-  if (webWin) { webWin.show(); webWin.focus(); } else home.setVisible(false);
+  // The home page is hidden behind a website either way (also behind the small window), so it
+  // stops drawing: its moving background and effects would take frames from the video.
+  if (webWin) { webWin.show(); webWin.focus(); }
+  home.setVisible(false);
   hideOverlay();
 
   const view = service;
@@ -1016,7 +1019,10 @@ function showSettings() {
 function returnToService() {
   if (!homeOverService || !service) return;
   homeOverService = false;
-  if (webWin) { webWin.show(); webWin.focus(); } else home.setVisible(false);
+  // The home page is hidden behind a website either way (also behind the small window), so it
+  // stops drawing: its moving background and effects would take frames from the video.
+  if (webWin) { webWin.show(); webWin.focus(); }
+  home.setVisible(false);
   fitZoom();
   service.webContents.focus();
   updateHints();
