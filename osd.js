@@ -8,7 +8,7 @@
 // left, the clock at the top right, a slim progress bar across the bottom with round icon
 // buttons under it. Lettering in Inter (bundled in fonts/inter, given to mpv with
 // --osd-fonts-dir; mpv's own font if that can't be used). Neutral whites and darks, with the
-// theme's highlight colour (Settings → Look) on the progress bar.
+// theme's highlight colour (Settings → Interface) on the progress bar.
 
 // Text inside mpv's styled messages: braces and backslashes would be read as styling.
 const escapeAss = (s) => String(s).replace(/\\/g, '\\\\').replace(/[{}]/g, (c) => `\\${c}`);
@@ -63,7 +63,7 @@ const textWidth = (t, fs, w = 400) => [...String(t)].reduce((s, ch) => s + (/[MW
 const capWidth = (name) => Math.max(34, 18 + [...name].reduce((w, ch) => w + (/[▲▼◀▶]/.test(ch) ? 13 : /[A-Z0-9]/.test(ch) ? 11.5 : 9.5), 0));
 
 // ---- colours. Neutral chrome (white text and lines, dark glass), and the theme's colours for
-// the highlight (Settings → Look). ASS writes colours blue-green-red: #RRGGBB becomes &HBBGGRR&.
+// the highlight (Settings → Interface). ASS writes colours blue-green-red: #RRGGBB becomes &HBBGGRR&.
 const bgr = (hex) => { const h = String(hex || '').replace('#', ''); return /^[0-9a-f]{6}$/i.test(h) ? (h.slice(4, 6) + h.slice(2, 4) + h.slice(0, 2)).toUpperCase() : null; };
 const DEFAULT = { bg: '#14181e', surface: '#2c303a', line: '#484e5a', text: '#ffffff', muted: '#aab0be', focus: '#eceef2', onFocus: '#14161c', accent: '#7cc4ff', gold: '#f2c66d' };
 const C = {};

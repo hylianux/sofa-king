@@ -90,7 +90,7 @@ function fontsFor(how) {
   return dir;
 }
 
-// How far each skip button goes, in seconds (Settings → Servers → When playing in mpv).
+// How far each skip button goes, in seconds (Settings → Setup → Home servers → When playing in mpv).
 const SEEK_DEFAULTS = { back10: 10, fwd30: 30, back60: 60, fwd60: 60 };
 const SEEK_STEPS = [5, 10, 15, 20, 30, 45, 60, 120, 300, 600];
 const seekCommand = (action, secs) => `seek ${action.startsWith('back') ? '-' : ''}${secs}`;
@@ -354,7 +354,7 @@ function connect(socketPath, onMessage, watch = []) {
 // for films. cover(index): a promise of the cover picture's path on disk for that entry, or null.
 // show: { cover, words } the album art over the picture, and the song's details (both on by default).
 function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, lyrics: lyricsFor, karaoke = false, show: showStart = null, onShow, kind = 'video', links, appPad = true, padHint = null, colors = null, volume = null, onVolume, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
-  setColors(colors); // (the theme's colours for the panels: Settings → Look)
+  setColors(colors); // (the theme's colours for the panels: Settings → Interface)
   const dir = sharedDir(how.via);
   const id = `tv-overlay-${process.pid}-${Date.now()}`;
   const socketPath = path.join(dir, `${id}.sock`);
@@ -941,7 +941,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     dropLast,
     get count() { return entries.length; },
     // A controller button (standard number), passed on as if mpv had read it itself: its own
-    // bindings (Settings → Controller → In mpv) decide what it does. For an mpv that can't read
+    // bindings (Settings → Controller → Buttons in mpv) decide what it does. For an mpv that can't read
     // the controller.
     // phase: 'down', 'repeat' (held D-pad) or 'up'.
     press: (button, phase = 'down') => {

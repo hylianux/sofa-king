@@ -31,12 +31,14 @@ app.whenReady().then(async () => {
     check('B out of Settings steps back to Home, no menu', (await home.executeJavaScript('screen')) === 'home' && !shown(), await home.executeJavaScript('screen'));
 
     // Any other tab: B goes straight back to Home (from deep in Live's channel list too).
-    for (const v of ['live', 'genres', 'library', 'musiclib', 'music']) {
+    // (Each side's own Home: Video's tabs go to Home, the Music Library to Music's Home.)
+    for (const [v, to] of [['live', 'home'], ['genres', 'home'], ['library', 'home'], ['musiclib', 'music']]) {
       await home.executeJavaScript(`setView('${v}'); 0`); await wait(700);
       await key(home, 'Escape');
       const st = await home.executeJavaScript("({ screen, view, tab: document.activeElement && document.activeElement.closest('#tabs') ? 1 : 0 })");
-      check(`B on ${v} goes to Home`, st.screen === 'home' && st.view === 'home' && !shown(), JSON.stringify(st));
+      check(`B on ${v} goes to its Home (${to})`, st.screen === 'home' && st.view === to && !shown(), JSON.stringify(st));
     }
+    await home.executeJavaScript("setView('home'); 0"); await wait(500);
 
     // Home, nothing to step back to: B opens the menu.
     await key(home, 'Escape'); await wait(400);

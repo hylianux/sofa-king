@@ -1,6 +1,6 @@
 'use strict';
 
-// Themes (Settings → Look) are made of pieces, each kind in its own folder:
+// Themes (Settings → Interface) are made of pieces, each kind in its own folder:
 //   colour schemes, fonts, sound packs, effects (snow, film grain... any number at once),
 //   backgrounds (one at a time) and layouts (how Home is arranged, chosen separately).
 // A *mood* is just a set of those pieces with a name (Christmas, Horror...). Your *saved themes*

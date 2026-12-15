@@ -14,7 +14,9 @@ Music works the way films do: find an artist, album or song, then see where you 
 - **An album's page:** your servers first (*Play from your servers*, plays in mpv), then *Listen on*, with YouTube Music first. A filled button opens the album itself; an outlined one opens that service's search for it.
 - **Made for you:** playlists from ListenBrainz. Songs you have play from your servers; the rest play on YouTube Music.
 
-## Settings → Music
+## Music settings
+
+Music settings are spread over two tabs: servers and accounts under **Settings → Setup** (Home servers, Radio stations, Scrobbling, Music recommendations), and what you see and hear under **Settings → Playback → Music** (Pictures, Music services, Artist pages).
 
 - **Subsonic servers:** Navidrome, Gonic, Airsonic, Ampache, LMS, Nextcloud Music, or anything else that speaks Subsonic. Give it the address, your name and password. Your password isn't kept, only a scrambled form the server can check, and it only ever goes to that server.
 - **Folders:** which of a server's libraries to use (none picked means all of them). To leave a pile of unsorted music out, make it a separate library on the server and don't pick it.
@@ -25,7 +27,7 @@ Music works the way films do: find an artist, album or song, then see where you 
 
 ## Pictures while music plays
 
-While songs and stations play, the screen shows the album's cover (or the station's logo) or a visualiser that moves with the music, with what's playing written on it. **R3** (press the right stick) changes the picture, and the one you end on is used next time. You can also pick it in **Settings → Music → Pictures**.
+While songs and stations play, the screen shows the album's cover (or the station's logo) or a visualiser that moves with the music, with what's playing written on it. **R3** (press the right stick) changes the picture, and the one you end on is used next time. You can also pick it in **Settings → Playback → Pictures**.
 
 - **Album art:** the cover, big, over a blurred copy of itself, with soft light rising from the bottom.
 - **Light bars:** bars of light for each note, mirrored in a glossy floor.
@@ -44,7 +46,7 @@ While a song plays, its lyrics show along the bottom of the screen, in time with
 
 They come from your own server when the song has timed lyrics there (Navidrome and Jellyfin read them from the song's tags, or from a `.lrc` file beside it), and otherwise from [LRCLIB](https://lrclib.net), a free collection of timed lyrics that needs no account. Songs without timed lyrics show none.
 
-To switch them off or on: the menu (▲ or Start) → **Picture → Lyrics** while a song plays, or **Settings → Music → Pictures**. The choice is remembered.
+To switch them off or on: the menu (▲ or Start) → **Picture → Lyrics** while a song plays, or **Settings → Playback → Pictures**. The choice is remembered.
 
 ## Scrobbling (keeping a record of what you play)
 
@@ -53,7 +55,7 @@ Songs you play from your servers can go on your **ListenBrainz** profile. Listen
 To connect it:
 
 1. On listenbrainz.org, sign in, open **Settings** (under your name) and copy your **User token**.
-2. In the app, go to **Settings → Music → Scrobbling → Connect ListenBrainz**. The easiest way is to scan the code with your phone and paste the token there.
+2. In the app, go to **Settings → Setup → Scrobbling → Connect ListenBrainz**. The easiest way is to scan the code with your phone and paste the token there.
 
 That's it: no key, no secret, nothing to allow. If *Made for you* wasn't set up yet, it's filled in with the same name.
 
@@ -81,4 +83,4 @@ A song counts once you've heard half of it or four minutes of it, whichever come
 
 Stations play in mpv. Previous and next move between stations, and the screen shows the song playing if the station sends it. Press B twice to stop.
 
-**Settings → Music → Radio** adds your own stations (a stream's address, or an M3U or PLS playlist) and switches SomaFM off.
+**Settings → Setup → Radio stations** adds your own stations (a stream's address, or an M3U or PLS playlist) and switches SomaFM off.

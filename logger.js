@@ -2,7 +2,7 @@
 
 // The app's log: ~/.config/sofa-king/logs/sofa-king.log.
 // - Everything the app already prints (console.log / warn / error) goes in, plus "debug" lines
-//   from around the app when Settings → Developer → Debug logging is on.
+//   from around the app when Settings → Advanced → Developer → Debug logging is on.
 // - Secrets never go in: Jellyfin and Plex tokens, API keys and sign-in tokens are replaced with «hidden».
 // - When the file reaches 1 MB it's moved aside (sofa-king.1.log, .2, .3) and a new one starts;
 //   only 3 old ones are kept.
@@ -69,7 +69,7 @@ function createLogger({ dir, getSecrets = () => [] }) {
     info: (...a) => write('info', a),
     warn: (...a) => write('warn', a),
     error: (...a) => write('error', a),
-    // Only written when debug logging is on (Settings → Developer).
+    // Only written when debug logging is on (Settings → Advanced → Developer).
     debug: (...a) => { if (debugOn) write('debug', a); },
     setDebug: (on) => { debugOn = Boolean(on); write('info', [`debug logging ${debugOn ? 'on' : 'off'}`]); },
     get debugOn() { return debugOn; },

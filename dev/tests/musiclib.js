@@ -78,8 +78,10 @@ app.whenReady().then(async () => {
     const loaded = () => until(() => js("!document.querySelector('#ml-grid .grid-note') && document.querySelectorAll('#ml-grid .card').length > 0"));
     await js(`tv.musicAddServer('http://127.0.0.1:${nd.address().port}', 'me', 'pw')`);
 
-    const tabs = await js("[...document.querySelectorAll('#tabs .tab')].map((t) => t.textContent)");
-    check('the tabs: Video Library and Music Library', tabs.includes('Video Library') && tabs.includes('Music Library') && !tabs.includes('Library'), tabs.join(', '));
+    const tabs = () => js("[...document.querySelectorAll('#tabs .tab')].filter((t) => !t.hidden).map((t) => t.textContent).join(', ')");
+    check('Video: Home, Live TV, Genres, Library', (await tabs()) === 'Home, Live TV, Genres, Library', await tabs());
+    await js("document.querySelector('#side-switch [data-side=\"music\"]').click(); 0"); await wait(400);
+    check('the Music switch: its own Home and Library', (await tabs()) === 'Home, Library' && (await js('view')) === 'music', await tabs());
 
     // Albums, A to Z.
     await js("setView('musiclib'); 0");
@@ -130,7 +132,7 @@ app.whenReady().then(async () => {
     check('B: back to the genres, Rock lit', (await js('ml.genre')) == null && (await focused()) === 'Rock' && (await js('view')) === 'musiclib', await focused());
     check('…with the whole list showing', (await names()).join(',') === 'Funk,Grunge,Pop,Post-rock,Rock');
     await key('Escape');
-    check('B again: Home', (await js('view')) === 'home' && (await js('screen')) === 'home');
+    check('B again: Music\'s Home', (await js('view')) === 'music' && (await js('screen')) === 'home');
 
     // An album opens its page.
     await js("setView('musiclib'); 0"); await wait(400);

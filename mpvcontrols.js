@@ -3,7 +3,7 @@
 // The controller in mpv: the app reads it and tells mpv what to do (mpv doesn't read it itself),
 // which makes these possible:
 //
-//   - A, B, ◀ and ▶ always do what Settings → Controller → In mpv says (pause, stop, back and
+//   - A, B, ◀ and ▶ always do what Settings → Controller → Buttons in mpv says (pause, stop, back and
 //     ahead), held trigger or not; ▲ and Start (menu, menu2) open the menu.
 //   - The trigger menu: while L2 or R2 is held, a panel shows every button, and they all do what
 //     they're set to (subtitles, skip and so on); ▲ ▼ change the volume. Letting go hides it.
@@ -43,7 +43,7 @@ const MENU_ITEMS = {
 //   ask(cmd)         an mpv question (resolves with the answer, or null)
 //   state            { position, duration, paused } as mpv last said
 //   kind             'video', 'live', 'song' or 'station'
-//   bindings         { action: button } (Settings → Controller → In mpv)
+//   bindings         { action: button } (Settings → Controller → Buttons in mpv)
 //   seeks            { back10, fwd30, back60, fwd60 } seconds
 //   command(action)  what a plain press of an action's button does (an input.conf line), or null
 //   run(action)      for actions the player does itself: 'stop', 'skip', 'sound', 'visual', 'help'
@@ -57,7 +57,7 @@ const MENU_ITEMS = {
 //   showTrigger(on)  the trigger menu's panel: show it (true) or hide it (false)
 //   toast(lines)     a short note at the top
 //   title()          what's playing, for the menu's top line
-//   motion           false: nothing slides (Settings → General → Animations off)
+//   motion           false: nothing slides (Settings → Interface → Screen → Animations off)
 function createControls(opts) {
   const { send, ask, state, kind, bindings } = opts;
   const seeks = opts.seeks || {};
@@ -296,7 +296,7 @@ function createControls(opts) {
   // held until then. action -> when the offer ends.
   const offered = new Map();
 
-  // A button's action, as set in Settings → Controller → In mpv.
+  // A button's action, as set in Settings → Controller → Buttons in mpv.
   function act(action, phase) {
     if (phase === 'repeat' && !/^(back|fwd|vol)/.test(action)) return; // (only skipping and volume repeat)
     if (action === 'time') { send('script-message tv-overlay-time'); return; }

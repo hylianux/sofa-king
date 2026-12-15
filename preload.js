@@ -111,6 +111,7 @@ if (location.protocol === 'file:') {
     // settings and phone remote (home page)
     settings: () => ipcRenderer.invoke('ui:settings'),
     setKey: (key) => ipcRenderer.invoke('ui:set-key', String(key)),
+    clipboardText: () => ipcRenderer.invoke('ui:clipboard-text'),
     clipboardKey: (kind = 'tmdb') => ipcRenderer.invoke('ui:clipboard-key', String(kind)),
     phone: (mode, keyFor = 'tmdb') => ipcRenderer.invoke('ui:phone', String(mode), String(keyFor)),
     phoneMode: (mode, keyFor = 'tmdb') => ipcRenderer.send('ui:phone-mode', String(mode), String(keyFor)),
@@ -139,6 +140,7 @@ if (location.protocol === 'file:') {
     screens: () => ipcRenderer.invoke('ui:screens'),
     setMotion: (on) => ipcRenderer.invoke('ui:set-motion', Boolean(on)),
     setTrailers: (key, on) => ipcRenderer.invoke('ui:set-trailers', String(key), Boolean(on)),
+    setTasteRows: (on) => ipcRenderer.invoke('ui:set-taste-rows', on === true),
     setDrawSize: (size) => ipcRenderer.invoke('ui:set-draw-size', size && { w: Number(size.w), h: Number(size.h) }),
     setSaver: (patch) => ipcRenderer.invoke('ui:set-saver', { ...(patch && 'on' in patch ? { on: Boolean(patch.on) } : {}), ...(patch && 'minutes' in patch ? { minutes: Number(patch.minutes) } : {}) }),
     saverFront: () => ipcRenderer.invoke('saver:front'),
@@ -193,6 +195,7 @@ if (location.protocol === 'file:') {
     setConvertAudio: (on) => ipcRenderer.invoke('audio:set-convert', Boolean(on)),
     devState: () => ipcRenderer.invoke('dev:state'),
     devDebug: (on) => ipcRenderer.invoke('dev:debug', Boolean(on)),
+    devFresh: (on) => ipcRenderer.invoke('dev:fresh', Boolean(on)),
     gamescopeState: () => ipcRenderer.invoke('gamescope:state'),
     gamescopeSet: (key, value) => ipcRenderer.invoke('gamescope:set', String(key), value === true || value === false ? value : String(value)),
     devClear: () => ipcRenderer.invoke('dev:clear'),
@@ -202,6 +205,8 @@ if (location.protocol === 'file:') {
     setBinding: (action, index) => ipcRenderer.invoke('bindings:set', String(action), Number(index)),
     resetBindings: () => ipcRenderer.invoke('bindings:reset'),
     onBindings: listen('bindings:changed'),
+    inputKind: () => ipcRenderer.invoke('input:get'),
+    onInputKind: listen('input:kind'),
     captureButton: () => captureButton(),
     setHints: (on) => ipcRenderer.invoke('ui:set-hints', Boolean(on)),
     setPauseOnMenu: (on) => ipcRenderer.invoke('ui:set-pause-on-menu', Boolean(on)),
@@ -212,7 +217,7 @@ if (location.protocol === 'file:') {
     onRemoteKey: listen('remote:key'),
     onPhoneConnected: listen('phone:connected'),
     onOpenSettings: listen('open-settings'),
-    // Parental controls: the PIN asked for here when main needs it, and Settings → Parental controls.
+    // Parental controls: the PIN asked for here when main needs it, and Settings → Setup → Parental controls.
     // A party (Music tab): the host's screen.
     partyStart: () => ipcRenderer.invoke('party:start'),
     partyState: () => ipcRenderer.invoke('party:state'),
@@ -359,6 +364,31 @@ const REPEAT_RATE = 120;
 
 const held = new Map(); // action -> { since, last }
 
+// What you're holding: a controller (which kind, from the name it gives) or the keyboard, so
+// the button hints show the buttons you actually have. The last one used wins.
+function padFamily(id) {
+  const s = String(id || '');
+  const vendor = (/vendor:\s*([0-9a-f]{4})/i.exec(s) || [])[1] || (/^([0-9a-f]{4})-/i.exec(s) || [])[1] || '';
+  if (vendor === '28de' || /steam|valve/i.test(s)) return 'steam';
+  if (vendor === '054c' || /playstation|dualsense|dualshock|ps[345]\b/i.test(s)) return 'playstation';
+  if (vendor === '057e' || /nintendo|switch|joy-?con|pro controller/i.test(s)) return 'nintendo';
+  if (vendor === '045e' || /xbox|x-box|xinput/i.test(s)) return 'xbox';
+  return 'generic';
+}
+let inputKind = null;
+let lastPadAt = -1e9;
+function noteInput(kind) {
+  if (kind === inputKind) return;
+  inputKind = kind;
+  ipcRenderer.send('input-kind', kind);
+}
+// A real key press (not one the app sends for a controller button, which follows a press).
+window.addEventListener('keydown', (e) => { if (e.isTrusted && performance.now() - lastPadAt > 600) noteInput('keyboard'); }, true);
+window.addEventListener('gamepaddisconnected', () => {
+  const left = (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter(Boolean);
+  if (!left.length) noteInput('keyboard');
+});
+
 function readPads() {
   const active = new Set();
   const raw = new Set(); // button numbers held down, for "press a button" in Settings
@@ -367,7 +397,9 @@ function readPads() {
   const pads = navigator.getGamepads ? navigator.getGamepads() : [];
   for (const pad of pads) {
     if (!pad) continue;
+    const before = raw.size;
     pad.buttons.forEach((b, i) => { if (b && (b.pressed || b.value > 0.5)) raw.add(i); });
+    if (raw.size > before || pad.axes.some((v) => Math.abs(v) > STICK)) { lastPadAt = performance.now(); noteInput(padFamily(pad.id)); }
     for (const [index, action] of Object.entries(BUTTONS)) {
       if (raw.has(Number(index))) active.add(action);
     }

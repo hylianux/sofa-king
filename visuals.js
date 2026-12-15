@@ -102,7 +102,7 @@ const nextVisual = (id) => visualIds[(visualIds.indexOf(id) + 1) % visualIds.len
 const coverOver = (inp, p) => [`[${inp}]scale=1280:720:flags=fast_bilinear[big]`, `${cover(p)},scale=440:440:force_original_aspect_ratio=decrease[c]`, '[big][c]overlay=x=150+(440-w)/2:y=(720-h)/2:repeatlast=1[vo]'];
 
 // The whole lavfi-complex for a visualiser. coverPath: the cover picture on disk, or null.
-// withCover: the album art on top (Settings → Music → Pictures; on by default).
+// withCover: the album art on top (Settings → Playback → Pictures; on by default).
 function graphFor(id, coverPath, withCover = true) {
   const v = VISUALS.find((x) => x.id === id);
   if (!v) return '';

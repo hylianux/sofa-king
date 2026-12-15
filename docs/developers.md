@@ -14,7 +14,7 @@ npm run dev      # in a normal window, for testing
 npm start        # full-screen kiosk mode, for the TV
 ```
 
-`npm run dev` always opens a normal window. Settings → General → *Screen* → **Animations** switches off the small movements everywhere (things fading and rising in as they appear); they're also off when your system is set to reduce motion. **Screen size** (Settings → General → *Screen*): the size the app's screens are laid out for, enlarged or shrunk to fill the real screen: Automatic (as for 1080p on bigger screens, so a 4K TV looks the same, only sharper; as they are on smaller ones), 720p, 1080p, 1440p, 4K or a size you type. Pick a smaller one if everything looks too small. The note under it says what size the app actually sees (in Game Mode, that can be gamescope's own size rather than the TV's). Otherwise the app opens full screen; Settings → General → *Screen* → **Full screen** switches that off or on (and it's remembered).
+`npm run dev` always opens a normal window. Settings → Interface → *Screen* → **Animations** switches off the small movements everywhere (things fading and rising in as they appear); they're also off when your system is set to reduce motion. **Screen size** (Settings → Interface → *Screen*): the size the app's screens are laid out for, enlarged or shrunk to fill the real screen: Automatic (as for 1080p on bigger screens, so a 4K TV looks the same, only sharper; as they are on smaller ones), 720p, 1080p, 1440p, 4K or a size you type. Pick a smaller one if everything looks too small. The note under it says what size the app actually sees (in Game Mode, that can be gamescope's own size rather than the TV's). Otherwise the app opens full screen; Settings → Interface → *Screen* → **Full screen** switches that off or on (and it's remembered).
 
 The included `.npmrc` and the `allowScripts` entry in `package.json` let npm 12 install castLabs Electron, which comes from GitHub. If `npm start` says Electron failed to install correctly, run `node node_modules/electron/install.js` once to download it.
 
@@ -30,7 +30,7 @@ On first launch Widevine downloads in the background. The terminal prints `[wide
 - `medialog.js` – with debug logging on, `[media]` lines about a website's video: the player's errors, the site's DRM messages, what Widevine here supports, and licence requests (addresses cut at `?`)
 - `mpvcontrols.js` – the controller in mpv, read by the app: the menu along the bottom (any button) and the trigger menu (L2/R2 held, or locked)
 - `osd.js` – drawing shapes and text on mpv's screen (shared by the button panel and the menu)
-- `gamescope.js` – fixes for Steam's Game Mode dimming during films (Settings → Advanced): Steam's dim and sleep times through its debugging port, and a pretend controller or keyboard through uinput
+- `gamescope.js` – fixes for Steam's Game Mode dimming during films (Settings → Advanced → Steam's Game Mode): Steam's dim and sleep times through its debugging port, and a pretend controller or keyboard through uinput
 - `jellyfin.js` – finding Jellyfin servers, signing in, checking libraries, and telling Jellyfin Desktop what to show
 - `plex.js` – Plex: signing in with a code, finding servers, rows, matching titles, the library, episodes, and playback reports (answering in the same shapes as `jellyfin.js`)
 - `apps.js` – finding and launching VacuumTube, mpv and Jellyfin Desktop
@@ -46,7 +46,7 @@ On first launch Widevine downloads in the background. The terminal prints `[wide
 - `subsonic.js` – Navidrome and other Subsonic servers (the sign-in in the request body, or the address for servers that only read it there)
 - `suggest.js`, `data/words-en.txt` – suggestions while typing: earlier searches, titles, finished words and email endings
 - `radio.js` – internet radio: Radio Browser (popular, search, countries) and SomaFM
-- `ui/music.js` – the Music tab, an artist's page, an album's page, the Radio page, and Settings → Music
+- `ui/music.js` – the Music tab, an artist's page, an album's page, the Radio page, and the music parts of Settings
 - `trakt.js` – the optional Trakt connection: sign-in with a code, watchlist, picks, history, scrobbling
 - `ui/sounds.js` – the sound engine: plays a sound pack's note recipes (or its recordings), with filters, echo, distortion, the instrument swap (made on the fly, Tone.js or recorded) and the sound effects
 - `audioconvert.js` – converts sound files the app can't play (AIFF, WMA, APE, Apple Lossless...) with ffmpeg, once each

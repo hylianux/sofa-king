@@ -130,6 +130,7 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
     comedy: { name: 'Comedy', movie: 35, tv: 35 },
     crime: { name: 'Crime', movie: 80, tv: 80 },
     documentary: { name: 'Documentary', movie: 99, tv: 99 },
+    truecrime: { name: 'True crime', movie: '99,80', tv: '99,80' }, // documentaries about crime (both genres)
     drama: { name: 'Drama', movie: 18, tv: 18 },
     family: { name: 'Family', movie: 10751, tv: 10751 },
     fantasy: { name: 'Fantasy', movie: 14, tv: 10765 },
@@ -500,6 +501,22 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
     };
   }
 
+  // What a title is, for the "… for you" rows (taste.js): its genres, keywords, language and
+  // countries. Not kept in the half-hour cache (taste.js keeps these on disk).
+  async function tasteOf(kind, id) {
+    const key = getKey();
+    if (!key) throw Object.assign(new Error('No TMDB key'), { code: 'no-key' });
+    const d = await request(`/${kind}/${Number(id)}`, { language: 'en-US', append_to_response: 'keywords' }, key);
+    const kw = d.keywords ? (d.keywords.keywords || d.keywords.results || []) : [];
+    return {
+      genres: (d.genres || []).map((g) => g.id),
+      keywords: kw.map((k) => String(k.name || '').toLowerCase()).slice(0, 60),
+      lang: d.original_language || '',
+      countries: d.origin_country || (d.production_countries || []).map((c) => c.iso_3166_1),
+    };
+  }
+  const genreDefs = () => ALL_GENRES;
+
   const genreArt = (id) => genrePage({ genre: id, kind: 'all', art: true }, 1).then((r) => r.art || null);
 
   // A title page's "More like this". Three things, mixed:
@@ -549,7 +566,7 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
     return out.slice(0, 24);
   }
 
-  return { search, searchPage, person, details, certification, moreLike, home, page, genreList, genreArt, seasonEpisodes, cards, validate, reset: () => cache.clear() };
+  return { search, searchPage, person, details, certification, moreLike, home, page, genreList, genreArt, genreDefs, tasteOf, seasonEpisodes, cards, validate, reset: () => cache.clear() };
 }
 
 module.exports = { createTmdb };

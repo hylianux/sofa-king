@@ -2,9 +2,27 @@
 
 [← Back to the README](../README.md)
 
+## The setup wizard
+
+The first time you start the app, Home says **Welcome to SOFA King**. **Let's get set up** starts the setup wizard: it goes through Settings one part at a time, with instructions at the top of each and **Back** and **Next** at the bottom. Skip anything you don't use. The steps:
+
+1. Search (the free TMDB key below)
+2. Home servers (Jellyfin, Plex, Navidrome or any Subsonic server)
+3. TV stations (channel lists, iptv-org)
+4. Radio stations
+5. Trakt
+6. Scrobbling (ListenBrainz, Last.fm)
+7. Music recommendations
+8. Mood (how the app looks and sounds)
+9. Layout (how Home is arranged)
+10. Apps (mpv, VacuumTube, Jellyfin Desktop)
+11. Steam
+
+Each step says where it is in Settings, for later. **Leave the wizard** stops at any point. Run it again any time from **Settings → Setup → Setup wizard**. Your phone can do the typing: scan the code, paste or type on the page that opens.
+
 ## Set up search (a free TMDB key)
 
-Search, title pages and the suggestion rows use a free key from TMDB (themoviedb.org). Choose **Set up search** on Home (it takes you straight to the right place in Settings), or open **Settings** (the gear at the top right) → General → Search, and pick one:
+Search, title pages and the suggestion rows use a free key from TMDB (themoviedb.org). The wizard's first step, or **Settings** (the gear at the top right) → Setup → Search, has three ways:
 
 - **Paste it from my phone:** scan the code and paste your key on the page that opens. It has a link to TMDB's API settings, so you can copy the key there first.
 - **Find it on themoviedb.org:** opens TMDB's API settings in the app. Sign in, copy the **API Read Access Token** (the long one), then press Start and pick *Back to settings*. The copied key is picked up for you. If copying doesn't work, *Use the key on this page* in the same menu reads it off the page.
@@ -12,9 +30,12 @@ Search, title pages and the suggestion rows use a free key from TMDB (themoviedb
 
 ## Getting around
 
-**L1 / R1** switch between the tabs at the top of the home screen:
+Home has two sides, **Video** and **Music**, with a switch at the top left. Each has its own tabs; **L1 / R1** (or **Tab** / **Shift+Tab** on a keyboard) go through the tabs of the side you're on, and the app opens on the side you used last. Video has Home, Live TV, Genres and Library; Music has its own Home and Library.
 
-- **Home:** your rows. **Jump back in** (what you're partway through on Jellyfin and Plex, and anything you went to watch on a service, so a title that wouldn't play is easy to find again; a film leaves once your server or Trakt says you've watched it, or you mark it watched, a series when you choose *Take it out of Jump back in* on its page), **Up next**, **Inspired by what you've watched**, then **Trending** and what's popular on your services. The selected title fills the top of the screen with its picture and where you can watch it. **More**, at the end of a row, opens the whole list.
+The tabs:
+
+- **Home:** your rows. **Jump back in** (what you're partway through on Jellyfin and Plex, and anything you went to watch on a service, so a title that wouldn't play is easy to find again; a film leaves once your server or Trakt says you've watched it, or you mark it watched, a series when you choose *Take it out of Jump back in* on its page), **Up next**, up to three **… for you** rows (see below), **Inspired by what you've watched**, then **Trending** and what's popular on your services. The selected title fills the top of the screen with its picture and where you can watch it. **More**, at the end of a row, opens the whole list.
+- **… for you rows** (such as *True crime for you* or *Science fiction for you*): the kinds of things you watch most, worked out from what you've watched in the past year. That means Trakt, your Jellyfin and Plex servers, and what you've marked as watched or opened to watch here (those last two count less). Recent watches count more. Broad genres like drama and comedy count less, so narrower tastes come through, such as documentaries about crime (the **True crime** genre, also on the Genres tab). A kind needs at least three of your titles. When two kinds are made of nearly the same titles, only the narrower one shows. What you've already seen is left out, and **More** opens the genre's whole list with its filters. Everyone using the app shares one history, so the rows can mix two people's tastes. Switch them off in **Settings → Interface → Screen → Picked for you rows on Home**.
 - **Live:** live TV channels and their guide. See [Live TV](live-tv.md).
 - **Genres:** the usual genres, plus **See all genres** for 50-odd more (holidays, superheroes, anime, K-dramas, the '80s…). A genre's full list has **Hide what I've watched this month** at the top: films and series you've watched in the past 30 days (going by Trakt, your Jellyfin and Plex servers, and films you marked watched in the app; a series counts once you've watched any episode) are left out, and it says how many. Mark a film watched on its page and it's gone from the list as soon as you go back. It stays on until you switch it off. Under Movies / Shows, **All lengths**, **Half length** and **Full length** narrow the list: half length is films under an hour (TV specials like the Christmas classics, and shorts) and half-hour shows; full length is films of an hour or more and longer shows. Each list starts on All lengths.
 - **Did you watch it?** When you go to watch a film somewhere else (a streaming service's website, YouTube or VacuumTube, mpv) and come back 20 minutes or more later, the app asks whether you watched it: **Mark it as watched** or **Leave it alone** (where it starts). It isn't asked when you're back sooner, or when your server or Trakt already says you watched it. Marking a film watched, here or on its page with **Mark as watched** (under *Seen it?* on the right-hand side), works without Trakt too: the app keeps its own list, and tells Trakt as well when it's connected.
@@ -46,11 +67,25 @@ These are the defaults. Change any of them in **Settings → Controller**.
 | R2 / L2 | Click / right-click at the pointer on websites; in the app, a screenful down / up in long lists |
 | R1 / L1 | Scroll on websites; switch tabs in the app |
 
-A keyboard works everywhere too. **Quit SOFA King** is the last item in the menu (it asks first). B on Home opens the menu; B in the menu closes it again. You sign in to each streaming service once; it's remembered.
+The button names on screen match your controller: PlayStation (✕ ○ □ △, Options), Xbox (A B X Y, Menu, LB/RB), Nintendo (B and A swapped, +/−), the Steam Controller and Steam Deck, or plain names for anything else. Use the keyboard and they turn into keys instead (Enter, Esc, F10, Backspace, Space, Tab); press a button and they're the controller's again. **Settings → Controller** shows which it's going by.
+
+A keyboard works everywhere too. **Ctrl+V** (or Shift+Insert) pastes into the app's own typing screens and search boxes. **Quit SOFA King** is the last item in the menu (it asks first). B on Home opens the menu; B in the menu closes it again. You sign in to each streaming service once; it's remembered.
 
 ## Settings
 
-Settings has tabs across the top (**L1 / R1** switch them), each with its sections down the left. Right goes into a section, Left comes back out. Settings reopens where you left it.
+Settings has tabs across the top (**L1 / R1** switch them), each with its sections down the left. Right goes into a section, Left comes back out, and Up from the top of a section goes back to the tabs. Settings reopens where you left it.
+
+| Tab | What's in it |
+|---|---|
+| **Search** | Find a setting: type a word (*trailers*, *plex*, *sleep*) and pick one of the results to go straight there |
+| **Setup** | Updates, the setup wizard, Search (TMDB, Watchmode), **Tracking** (Trakt, scrobbling, music recommendations), **Servers** (Home servers, TV stations, radio stations), **Extras** (apps, Steam, parental controls) |
+| **Interface** | Screen (full screen, trailers, the screen saver, animations, screen size), layout, mood, saved themes, and advanced theming (colours, fonts, sounds, effects, backgrounds) |
+| **Playback** | **Video:** playing, skipping, *Are you still watching?*, Default display. **Music:** pictures, music services, artist pages |
+| **Apps** | YouTube: where it opens, the extras, SponsorBlock |
+| **Controller** | The controller, the on-screen keyboard, which button does what in the app and in mpv |
+| **Advanced** | **Steam's Game Mode:** staying awake, dimming fixes, sharper websites. **Developer:** debug logging, the log, Test as a new user |
+
+**Default display** (Playback) picks the screen things open on. Picking one moves SOFA King itself there, and mpv opens there too; other apps it starts (VacuumTube, Jellyfin Desktop) open where you're working on most desktops, so they follow. Some desktops, Wayland ones especially, decide where windows go themselves.
 
 While watching something, **Start** opens the menu, which has Settings. Settings opened there sits over your show: **B** steps back out, and **Start** closes everything at once.
 
@@ -58,4 +93,4 @@ While watching something, **Start** opens the menu, which has Settings. Settings
 
 After 10 minutes with nothing pressed on the app's own screens, a screen saver comes up: album covers from your music servers (Jellyfin, Plex or Navidrome), picked at random, one after another, with the album and artist along the bottom. With no music server, it shows the pictures from Home's rows instead. Any button wakes it, and that press does nothing else, so you don't lose your place. It never comes up over a website, a film or music, or the menu.
 
-Settings → General → Screen → **Screen saver**: on or off, how long to wait (2 to 60 minutes), and *Show it now*. With Animations off, the pictures change without fading or drifting.
+Settings → Interface → Screen → **Screen saver**: on or off, how long to wait (2 to 60 minutes), and *Show it now*. With Animations off, the pictures change without fading or drifting.

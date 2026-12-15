@@ -1,6 +1,6 @@
 'use strict';
 
-// Settings → General → Add to Steam: SOFA King as a non-Steam game, with its pictures (library
+// Settings → Setup → Steam: SOFA King as a non-Steam game, with its pictures (library
 // tile, wide tile, banner, logo, icon), the way you'd do it by hand in Steam.
 //
 // Steam keeps its non-Steam games in userdata/<account>/config/shortcuts.vdf (Valve's binary

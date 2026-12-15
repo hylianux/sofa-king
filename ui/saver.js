@@ -3,7 +3,7 @@
 // and artist along the bottom. With no music server, the pictures from Home's rows instead. Any
 // button, key, click or mouse movement wakes it, and that press does nothing else. Only while the
 // app's own screens are what you see (not over a website, the menu, mpv or another app: main
-// says, saver:front). Settings → General → Screen. Uses home.js's $, IMG, lessMotion and stopTrailer.
+// says, saver:front). Settings → Interface → Screen. Uses home.js's $, IMG, lessMotion and stopTrailer.
 (() => {
   const box = document.getElementById('saver');
   const slides = [...box.querySelectorAll('.saver-slide')];
@@ -130,7 +130,7 @@
     show();
   }, CHECK_MS);
 
-  // ---- Settings → General → Screen
+  // ---- Settings → Interface → Screen
   function render(s) {
     if (!s || !s.saver) return;
     opts = s.saver;

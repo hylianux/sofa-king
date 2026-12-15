@@ -16,7 +16,7 @@ The first time it starts, Widevine (what Netflix and the like need) downloads in
 
 ## Adding it to Steam (and the Steam Deck)
 
-**The easy way:** in SOFA King, Settings → General → Steam → **Add to Steam**. It adds itself to your Steam library with all its pictures (the tiles, the banner, the logo and the icon). Steam only takes new games while it's closed, so if Steam is open the app asks whether it can close it for a moment, and starts it again straight after. In Game Mode Steam can't close (it's the whole screen), so do it from Desktop Mode. Already added it by hand? The same button puts the pictures on it, and points it at the copy you pressed it in. Then do step 2 below (Steam Input) yourself.
+**The easy way:** in SOFA King, Settings → Setup → Steam → **Add to Steam**. It adds itself to your Steam library with all its pictures (the tiles, the banner, the logo and the icon). Steam only takes new games while it's closed, so if Steam is open the app asks whether it can close it for a moment, and starts it again straight after. In Game Mode Steam can't close (it's the whole screen), so do it from Desktop Mode. Already added it by hand? The same button puts the pictures on it, and points it at the copy you pressed it in. Then do step 2 below (Steam Input) yourself.
 
 **By hand** (on the Steam Deck, in **Desktop Mode**: Steam's artwork options are only in its desktop window):
 
@@ -27,9 +27,9 @@ The first time it starts, Widevine (what Netflix and the like need) downloads in
 
 - **The tidy fix:** install [Decky Loader](https://decky.xyz) (in Desktop Mode), then the plugin [DeckyInhibitScreenSaver](https://github.com/xfangfang/DeckyInhibitScreenSaver) from its Releases page, and switch on its Background Monitor. It adds the listener Game Mode is missing.
 - **Steam's own settings:** turn its screen dimming off, or make it longer.
-- **Let the app do it (experimental):** Settings → Advanced → Gamescope fixes. *Turn Steam's dimming off while something plays* (films, shows, live TV, music and radio) does what the plugin does, through Steam's debugging port, and afterwards puts back exactly the dim and sleep times you had (if they're already Disabled, it changes nothing; if it can't read them, it leaves them alone) (restart Steam once; while that port is open, any program on the computer could control Steam). *Pretend someone's using the controller* makes a pretend controller (or keyboard) that nudges every 30 seconds so Steam sees someone there; it's untested in Game Mode, so try both kinds. Both only act in Game Mode, while something plays (paused doesn't count). If the plugin is installed (or running), both say they aren't needed.
+- **Let the app do it (experimental):** Settings → Advanced → Steam's Game Mode. *Turn Steam's dimming off while something plays* (films, shows, live TV, music and radio) does what the plugin does, through Steam's debugging port, and afterwards puts back exactly the dim and sleep times you had (if they're already Disabled, it changes nothing; if it can't read them, it leaves them alone) (restart Steam once; while that port is open, any program on the computer could control Steam). *Pretend someone's using the controller* makes a pretend controller (or keyboard) that nudges every 30 seconds so Steam sees someone there; it's untested in Game Mode, so try both kinds. Both only act in Game Mode, while something plays (paused doesn't count). If the plugin is installed (or running), both say they aren't needed.
 
-**Sharper websites (Steam's Sharp filter, which is FSR).** Netflix, Hulu and the like send a Linux computer about 720p at most. Steam's scaling filter can enlarge that more sharply, but only for a window smaller than the screen, and it would blur the app's own screens if you shrank the whole app. So: Settings → Advanced → Gamescope fixes → *Websites drawn at*, pick 1280×720 (or 1600×900, or 1920×1080 for a 4K screen). Websites then open in their own window that size, which Game Mode enlarges to fill the screen; Home, Settings and the rest stay full size. Then, while SOFA King is running, open Steam's ⋯ menu → Performance:
+**Sharper websites (Steam's Sharp filter, which is FSR).** Netflix, Hulu and the like send a Linux computer about 720p at most. Steam's scaling filter can enlarge that more sharply, but only for a window smaller than the screen, and it would blur the app's own screens if you shrank the whole app. So: Settings → Advanced → Steam's Game Mode → *Websites drawn at*, pick 1280×720 (or 1600×900, or 1920×1080 for a 4K screen). Websites then open in their own window that size, which Game Mode enlarges to fill the screen; Home, Settings and the rest stay full size. Then, while SOFA King is running, open Steam's ⋯ menu → Performance:
 
 - **Scaling filter: Sharp.** That's AMD's FSR upscaling under Steam's name for it (the choices are Linear, Pixel and Sharp; older Steam versions listed FSR and NIS by name). Linear is a plain, softer enlargement; Pixel keeps hard pixel edges and suits old games, not films.
 - **Sharpness:** to taste, 0 to 5 (start in the middle and compare on a dark, detailed scene).
@@ -53,7 +53,7 @@ There's no need to send them to SteamGridDB for yourself. (If the Decky *SteamGr
 
 ## Updates
 
-The app updates itself. Each time it starts, it checks for a newer version. When there is one, it says so, with what's new: **Show me** takes you to the Update button in **Settings → General → Updates**.
+The app updates itself. Each time it starts, it checks for a newer version. When there is one, it says so, with what's new: **Show me** takes you to the Update button in **Settings → Setup → Updates**.
 
 **Update** downloads it in the background, checks it isn't damaged, and swaps it in, under the same name. **Restart now** switches to it straight away; otherwise it's used next time you start.
 

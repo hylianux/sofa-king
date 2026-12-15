@@ -84,6 +84,11 @@ body {
 .tab.chosen { color: var(--text); }
 .tab.chosen::after { content: ''; position: absolute; left: 0.9rem; right: 0.9rem; bottom: -0.25rem; height: 3px; border-radius: 3px; background: var(--accent); }
 .tab:focus { background: var(--focus); color: var(--on-focus); }
+/* Video | Music: which home you're in, at the start of the tab bar. */
+.side-switch { display: flex; gap: 0.2rem; padding: 0.2rem; margin-right: 0.6rem; border-radius: 999px; background: rgba(var(--ink), 0.07); }
+.side { padding: 0.35rem 0.95rem; border-radius: 999px; background: none; color: var(--muted); font-size: 1rem; font-weight: 700; white-space: nowrap; transition: background 140ms ease, color 140ms ease; }
+.side.chosen { background: var(--bg-raised); color: var(--text); }
+.side:focus { background: var(--focus); color: var(--on-focus); }
 /* (The chosen tab's underline shows straight away, focused or not.) */
 .tab-key {
   min-width: 2rem;
@@ -1327,12 +1332,19 @@ body {
 
 .s-rail { display: flex; flex-direction: column; gap: 0.25rem; min-height: 0; overflow-y: auto; scrollbar-width: none; padding: 0.4rem; margin: -0.4rem; }
 .rail-item {
-  text-align: left; padding: 0.7rem 1rem; border-radius: 12px; background: none;
+  text-align: left; padding: 0.6rem 1rem; border-radius: 12px; background: none;
   color: var(--muted); font-size: 1.05rem; font-weight: 600; position: relative;
 }
 .rail-item.chosen { color: var(--text); background: rgba(var(--ink), 0.06); }
 .rail-item.chosen::before { content: ''; position: absolute; left: 0; top: 0.6rem; bottom: 0.6rem; width: 3px; border-radius: 3px; background: var(--accent); }
 .rail-item:focus { background: var(--focus); color: var(--on-focus); }
+/* Headings in the menu over groups of sections (Setup's Servers, Playback's Video and Music…). */
+.rail-label { margin: 0.9rem 0 0.15rem 1rem; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); opacity: 0.8; }
+.rail-label:first-child { margin-top: 0.2rem; }
+.rail-label + .rail-item { scroll-margin-top: 2.2rem; } /* (its heading scrolls into view with it) */
+/* A section made of several parts (Home servers: Jellyfin, Plex, Subsonic): each part's heading. */
+.s-group > .part-title { margin: 1.8rem 0 0.4rem; font-size: 1.15rem; }
+.s-group > .group-title + .part-title { margin-top: 0.6rem; }
 
 .s-groups { min-height: 0; position: relative; }
 .s-group {
@@ -2038,3 +2050,27 @@ body.less-motion .saver-slide.shown .saver-blur, body.less-motion .saver-slide.s
 .top-left { gap: 2rem; }
 .tab { padding: 0.45rem 0.8rem; }
 .top.tight #greeting { display: none; }
+
+/* Settings → Search: the box, and the settings it finds (name, and where it is). */
+.sf-box { display: flex; align-items: center; gap: 0.7rem; width: 100%; max-width: 46rem; justify-content: flex-start; font-size: 1.15rem; padding: 0.9rem 1.2rem; }
+.sf-box.empty #sf-text { color: var(--muted); }
+.sf-glass { font-size: 1.4rem; opacity: 0.7; }
+.sf-results { display: flex; flex-direction: column; gap: 0.45rem; margin-top: 0.9rem; max-width: 46rem; }
+.sf-result { display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; text-align: left; padding: 0.7rem 1.1rem; }
+.sf-result small { color: var(--muted); font-weight: 500; }
+.sf-result:focus small { color: inherit; opacity: 0.8; }
+.sf-found { box-shadow: 0 0 0 3px var(--accent); transition: box-shadow 300ms ease; }
+
+/* The setup wizard: each step's instructions at the top of its section, Back / Next at the bottom. */
+.wiz-intro { margin: 0.2rem 0 1.4rem; padding: 1.1rem 1.4rem; border-radius: 16px; background: rgba(var(--ink), 0.05); border-left: 4px solid var(--accent); max-width: 52rem; }
+.wiz-intro h3 { margin: 0.2rem 0 0.4rem; font-size: 1.4rem; }
+.wiz-intro p { margin: 0.3rem 0; line-height: 1.5; }
+.wiz-intro ol { margin: 0.6rem 0 0.4rem; padding-left: 1.4rem; line-height: 1.55; }
+.wiz-intro li { margin: 0.25rem 0; }
+.wiz-where { color: var(--muted); font-size: 0.95rem; }
+.wiz-nav { margin-top: 1.8rem; padding-top: 1.1rem; border-top: 1px solid rgba(var(--ink), 0.1); }
+.home-empty.welcome h2 { font-size: 2.6rem; }
+.home-empty.welcome p { max-width: 44rem; }
+
+/* Test as a new user: a reminder in the corner, always. */
+.fresh-tag { position: fixed; left: 1.2rem; bottom: 0.9rem; z-index: 50; padding: 0.35rem 0.8rem; border-radius: 999px; background: #b45309; color: #fff; font-size: 0.85rem; font-weight: 700; pointer-events: none; }

@@ -4,7 +4,7 @@
 
 ## Where YouTube opens
 
-**Settings → YouTube → Where it opens** decides where everything YouTube goes: the YouTube tile, *Find it on YouTube*, trailers, and YouTube Music on album pages.
+**Settings → Apps → YouTube → Where it opens** decides where everything YouTube goes: the YouTube tile, *Find it on YouTube*, trailers, and YouTube Music on album pages.
 
 - **Automatic** (the default): [VacuumTube](https://github.com/shy1132/VacuumTube) if it's installed, otherwise YouTube for TV.
 - **YouTube for TV, here:** YouTube's own TV page (the one smart TVs show), inside the app. The D-pad, A and B work as on a TV.

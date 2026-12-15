@@ -1,6 +1,6 @@
 # Parental controls
 
-Settings → **Parental controls** puts a PIN in front of the grown-up parts of the app and keeps films and shows to the age you pick.
+Settings → Setup → **Parental controls** puts a PIN in front of the grown-up parts of the app and keeps films and shows to the age you pick.
 
 ## Switching it on
 

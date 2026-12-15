@@ -6,9 +6,9 @@
 
 The **Live** tab gathers channels from:
 
-- **Channel lists:** any M3U playlist, with its XMLTV guide if it has one. Add one with **Settings → Live TV → Add a channel list**. For **FastChannels**, just its address is enough; the rest is found for you.
+- **Channel lists:** any M3U playlist, with its XMLTV guide if it has one. Add one with **Settings → Setup → TV stations → Add a channel list**. For **FastChannels**, just its address is enough; the rest is found for you.
 - **Jellyfin Live TV:** from any of your servers that has it, automatically. Channels Jellyfin gets from Tunarr, FastChannels or another tuner work away from home too.
-- **iptv-org:** a free, community-run collection of public channels. The first time you open Live, the app offers your country's channels. **Settings → Live TV → Choose iptv-org channels** changes countries, languages and categories. It has no guide of its own.
+- **iptv-org:** a free, community-run collection of public channels. The first time you open Live, the app offers your country's channels. **Settings → Setup → TV stations → Choose iptv-org channels** changes countries, languages and categories. It has no guide of its own.
 
 ## Watching
 
@@ -21,7 +21,7 @@ The **Live** tab gathers channels from:
 ## Tidying up
 
 - **Broken channels are hidden.** Channels are checked in the background now and then, and the guide says how many are hidden.
-- **The same channel from several places shows once.** If a channel fails to play from one source, the next one is tried. **Settings → Live TV** sets which source to try first.
+- **The same channel from several places shows once.** If a channel fails to play from one source, the next one is tried. **Settings → Setup → TV stations** sets which source to try first.
 - **HD and SD copies** ("ESPN" and "ESPN HD") become one channel, and the sharpest copy plays first.
 - **Possible duplicates:** channels with the same name that might or might not be the same (two cities' stations of one network, say) are listed in Settings. Tell it **Same channel** or **Different**, or let **Check** compare their pictures for you.
 

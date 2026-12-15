@@ -2,7 +2,7 @@
 
 // Fixes for Steam's Game Mode (gamescope), where the screen dims during a film: the app says
 // someone's watching, but nothing in Game Mode listens. Both are off unless switched on in
-// Settings → Advanced → Gamescope fixes, and only do anything in Game Mode, while a picture plays.
+// Settings → Advanced → Steam's Game Mode, and only do anything in Game Mode, while a picture plays.
 //
 //  - Steam's dimming: through Steam's debugging port (the way Decky Loader gets into Steam), set
 //    Steam's own "dim after" and "sleep after" to never while a film plays, then back to exactly

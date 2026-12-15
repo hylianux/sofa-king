@@ -159,7 +159,7 @@ async function runMusicSearch() {
 function playServerSong(item) {
   toast(`Playing ${item.title}…`, 3000);
   tv.musicPlaySongs([{ serverId: item.serverId, id: item.id }], 0).then((r) => {
-    if (r.error) toast(r.error === 'no-mpv' ? 'Playing music needs mpv. Install it from your package manager (Settings → Apps shows whether it\'s found).' : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t play that song from your server.', 6000);
+    if (r.error) toast(r.error === 'no-mpv' ? 'Playing music needs mpv. Install it from your package manager (Settings → Setup → Apps shows whether it\'s found).' : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t play that song from your server.', 6000);
   });
 }
 
@@ -456,9 +456,9 @@ async function playOnYouTube(kind, title, artist) {
 async function playAlbum(y, start) {
   toast(`Opening ${y.title || 'the album'} from ${y.serverName}…`, 3000);
   const r = await tv.musicPlay(y.serverId, y.itemId, start);
-  if (r.error) toast(r.error === 'no-mpv' ? 'Playing music needs mpv. Install it from your package manager (Settings → Apps shows whether it\'s found).' : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t play that album from your server.', 6000);
+  if (r.error) toast(r.error === 'no-mpv' ? 'Playing music needs mpv. Install it from your package manager (Settings → Setup → Apps shows whether it\'s found).' : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t play that album from your server.', 6000);
 }
-tv.onMusicPlayed((info) => { if (info && info.error) toast(info.error === 'mpv-failed' ? 'mpv quit straight away. The log (Settings → Developer) has what it said.' : 'mpv closed with a problem. Settings → Developer → the log has the details.', 6000); });
+tv.onMusicPlayed((info) => { if (info && info.error) toast(info.error === 'mpv-failed' ? 'mpv quit straight away. The log (Settings → Advanced → Developer) has what it said.' : 'mpv closed with a problem. Settings → Advanced → Developer → the log has the details.', 6000); });
 
 // ------------------------------------------------------------ made for you (ListenBrainz)
 
@@ -533,11 +533,11 @@ function playFromPlaylist(i) {
   const list = found.filter(Boolean);
   toast(`Playing ${t.title}…`, 3000);
   tv.musicPlaySongs(list, list.indexOf(found[i])).then((r) => {
-    if (r.error) toast(r.error === 'no-mpv' ? 'Playing music needs mpv. Install it from your package manager (Settings → Apps shows whether it\'s found).' : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t play those songs from your servers.', 6000);
+    if (r.error) toast(r.error === 'no-mpv' ? 'Playing music needs mpv. Install it from your package manager (Settings → Setup → Apps shows whether it\'s found).' : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t play those songs from your servers.', 6000);
   });
 }
 
-// ------------------------------------------------------------ Settings → Music
+// ------------------------------------------------------------ Settings → Playback → Music, and the music parts of Setup
 
 function renderMusicSettings(st) {
   musicState.settings = st;
@@ -881,8 +881,8 @@ async function showRadioTab(tab, { focusList = false } = {}) {
   if (seq !== radio.seq) return;
   if (r.error) { note.textContent = 'The station list isn\'t answering. Check your internet connection.'; return; }
   radio.list = r.ok;
-  note.textContent = r.ok.length ? ({ favorites: 'Your favourite stations. ☆ beside any station adds it here.', mine: 'Stations you added (Settings → Music → Radio).', recent: 'The stations you\'ve listened to lately, newest first.', popular: `The most played stations in ${(radio.state && radio.state.country) || 'your country'}.`, somafm: 'Listener-supported, ad-free channels from San Francisco.', search: `Stations matching “${radio.search}”.` }[tab] || '')
-    : ({ favorites: 'No favourites yet. Press ☆ beside a station to add it.', mine: 'Add your own in Settings → Music → Radio.', recent: 'Nothing yet: stations you listen to show up here.', search: `Nothing found for “${radio.search}”.` }[tab] || 'Nothing here.');
+  note.textContent = r.ok.length ? ({ favorites: 'Your favourite stations. ☆ beside any station adds it here.', mine: 'Stations you added (Settings → Setup → Radio stations).', recent: 'The stations you\'ve listened to lately, newest first.', popular: `The most played stations in ${(radio.state && radio.state.country) || 'your country'}.`, somafm: 'Listener-supported, ad-free channels from San Francisco.', search: `Stations matching “${radio.search}”.` }[tab] || '')
+    : ({ favorites: 'No favourites yet. Press ☆ beside a station to add it.', mine: 'Add your own in Settings → Setup → Radio stations.', recent: 'Nothing yet: stations you listen to show up here.', search: `Nothing found for “${radio.search}”.` }[tab] || 'Nothing here.');
   listBox.replaceChildren(...r.ok.map((st, i) => radioRow(st, i, { removable: tab === 'recent' })));
   // Recently played: a way to clear the lot (after asking).
   if (tab === 'recent' && r.ok.length) {
@@ -949,10 +949,10 @@ async function playStation(list, index) {
   toast(`Tuning in to ${st.name}…`, 3000);
   const r = await tv.radioPlay(list, index);
   if (r.error === 'parental') { toast(''); return; } // (the PIN wasn't given)
-  if (r.error) toast(r.error === 'no-mpv' ? 'Radio plays in mpv. Install it from your package manager (Settings → Apps shows whether it\'s found).' : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t play that station.', 6000);
+  if (r.error) toast(r.error === 'no-mpv' ? 'Radio plays in mpv. Install it from your package manager (Settings → Setup → Apps shows whether it\'s found).' : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t play that station.', 6000);
 }
 
-// Settings → Music → Radio.
+// Settings → Setup → Radio stations.
 function renderRadioSettings(st) {
   radio.state = st;
   $('ra-mine').replaceChildren(...st.mine.map((s) => el('div', { class: 'server' },
@@ -975,7 +975,7 @@ $('ra-somafm').addEventListener('click', async () => {
   if (r.ok) renderRadioSettings(r.ok);
 });
 tv.radioState().then((r) => { if (r.ok) renderRadioSettings(r.ok); });
-// (Fresh each time you open Settings → Music: stations and favourites change on the Radio page.)
+// (Fresh each time you open those Settings: stations and favourites change on the Radio page.)
 document.addEventListener('focusin', (e) => {
   if (screen !== 'settings' || !e.target.closest('.s-panel[data-tab="music"] .s-rail')) return;
   tv.radioState().then((r) => { if (r.ok) renderRadioSettings(r.ok); });

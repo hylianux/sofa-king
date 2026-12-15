@@ -11,7 +11,7 @@
   <style id="fit-css"></style>
 </head>
 <body>
-  <!-- The moving background (Settings → Look → Background), behind every screen -->
+  <!-- The moving background (Settings → Interface → Background), behind every screen -->
   <div id="bg-layer" aria-hidden="true"></div>
   <!-- Home: search bar + rows of things to watch from TMDB -->
   <section class="screen" id="screen-home">
@@ -19,13 +19,17 @@
       <div class="top-left">
         <h1 id="greeting">Good evening</h1>
         <nav class="tabs" id="tabs">
+          <div class="side-switch" id="side-switch">
+            <button class="side chosen" data-nav data-side="video">Video</button>
+            <button class="side" data-nav data-side="music">Music</button>
+          </div>
           <kbd class="tab-key" data-bind="scrollup"></kbd>
           <button class="tab chosen" data-nav data-view="home">Home</button>
-          <button class="tab" data-nav data-view="live">Live</button>
-          <button class="tab" data-nav data-view="music">Music</button>
+          <button class="tab" data-nav data-view="live">Live TV</button>
           <button class="tab" data-nav data-view="genres">Genres</button>
-          <button class="tab" data-nav data-view="library">Video Library</button>
-          <button class="tab" data-nav data-view="musiclib">Music Library</button>
+          <button class="tab" data-nav data-view="library">Library</button>
+          <button class="tab" data-nav data-view="music" hidden>Home</button>
+          <button class="tab" data-nav data-view="musiclib" hidden>Library</button>
           <kbd class="tab-key" data-bind="scrolldown"></kbd>
         </nav>
       </div>
@@ -69,7 +73,7 @@
       <div class="row-hint down" id="row-hint-down"><span></span></div>
 
       <div class="home-empty" id="home-empty" hidden>
-        <h2>Find something to watch</h2>
+        <h2 id="home-empty-title">Find something to watch</h2>
         <p id="home-empty-text"></p>
         <button class="pill primary" data-nav id="home-setup" hidden>Set up search</button>
       </div>
@@ -182,7 +186,7 @@
     <footer class="hints">
       <span><kbd data-bind="ok"></kbd>Open</span>
       <span><kbd data-bind="scrollup"></kbd><kbd data-bind="scrolldown"></kbd>Switch view</span>
-      <span><kbd data-bind="menu"></kbd>Menu · or F10</span>
+      <span><kbd data-bind="menu"></kbd>Menu</span>
     </footer>
   </section>
 
@@ -486,10 +490,23 @@
   </section>
 
   <!-- Settings: the TMDB key that powers search -->
+  <div class="fresh-tag" id="fresh-tag" hidden>Testing as a new user · Settings → Advanced → Test as a new user to stop</div>
   <section class="screen" id="screen-settings" hidden>
     <div class="settings">
       <p class="eyebrow" id="s-eyebrow">SOFA King</p>
       <h1>Settings</h1>
+
+      <p class="sub-label" data-group="Find a setting">Type a word or two: what a setting is called, or what it does.</p>
+      <button class="pill sf-box" data-nav id="sf-type"><span class="sf-glass" aria-hidden="true">⌕</span><span id="sf-text">Search Settings</span></button>
+      <p class="fine" id="sf-note">A opens the keyboard (or scan its code to type on your phone). With a keyboard plugged in, just type.</p>
+      <div class="sf-results" id="sf-results"></div>
+
+      <p class="sub-label" data-group="Setup wizard">Everything SOFA King can use, one step at a time.</p>
+      <p class="lede">The wizard goes through it in order: search, your servers, live TV and radio, keeping track of what you watch and play, then the look, the apps that help, and adding it to Steam. Long codes and passwords are easiest typed on your phone: each step shows a code to scan. Skip anything you don't use; you can come back any time.</p>
+      <div class="actions">
+        <button class="pill primary" data-nav id="wiz-start">Start the setup wizard</button>
+      </div>
+      <p class="fine">Each part also has its own place in this menu, below.</p>
 
       <h2 class="section-title">Look</h2>
       <p class="sub-label" data-group="Layout">How Home is arranged, and how you move around it.</p>
@@ -621,6 +638,11 @@
       </button>
       <p class="fine">The whole trailer plays at the top of the right-hand side as soon as the page opens.</p>
 
+      <button class="pill toggle on" data-nav id="s-taste">
+        <span>Picked for you rows on Home</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <p class="fine">Rows of the kinds of things you watch most, such as "True crime for you", worked out from what you've watched in the past year (Trakt, your servers, and what you've marked or opened here). Up to three, without what you've already seen.</p>
+
       <button class="pill toggle on" data-nav id="s-saver">
         <span>Screen saver</span><span class="switch" aria-hidden="true"></span>
       </button>
@@ -741,7 +763,7 @@
       <button class="pill toggle" data-nav id="pb-rewind">
         <span>After a pause, carry on from a second earlier</span><span class="switch" aria-hidden="true"></span>
       </button>
-      <p class="fine">Handy for catching the line you paused on. Which button does what is in Settings → Controller → In mpv.</p>
+      <p class="fine">Handy for catching the line you paused on. Which button does what is in Settings → Controller → Buttons in mpv.</p>
 
       <p class="sub-label" data-group="Still watching?">Ask "Are you still watching?"</p>
       <div class="segmented" id="sw-mode">
@@ -914,11 +936,13 @@
       </div>
       <p class="fine">Installed something just now? Check again. Apps are found as Flatpaks, regular installs (from your distro, the AUR and so on, through their app-launcher entries), and AppImages in your Applications, Downloads or ~/.local/bin folder. If VacuumTube still isn't found, tell it the program's full path, like /opt/VacuumTube/vacuumtube.</p>
 
-      <p class="sub-label" data-group="mpv's screen">Which screen mpv opens on.</p>
+      <p class="sub-label" data-group="Default display">Which screen films, music and other apps open on.</p>
       <div class="segmented" id="mpv-screen"></div>
-      <p class="fine">Automatic is the screen the app is on. If mpv still opens on another one (some desktops, Wayland ones especially, decide for themselves), pick the screen here. It's remembered.</p>
+      <p class="fine">Automatic is the screen SOFA King is on. Picking a screen moves SOFA King itself there, and mpv opens there too. Other apps it starts (VacuumTube, Jellyfin Desktop and the like) open on the screen you're using on most desktops, so they follow it. Some desktops, Wayland ones especially, decide for themselves where windows go and may not let SOFA King move; mpv is still told which screen. It's remembered.</p>
 
       <h2 class="section-title" data-group="Controller">Controller</h2>
+      <p class="status" id="input-now"></p>
+      <p class="fine">Button hints show the buttons as printed on what you're using: Xbox, PlayStation, Nintendo and Steam controllers have their own names, any other a plain A B X Y. Using the keyboard shows its keys instead (Enter, Esc, F10 for the menu, Tab and Shift+Tab to change tabs, Backspace, Space, Page Up and Page Down), until you press a controller button again.</p>
       <button class="pill toggle" data-nav id="s-sounds">
         <span>Sound effects</span><span class="switch" aria-hidden="true"></span>
       </button>
@@ -1000,7 +1024,13 @@
         <p class="fine" id="dev-qr-text"></p>
       </div>
 
-      <h2 class="section-title" data-group="Gamescope fixes">Advanced</h2>
+      <p class="sub-label" data-group="Test as a new user">Try the app as if it had just been installed.</p>
+      <button class="pill toggle" data-nav id="dev-fresh">
+        <span>Test as a new user</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <p class="fine">On: the app starts again with nothing set up, so you can try the welcome, the setup wizard and every sign-in from scratch. Your own settings, servers, sign-ins and themes are kept safe, untouched, in the meantime. Off: it starts again with all of them back, and everything done while testing is thrown away.</p>
+
+      <h2 class="section-title" data-group="Staying awake">Advanced</h2>
       <p class="lede">For Steam's Game Mode (gamescope), where the screen dims or the computer sleeps in the middle of a film. While a film, show or live channel plays, the app tells the computer someone's watching, the standard way. Desktops listen for that; Steam's Game Mode doesn't.</p>
       <p class="status" id="gs-where"></p>
       <p class="status" id="gs-other" hidden></p>
@@ -1010,7 +1040,7 @@
         <button class="pill" data-nav id="gs-decky">Open decky.xyz</button>
         <button class="pill" data-nav id="gs-plugin">Open the plugin's page</button>
       </div>
-      <p class="sub-label">Or let the app do it (experimental)</p>
+      <p class="sub-label" data-group="Dimming fixes">Or let the app keep Steam from dimming (experimental), if you don't use the plugin.</p>
       <button class="pill toggle" data-nav id="gs-steam">
         <span>Turn Steam's dimming off while something plays</span><span class="switch" aria-hidden="true"></span>
       </button>
@@ -1026,7 +1056,7 @@
       <p class="fine">While a picture plays, a pretend controller nudges its right stick a hair every 30 seconds (too little to move anything), so Steam's idle timer sees someone there. Or a pretend keyboard taps F24, a key no program uses. Untested in Game Mode: which one Steam notices isn't known, so if one doesn't stop the dimming, try the other. Steam may show the pretend controller as a second controller while it's there. It goes when the film stops or pauses, and if the app closes.</p>
       <p class="status none" id="gs-plugin-note2" hidden></p>
       <p class="status" id="gs-person-status"></p>
-      <p class="sub-label">Sharper websites</p>
+      <p class="sub-label" data-group="Sharper websites">Netflix and the like in a smaller window that Steam enlarges sharply.</p>
       <div class="actions">
         <button class="pill" data-nav id="gs-websize">Websites drawn at: full size</button>
       </div>
@@ -1129,7 +1159,7 @@
     </div>
   </section>
 
-  <!-- A new version is out: a nudge towards Settings → General → Updates -->
+  <!-- A new version is out: a nudge towards Settings → Setup → Updates -->
   <section class="screen" id="screen-update" hidden>
     <div class="choose update-offer">
       <p class="eyebrow">A new version is out</p>
@@ -1139,7 +1169,7 @@
         <button class="pill" data-nav id="uo-show">Show me</button>
         <button class="pill" data-nav id="uo-later">Not now</button>
       </div>
-      <p class="fine">You'll find it any time in Settings → General → Updates.</p>
+      <p class="fine">You'll find it any time in Settings → Setup → Updates.</p>
     </div>
   </section>
 
@@ -1201,7 +1231,7 @@
   </section>
 
   <div class="toast" id="toast" hidden></div>
-  <!-- Effects (Settings → Look → Effects), over every screen (before the scripts, which use it) -->
+  <!-- Effects (Settings → Interface → Effects), over every screen (before the scripts, which use it) -->
   <div id="fx-layer" aria-hidden="true"></div>
   <!-- The screen saver (ui/saver.js): two slides, so one can fade into the next. Over everything. -->
   <div class="saver" id="saver" hidden aria-hidden="true">
@@ -1209,6 +1239,7 @@
     <div class="saver-slide"><div class="saver-blur"></div><div class="saver-group"><img class="saver-art" alt=""><div class="saver-text"><p class="saver-title"></p><p class="saver-sub"></p></div></div></div>
   </div>
 
+  <script src="padnames.js"></script>
   <script src="bindings.js"></script>
   <script src="sounds.js"></script>
   <script src="nav.js"></script>

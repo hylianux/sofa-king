@@ -4,11 +4,11 @@
 
 ## Jellyfin
 
-**Settings → Servers → Add a server** looks for Jellyfin servers on your network, or you can type an address. Sign in with **Quick Connect**: the TV shows a code, and you approve it from any phone or computer signed in to Jellyfin (your profile → Quick Connect). A name and password work too.
+**Settings → Setup → Home servers → Add a server** looks for Jellyfin servers on your network, or you can type an address. Sign in with **Quick Connect**: the TV shows a code, and you approve it from any phone or computer signed in to Jellyfin (your profile → Quick Connect). A name and password work too.
 
 ## Plex
 
-**Settings → Servers → Plex → Sign in to Plex** shows a 4-letter code: enter it at **plex.tv/link**. Every server on your account is found, including ones shared with you, and each can be switched off.
+**Settings → Setup → Home servers → Plex → Sign in to Plex** shows a 4-letter code: enter it at **plex.tv/link**. Every server on your account is found, including ones shared with you, and each can be switched off.
 
 ## What you get
 
@@ -59,18 +59,18 @@ mpv's volume only changes this way: the keyboard's volume keys, the mouse wheel 
 
 **The menu** (▲ or Start) looks like a streaming app's: the picture darkens softly at the top and bottom, the title sits at the top left (an episode's show, with the episode under it), the time and when it'll end at the top right, and a fine line runs across the bottom with a glowing dot travelling along it (small gaps in the line mark chapters), with the time so far and the time left under it. The same line shows for a moment whenever you skip back or ahead, and subtitles move up out of its way while it's there. Under it, a row of round buttons; the lit one says what it is. **◀ ▶** choose (while it's up they only choose: nothing skips behind it), **A** picks, **B** closes it (without stopping). Subtitles, audio, speakers and the music picture open as a list down the right-hand side, with a tick by the one in use.
 
-Everything the app draws over mpv uses the Inter typeface (it comes with the app; mpv older than 0.38 uses its own font instead) and your theme's highlight colour on the progress bar (Settings → Look).
+Everything the app draws over mpv uses the Inter typeface (it comes with the app; mpv older than 0.38 uses its own font instead) and your theme's highlight colour on the progress bar (Settings → Interface).
 
 - **Playhead:** **◀ ▶** move a marker along the bar, faster the longer you hold, showing the time you'd land on. **A** jumps there; **B** leaves it where it was.
 - **Play / Pause, Skip intro, Previous, Next, Stop.**
 - **Subtitles, Audio, Speakers** (and **Picture** for music): a short list, the one in use marked. **▲ ▼** and **A** choose.
 - **QR codes:** the title's TMDB and IMDb pages, to open on your phone (an episode shows its show's pages).
 
-Change any of these in **Settings → Controller → In mpv**. The app reads the controller and tells mpv what to do, so this works the same with every mpv (Flathub's can't read a controller itself). If you'd rather mpv read it itself, switch off *The app's menus in mpv* there: the buttons in the table then work straight away (no trigger needed), but there's no menu; they show along the bottom when something starts and while it's paused.
+Change any of these in **Settings → Controller → Buttons in mpv**. The app reads the controller and tells mpv what to do, so this works the same with every mpv (Flathub's can't read a controller itself). If you'd rather mpv read it itself, switch off *The app's menus in mpv* there: the buttons in the table then work straight away (no trigger needed), but there's no menu; they show along the bottom when something starts and while it's paused.
 
-**Playback options** (Settings → Servers): play the next episode automatically, skip intros and credits automatically (your server needs to have them marked, e.g. with Jellyfin's Intro Skipper plugin), ask before stopping, and ask "Are you still watching?" after a while. These show as small cards in the bottom-right corner with the button to press ("Y Skip the intro"); "Are you still watching?" sits in the middle of the dimmed picture. Changing the volume, subtitles or audio track shows a short note at the top.
+**Playback options** (Settings → Playback → Playing): play the next episode automatically, skip intros and credits automatically (your server needs to have them marked, e.g. with Jellyfin's Intro Skipper plugin), ask before stopping, and ask "Are you still watching?" after a while. These show as small cards in the bottom-right corner with the button to press ("Y Skip the intro"); "Are you still watching?" sits in the middle of the dimmed picture. Changing the volume, subtitles or audio track shows a short note at the top.
 
-**Skipping** (Settings → Servers → Skipping): how far each skip button goes, anywhere from 5 seconds to 10 minutes, back and ahead set separately. *After a pause, carry on from a second earlier* (off to start with) backs up a second whenever you carry on after pausing, so you don't miss the line you paused on.
+**Skipping** (Settings → Playback → Skipping): how far each skip button goes, anywhere from 5 seconds to 10 minutes, back and ahead set separately. *After a pause, carry on from a second earlier* (off to start with) backs up a second whenever you carry on after pausing, so you don't miss the line you paused on.
 
 **Play with** can also be *Jellyfin Desktop*, or the *built-in player* (Jellyfin's web player inside the app). Without mpv, the built-in player is used.
 

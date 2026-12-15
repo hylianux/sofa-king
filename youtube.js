@@ -3,7 +3,7 @@
 // YouTube, for people without VacuumTube: YouTube's own TV page (the one smart TVs and VacuumTube
 // show), opened inside the app. It's made for a remote, so the controller just works.
 //
-// Optional extras for it, all off until you switch them on in Settings → YouTube:
+// Optional extras for it, all off until you switch them on in Settings → Apps → YouTube:
 //   - Block ads: ads are taken out of YouTube's answers before the page reads them (no ad breaks in
 //     videos, no ad tiles in rows or search). The same way VacuumTube does it (MIT licence).
 //   - SponsorBlock: skips sponsor spots and other parts you pick, from sponsor.ajay.app's

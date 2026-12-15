@@ -8,7 +8,7 @@ Stop on a film or series on Home for a couple of seconds and its trailer plays, 
 
 A title's page plays the whole trailer, with sound, as soon as it opens: in a box at the top of the right-hand side, showing the title's picture until the trailer starts and again once it ends. The left side (the title, description and Watch on) doesn't move. Leaving the page stops it.
 
-**Settings → General → Screen** has a switch for each, **Trailers on Home** and **Trailers on a title's page**, with a **With sound** switch under each (off on Home and on for a title's page to start). Trailers on Home start off if Animations is off.
+**Settings → Interface → Screen** has a switch for each, **Trailers on Home** and **Trailers on a title's page**, with a **With sound** switch under each (off on Home and on for a title's page to start). Trailers on Home start off if Animations is off.
 
 ## Search and title pages
 
@@ -42,11 +42,11 @@ A small bar at the bottom lists these controls. It hides while a video plays; tu
 
 ## More free services: Watchmode (optional)
 
-The listings often miss titles on Tubi, Pluto TV and other free services. A free Watchmode key fills those gaps, and some buttons then open the title itself instead of a search. **Settings → General → More free services** walks you through getting one. The free plan is plenty for normal use; Settings shows how much you've used.
+The listings often miss titles on Tubi, Pluto TV and other free services. A free Watchmode key fills those gaps, and some buttons then open the title itself instead of a search. **Settings → Setup → Search → More free services** walks you through getting one. The free plan is plenty for normal use; Settings shows how much you've used.
 
 ## Trakt (optional)
 
-Trakt keeps track of what you watch, wherever you watch it, and suggests what's next. **Settings → General → Trakt → Set up Trakt** guides you through it in three steps: an account, a "developer app" on your account (Trakt requires one, and asks you to connect a free GitHub account first), then signing in with a code.
+Trakt keeps track of what you watch, wherever you watch it, and suggests what's next. **Settings → Setup → Trakt → Set up Trakt** guides you through it in three steps: an account, a "developer app" on your account (Trakt requires one, and asks you to connect a free GitHub account first), then signing in with a code.
 
 Once it's connected, Home gets **Your Trakt watchlist** and **Recommended for you**, and title pages get **Add to watchlist** next to **Mark as watched** (which works without Trakt too, see *Did you watch it?* in Getting started) at the top of the right-hand side (Right from **Watch on** goes straight there). **Tell Trakt what I watch in mpv** is off by default. Leave it off if Jellyfin's Trakt plugin already does this, or plays count twice. Either way, a film from your server that you watch past 80% in mpv is kept as watched by the app itself, and its page then says **✓ Watched**. If Trakt ever signs you out (it sometimes refuses to renew the sign-in), the app says so on screen; sign in again in Settings → Trakt, as nothing reaches Trakt until you do.
 

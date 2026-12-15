@@ -15,10 +15,11 @@
 
 If something goes wrong, the log helps. It's at `~/.config/sofa-king/logs/sofa-king.log`, and passwords, keys and sign-ins are always hidden in it.
 
-**Settings → Developer:**
+**Settings → Advanced → Developer:**
 
 - **Debug logging** adds much more detail. With it on, when a website's video won't play (Hulu's "Error playing video", say), the log also says why: what the site's player complained about, what the copy protection on this computer can do, and how the site's licence server answered. Switch it on *before* opening the website.
 
 Websites are told this app can't play Dolby sound (AC-3, E-AC-3), which is true: Chromium on Linux has no decoder for it, though it claims to. Without that, Hulu chose its Dolby sound and failed with "Error playing video". Sites send their ordinary sound instead.
 - **Get the log on my phone** shows a code to scan, which downloads the log as a text file.
 - **Clear the log** empties it.
+- **Test as a new user** starts the app again with nothing set up, so you can try the welcome, the setup wizard and every sign-in from scratch. Your own settings, servers, sign-ins and themes are put aside untouched, and an orange tag in the corner says you're testing. Switch it off and the app starts again with everything back; whatever you did while testing is thrown away.

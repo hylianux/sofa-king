@@ -48,7 +48,7 @@ const screens = {
 let screen = 'home';
 const trail = []; // { screen, focus } to step back through
 
-// Fewer animations: Settings → General → Screen → Animations off, or the system's "reduce motion".
+// Fewer animations: Settings → Interface → Screen → Animations off, or the system's "reduce motion".
 const lessMotion = () => document.body.classList.contains('less-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // Trailers on Home and on a title's page (see playTrailer); leaving the screen stops its one.
@@ -99,11 +99,11 @@ function back() {
     }
     rememberSettingsPlace();
   }
-  // Any tab but Home: B goes straight back to Home (from a genre's albums in the Music Library,
-  // first back to the genres).
-  if (screen === 'home' && view !== 'home') {
+  // Any tab but its side's Home: B goes straight back to that Home (from a genre's albums in the
+  // Music Library, first back to the genres).
+  if (screen === 'home' && view !== SIDES[side][0]) {
     if (view === 'musiclib' && ml.genre) { leaveMlGenre(); return true; }
-    setView('home');
+    setView(SIDES[side][0]);
     return true;
   }
   const prev = trail.pop();
@@ -147,6 +147,8 @@ function fitTop() {
 }
 window.addEventListener('resize', fitTop);
 document.fonts.ready.then(() => fitTop());
+// (Also whenever the tabs change width: other names on the Music side, key names on a keyboard.)
+if (window.ResizeObserver) new ResizeObserver(() => fitTop()).observe($('tabs'));
 
 async function renderHome() {
   services = await tv.services(); // still needed: which "Watch on" buttons a title gets
@@ -155,7 +157,7 @@ async function renderHome() {
   // "Set up …" goes straight to the setting that does it, not wherever Settings was left.
   const setUpSearch = () => openSettings({ focus: 's-phone' });
   $('results-setup').addEventListener('click', setUpSearch);
-  $('home-setup').addEventListener('click', setUpSearch);
+  $('home-setup').addEventListener('click', () => ($('home-empty').classList.contains('welcome') ? startWizard() : setUpSearch()));
   $('genres-setup').addEventListener('click', setUpSearch);
   $('lib-setup').addEventListener('click', () => openSettings({ focus: 'jf-add' }));
   $('open-search').focus();
@@ -233,8 +235,16 @@ async function loadRows() {
   const empty = $('home-empty');
   empty.hidden = !problem;
   if (problem) {
-    $('home-empty-text').textContent = ERRORS[problem] || ERRORS.failed;
+    // Nothing set up at all yet: a welcome, and the setup wizard.
+    const fresh = problem === 'no-key' && !list.length;
+    $('home-empty').classList.toggle('welcome', fresh);
+    $('home-empty-title').textContent = fresh ? 'Welcome to SOFA King' : 'Find something to watch';
+    $('home-empty-text').textContent = fresh
+      ? 'Let\'s get you set up. The setup wizard goes one step at a time, with instructions for each: search, your own servers, live TV, radio and music, and how the app looks. Your phone can do the typing: just scan a code. Anything you don\'t use, skip.'
+      : ERRORS[problem] || ERRORS.failed;
+    $('home-setup').textContent = fresh ? 'Let\'s get set up' : 'Set up search';
     $('home-setup').hidden = problem !== 'no-key' && problem !== 'bad-key';
+    if (fresh && screen === 'home' && view === 'home' && (document.activeElement === document.body || document.activeElement === $('open-search') || (skeletonFocus && document.activeElement === skeletonFocus))) $('home-setup').focus();
   }
   rows.scrollTop = scroll;
   layoutRows();
@@ -293,14 +303,33 @@ function openJfCard(c) {
 
 const VIEWS = ['home', 'live', 'music', 'genres', 'library', 'musiclib'];
 let view = 'home';
+// Video and Music: two homes, each with its own tabs; the switch at the start of the tab bar
+// goes between them (back to the tab you were on there), and the app opens on the one you used last.
+const SIDES = { video: ['home', 'live', 'genres', 'library'], music: ['music', 'musiclib'] };
+const sideOf = (v) => (SIDES.music.includes(v) ? 'music' : 'video');
+let side = 'video';
+const sideLast = { video: 'home', music: 'music' };
+function setSide(s) {
+  if (!SIDES[s] || s === side) return;
+  setView(sideLast[s], { focus: false });
+  document.querySelector(`#side-switch [data-side="${s}"]`)?.focus();
+}
+for (const b of document.querySelectorAll('#side-switch .side')) b.addEventListener('click', () => setSide(b.dataset.side));
+// (Opening on Music when that's where you were: once everything below has loaded.)
+setTimeout(() => { let s0 = null; try { s0 = localStorage.getItem('side'); } catch { /* fine */ } if (s0 === 'music' && screen === 'home') setView('music'); }, 0);
 
 let viewSeq = 0;
 function setView(name, { focus = true } = {}) {
   if (name !== 'home') stopTrailer('hero');
   if (name !== view && window.tvSound) window.tvSound('screen');
   view = name;
+  side = sideOf(name);
+  sideLast[side] = name;
+  try { localStorage.setItem('side', side); } catch { /* fine */ }
   for (const v of VIEWS) $(`view-${v}`).hidden = v !== name;
-  for (const t of document.querySelectorAll('#tabs .tab')) t.classList.toggle('chosen', t.dataset.view === name);
+  for (const t of document.querySelectorAll('#tabs .tab')) { t.classList.toggle('chosen', t.dataset.view === name); t.hidden = !SIDES[side].includes(t.dataset.view); }
+  for (const b of document.querySelectorAll('#side-switch .side')) b.classList.toggle('chosen', b.dataset.side === side);
+  fitTop();
   if (name === 'live') showLive(focus);
   else if (name === 'genres' || name === 'library' || name === 'music' || name === 'musiclib') {
     // (Loaded once you've stopped on the tab for a moment, so flicking past it never waits.)
@@ -320,14 +349,22 @@ function setView(name, { focus = true } = {}) {
 
 for (const t of document.querySelectorAll('#tabs .tab')) t.addEventListener('click', () => setView(t.dataset.view));
 
-tv.onViewStep((dir) => {
+// Tab and Shift+Tab on a keyboard do what L1 and R1 do.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || screen === 'ask') return;
+  e.preventDefault();
+  viewStep(e.shiftKey ? -1 : 1);
+});
+tv.onViewStep((dir) => viewStep(dir));
+function viewStep(dir) {
   if (screen === 'episodes') return stepSeason(dir);
   if (screen === 'settings') return stepSettingsTab(dir);
   if (screen === 'radio' && typeof stepRadioTab === 'function') return stepRadioTab(dir);
   if (screen !== 'home') return;
-  const i = Math.max(0, Math.min(VIEWS.length - 1, VIEWS.indexOf(view) + dir));
-  if (VIEWS[i] !== view) setView(VIEWS[i]);
-});
+  const list = SIDES[side];
+  const i = Math.max(0, Math.min(list.length - 1, list.indexOf(view) + dir));
+  if (list[i] !== view) setView(list[i]);
+}
 
 // ------------------------------------------------------------ endless grids
 //
@@ -476,7 +513,7 @@ for (const b of $('more-length').children) {
 // Each genre's own colours: fiery for action, rose for romance, blood-black for horror...
 const GENRE_THEME = {
   action: ['#c2410c', '#7c2d12'], adventure: ['#b45309', '#365314'], animation: ['#db2777', '#7c3aed'],
-  comedy: ['#ca8a04', '#c2410c'], crime: ['#334155', '#0f172a'], documentary: ['#0f766e', '#1e3a8a'],
+  comedy: ['#ca8a04', '#c2410c'], crime: ['#334155', '#0f172a'], documentary: ['#0f766e', '#1e3a8a'], truecrime: ['#7f1d1d', '#111827'],
   drama: ['#7f1d1d', '#3b0764'], family: ['#16a34a', '#0369a1'], fantasy: ['#7c3aed', '#1e1b4b'],
   scifi: ['#0891b2', '#1e1b4b'], horror: ['#450a0a', '#000000'], mystery: ['#312e81', '#0f172a'],
   romance: ['#e11d48', '#831843'], thriller: ['#1f2937', '#7f1d1d'], history: ['#92400e', '#451a03'],
@@ -665,6 +702,18 @@ function oskBadges() {
 }
 tv.bindings().then(() => setTimeout(oskBadges, 0));
 tv.onBindings(() => setTimeout(oskBadges, 0));
+// Switching between the keyboard and a controller (or another kind of controller): every button
+// name on screen follows.
+function showInputNow() {
+  const k = window.tvButtons.kind();
+  $('input-now').textContent = k === 'keyboard' ? 'Using: the keyboard' : `Using: ${window.padNames.FAMILY_NAMES[window.tvButtons.family()] || 'a controller'}`;
+}
+document.addEventListener('tvinput', () => {
+  showInputNow();
+  oskBadges();
+  if (typeof renderBindings === 'function' && bindings) renderBindings();
+  if (typeof renderMpvBindings === 'function' && mpvBindings) renderMpvBindings();
+});
 
 // Left and right loop round each line of the search keyboard (and of its suggestions).
 document.addEventListener('keydown', (e) => {
@@ -927,8 +976,20 @@ async function openPerson(item, card) {
   tvNav.focusIn($('results'));
 }
 
-// Physical keyboards work too.
-document.addEventListener('keydown', (e) => {
+// Physical keyboards work too, pasting included (Ctrl+V or Shift+Insert): these screens aren't
+// real text boxes, so the clipboard is read through the app.
+document.addEventListener('keydown', async (e) => {
+  const pasting = ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'v') || (e.shiftKey && e.key === 'Insert');
+  const findTab = screen === 'settings' && settingsTab === 'find';
+  if (pasting && (screen === 'ask' || screen === 'search' || findTab)) {
+    e.preventDefault();
+    const text = await tv.clipboardText();
+    if (!text) return;
+    if (findTab) { settingsFind.query = (settingsFind.query + text).slice(0, 60); renderSettingsFind(); }
+    else if (screen === 'ask') setAsk(ask.value + text);
+    else setQuery((search.query + text).replace(/^\s+/, '').replace(/ {2,}/g, ' ').slice(0, 60));
+    return;
+  }
   if (screen === 'ask' && !e.ctrlKey && !e.altKey && !e.metaKey) {
     if (e.key === 'Backspace') { e.preventDefault(); askErase(); }
     else if (e.key.length === 1 && e.key !== ' ') { e.preventDefault(); askType(e.key); }
@@ -998,7 +1059,7 @@ async function addJellyfinButtons(d, seq, early) {
     $('d-mpv').hidden = !(playerChoice === 'mpv' && !appsState.mpv);
     renderServerExtras(seq, res.ok.matches);
   }
-  if (res.ok.signedOut.length) status('One of your servers needs you to sign in again. You can do that in Settings → Servers.');
+  if (res.ok.signedOut.length) status('One of your servers needs you to sign in again. You can do that in Settings → Setup → Home servers.');
 }
 
 const clock = (sec) => {
@@ -1253,8 +1314,8 @@ tv.onJfPlayed(async ({ serverId, itemId, error }) => {
   if (!error) loadRows(); // Jump back in / Up next
   if (error) {
     (screen === 'episodes' ? epStatus : screen === 'detail' ? status : toast)(error === 'mpv-failed'
-      ? 'mpv quit straight away. The log (Settings → Developer) has what it said; or pick another player in Settings → Servers.'
-      : 'mpv didn\'t start. Check it\'s installed, or pick another player in Settings → Servers.');
+      ? 'mpv quit straight away. The log (Settings → Advanced → Developer) has what it said; or pick another player in Settings → Playback → Playing.'
+      : 'mpv didn\'t start. Check it\'s installed, or pick another player in Settings → Playback → Playing.');
     return;
   }
   status('');
@@ -1660,7 +1721,7 @@ let traktLost = false;
 function tellTraktLost() {
   if (!traktLost) return;
   traktLost = false;
-  toast('Trakt signed you out, so it isn\'t being told what you watch. Sign in again in Settings → Trakt.', 10000);
+  toast('Trakt signed you out, so it isn\'t being told what you watch. Sign in again in Settings → Setup → Trakt.', 10000);
 }
 tv.onTraktLost(() => { traktLost = true; traktConnected = false; if (document.visibilityState === 'visible' && screen !== 'settings') setTimeout(tellTraktLost, 1500); });
 tv.settings().then((st) => { if (st && st.trakt && st.trakt.signedOut && (st.trakt.scrobble || st.trakt.rows)) { traktLost = true; setTimeout(tellTraktLost, 4000); } });
@@ -1774,13 +1835,13 @@ async function openSettings(opts) {
   if (exact) {
     if (exact.closest('.s-group')) showSettingsGroup(exact.closest('.s-group'));
     exact.focus();
-  } else if (asked || !restoreSettingsPlace()) { if (!asked) setSettingsTab('general', { focus: false }); focusSettingsTab(); }
+  } else if (asked || !restoreSettingsPlace()) { if (!asked) setSettingsTab('setup', { focus: false }); focusSettingsTab(); }
   refreshApps();
   refreshGamescope();
   tv.parentalState().then(renderParental);
   renderServers((await tv.jfList()).ok || []);
   await refreshSettings();
-  await checkClipboard({ focus: !asked || asked === 'general' });
+  await checkClipboard({ focus: !asked || asked === 'setup' });
 }
 
 function leaveSettings() {
@@ -2223,7 +2284,7 @@ async function signInWithPassword(server, why) {
   $('jf-add').focus();
 }
 
-// ------------------------------------------------------------ Settings → Servers → Plex
+// ------------------------------------------------------------ Settings → Setup → Home servers → Plex
 
 const PLEX_ERRORS = {
   unreachable: 'Couldn\'t reach Plex. Check this computer is online, and try again.',
@@ -2474,13 +2535,13 @@ function stepStillWatching(dir) {
 $('sw-less').addEventListener('click', () => stepStillWatching(-1));
 $('sw-more').addEventListener('click', () => stepStillWatching(1));
 
-// ------------------------------------------------------------ settings: Advanced → Gamescope fixes
+// ------------------------------------------------------------ settings: Advanced → Steam's Game Mode
 
 function renderGamescope(g) {
   if (!g) return;
   $('gs-where').textContent = g.gameMode
     ? 'You\'re in Steam\'s Game Mode now.'
-    : 'You\'re not in Steam\'s Game Mode now: these fixes only do anything there.';
+    : 'You\'re not in Steam\'s Game Mode now: these fixes only apply in Game Mode.';
   $('gs-steam').classList.toggle('on', g.steamDim);
   $('gs-person').classList.toggle('on', g.person);
   $('gs-websize').textContent = `Websites drawn at: ${WEB_SIZE_NAMES[g.webSize] || WEB_SIZE_NAMES[0]}`;
@@ -2791,7 +2852,7 @@ function lastfmStep(n) {
     suPage({
       steps: [1, 2],
       title: 'Get a Last.fm key',
-      body: `<p>With a Last.fm key you can <strong>scrobble</strong>: add what you play to your Last.fm profile (ListenBrainz, in Settings → Music → Scrobbling, does the same with no key). On a Last.fm Pro account it also gives Last.fm's <strong>related artists</strong>, which are often better than ListenBrainz's. <strong>Making a new key needs Last.fm Pro</strong> (since December 2026); a key you already have keeps scrobbling for free.</p>
+      body: `<p>With a Last.fm key you can <strong>scrobble</strong>: add what you play to your Last.fm profile (ListenBrainz, in Settings → Setup → Scrobbling, does the same with no key). On a Last.fm Pro account it also gives Last.fm's <strong>related artists</strong>, which are often better than ListenBrainz's. <strong>Making a new key needs Last.fm Pro</strong> (since December 2026); a key you already have keeps scrobbling for free.</p>
         <p>Making one takes a minute: sign in to Last.fm, fill in a short form (only <strong>Application name</strong> is needed), and submit. The page that comes next shows two codes, the <strong>API key</strong> and the <strong>shared secret</strong>. <strong>Last.fm only ever shows the shared secret on that page</strong>, so bring both over before leaving it (scrobbling needs the secret).</p>
         <p><strong>Easiest: on your phone.</strong> Scan the code, tap <strong>Get a Last.fm key</strong>, then paste the API key and the shared secret into the page you scanned, one after the other.</p>
         <p class="fine">Or do it here on the TV: once the codes show on Last.fm's page, press Start and choose Use the key on this page. Both are read off the page.</p>`,
@@ -2855,7 +2916,7 @@ function lastfmStep(n) {
     const p = $('su-lf-secret');
     if (!p || !r.ok) return;
     p.innerHTML = r.ok.lastfmSecret
-      ? 'Want what you play added to your Last.fm profile too? <strong>Sign in to scrobble</strong> opens Last.fm\'s page where you press Allow. (Or later, in Settings → Music → Scrobbling.)'
+      ? 'Want what you play added to your Last.fm profile too? <strong>Sign in to scrobble</strong> opens Last.fm\'s page where you press Allow. (Or later, in Settings → Setup → Scrobbling.)'
       : 'For <strong>scrobbling</strong>, the shared secret is still missing. If your phone is still on Last.fm\'s page, paste the secret into the page you scanned; <strong>Sign in to scrobble</strong> helps if not.';
   });
 }
@@ -2913,7 +2974,7 @@ function traktStep(n) {
     steps: [3, 3],
     title: setup.username ? `Connected as ${setup.username}` : 'Trakt is connected',
     body: `<p>Home now shows <strong>Your Trakt watchlist</strong> and <strong>Recommended for you on Trakt</strong>, and title pages have <strong>Add to watchlist</strong>. What you watch on Trakt also feeds <strong>Inspired by what you've watched</strong>.</p>
-      <p class="fine">In Settings → Trakt you can turn the rows off, or have the app tell Trakt what you watch in mpv.</p>`,
+      <p class="fine">In Settings → Setup → Trakt you can turn the rows off, or have the app tell Trakt what you watch in mpv.</p>`,
     actions: [['Done', finishSetup, 'primary']],
   });
   $('su-eyebrow').textContent = 'Set up Trakt · done';
@@ -3082,7 +3143,7 @@ function renderLive(st, { focus = false, keep = false } = {}) {
   if (none) {
     $('live-empty').hidden = none && offering && !st.refreshing;
     $('live-empty-text').textContent = st.refreshing ? 'Loading channels…'
-      : st.sources.length ? 'No channels yet. Your channel lists or Jellyfin servers didn\'t return any. Check them in Settings → Live TV.'
+      : st.sources.length ? 'No channels yet. Your channel lists or Jellyfin servers didn\'t return any. Check them in Settings → Setup → TV stations.'
         : 'Add an IPTV channel list (FastChannels, for one) to watch live channels here, with a guide.'
           + (st.jellyfinServers ? ' Your Jellyfin servers\' Live TV shows up here too, once it\'s set up on the server.' : '');
     if (focus) (offering ? $('lo-yes') : $('live-setup')).focus();
@@ -3435,20 +3496,20 @@ async function playLive(shown, c) {
   const r = await tv.livePlay(shown.map((x) => x.id), c.id);
   if (r.error === 'parental') { toast(''); return; } // (the PIN wasn't given)
   if (r.error) {
-    toast(r.error === 'no-mpv' ? 'Live TV plays in mpv. Install mpv (see Settings → Apps), then try again.'
+    toast(r.error === 'no-mpv' ? 'Live TV plays in mpv. Install mpv (see Settings → Setup → Apps), then try again.'
       : r.error === 'busy' ? 'Something is already playing.' : 'Couldn\'t start that channel.', 6000);
   }
 }
 
 tv.onLivePlayed(({ error }) => {
-  if (error) toast(error === 'mpv-failed' ? 'mpv quit straight away. The log (Settings → Developer) has what it said.' : 'mpv didn\'t start. Check it\'s installed (Settings → Apps).', 6000);
+  if (error) toast(error === 'mpv-failed' ? 'mpv quit straight away. The log (Settings → Advanced → Developer) has what it said.' : 'mpv didn\'t start. Check it\'s installed (Settings → Setup → Apps).', 6000);
   else toast('');
   if (view === 'live') getLiveState().then((s) => s && renderLive(s, { keep: true }));
 });
 
 $('live-setup').addEventListener('click', () => openSetup('live'));
 
-// ---- Settings → Live TV
+// ---- Settings → Setup → TV stations
 
 const KIND_LABEL = { jellyfin: 'Jellyfin Live TV', list: 'Channel list' };
 
@@ -3543,7 +3604,7 @@ function liveStep(n) {
       title: 'Add a live TV channel list',
       body: `<p>Live TV plays channels from an <strong>IPTV channel list</strong> (an M3U playlist), with a TV guide if the list has one. Paste the list's address, and the guide's address if it's separate.</p>
         <p><strong>FastChannels?</strong> Just its address, like <code>http://192.168.1.10:5523</code>. The app finds the playlist and the guide for you.</p>
-        <p class="fine">Live TV set up on your Jellyfin servers is added automatically. If the same channel is in several places, it shows once, and plays from the first place that has it (you can change the order in Settings → Live TV).</p>`,
+        <p class="fine">Live TV set up on your Jellyfin servers is added automatically. If the same channel is in several places, it shows once, and plays from the first place that has it (you can change the order in Settings → Setup → TV stations).</p>`,
       actions: [
         ['Paste it from my phone', setupPhone, 'primary'],
         ['Type the address', async () => {
@@ -3591,7 +3652,7 @@ function renderOffer(st) {
   const fill = (country) => {
     const name = country ? country.name : code.toUpperCase();
     $('lo-title').textContent = `Start with live channels from ${country && country.flag ? `${country.flag} ` : ''}${name}?`;
-    $('lo-text').textContent = `iptv-org, a free, community-run collection of public live streams, has channels from ${name}. Add them now? You can add other countries, languages and categories any time in Settings → Live TV.`;
+    $('lo-text').textContent = `iptv-org, a free, community-run collection of public live streams, has channels from ${name}. Add them now? You can add other countries, languages and categories any time in Settings → Setup → TV stations.`;
     $('lo-yes').textContent = `Yes, add ${name}`;
     $('lo-yes').onclick = async () => {
       $('lo-yes').textContent = 'Adding…';
@@ -3608,7 +3669,7 @@ function renderOffer(st) {
 $('lo-pick').addEventListener('click', () => openIptvPicker('countries'));
 $('lo-no').addEventListener('click', async () => {
   renderLive(await tv.iptvAsked(), { focus: true });
-  toast('OK. iptv-org is in Settings → Live TV whenever you want it.', 5000);
+  toast('OK. iptv-org is in Settings → Setup → TV stations whenever you want it.', 5000);
 });
 
 const iptv = { tab: 'countries' };
@@ -3657,26 +3718,64 @@ $('live-hide').addEventListener('click', async () => {
 //
 // The settings page is one long list of sections in the HTML; here it's split into tabs.
 
-const SETTINGS_TABS_PARENTAL = { id: 'parental', name: 'Parental controls', sections: ['Parental controls'] };
+// Each tab's menu down the left, in order: { group } is a section as written in home.html (by
+// its name), { name, groups } several sections shown as one (each under a small heading of its
+// own), and { label } a heading in the menu over the items after it.
 const SETTINGS_TABS = [
-  { id: 'general', name: 'General', sections: ['Search', 'More free services', 'Trakt'] },
-  { id: 'look', name: 'Look', sections: ['Look', 'Advanced theming'] },
-  { id: 'live', name: 'Live TV', sections: ['Live TV'] },
-  { id: 'jellyfin', name: 'Servers', sections: ['Jellyfin', 'Plex'] },
-  { id: 'music', name: 'Music', sections: ['Music'] },
-  { id: 'youtube', name: 'YouTube', sections: ['YouTube'] },
-  { id: 'apps', name: 'Apps', sections: ['Apps'] },
-  { id: 'controller', name: 'Controller', sections: ['Controller'] },
-  SETTINGS_TABS_PARENTAL,
-  { id: 'advanced', name: 'Advanced', sections: ['Advanced'], menu: true }, // (menu: the section menu shows even with one section)
-  { id: 'developer', name: 'Developer', sections: ['Developer'] },
+  { id: 'find', name: 'Search', items: [{ group: 'Find a setting' }] },
+  { id: 'setup', name: 'Setup', items: [
+    { group: 'Updates' },
+    { group: 'Setup wizard' },
+    { name: 'Search', groups: ['Search', 'More free services'] },
+    { label: 'Tracking' },
+    { group: 'Trakt' },
+    { group: 'Scrobbling' },
+    { name: 'Music recommendations', groups: ['Recommendations'] },
+    { label: 'Servers' },
+    { name: 'Home servers', groups: ['Jellyfin', 'Plex', 'Subsonic servers', 'Folders'] },
+    { name: 'TV stations', groups: ['Channel sources', 'Options', 'iptv-org'] },
+    { group: 'Possible duplicates' },
+    { name: 'Radio stations', groups: ['Radio'] },
+    { label: 'Extras' },
+    { group: 'Apps' },
+    { group: 'Steam' },
+    { group: 'Parental controls' },
+  ] },
+  { id: 'look', name: 'Interface', items: [
+    { group: 'Screen' }, { group: 'Layout' }, { group: 'Mood' }, { group: 'Saved themes' },
+    { label: 'Advanced theming' },
+    ...['Your theme', 'Colours', 'Highlight colour', 'Heading font', 'Text font', 'Sounds', 'Instrument', 'Sound effects', 'Background', 'Effects', 'Make your own'].map((group) => ({ group })),
+  ] },
+  { id: 'playback', name: 'Playback', items: [
+    { label: 'Video' },
+    { group: 'Playing' }, { group: 'Skipping' }, { group: 'Still watching?' }, { group: 'Default display' },
+    { label: 'Music' },
+    { group: 'Pictures' }, { group: 'Music services' }, { group: 'Artist pages' },
+  ] },
+  { id: 'apps', name: 'Apps', items: [{ label: 'YouTube' }, { group: 'Where it opens' }, { group: 'Extras' }, { group: 'SponsorBlock' }] },
+  { id: 'controller', name: 'Controller', items: [{ group: 'Controller' }, { group: 'On-screen keyboard' }, { group: 'Buttons' }, { group: 'Buttons in mpv' }] },
+  { id: 'advanced', name: 'Advanced', items: [
+    { label: 'Steam\'s Game Mode' },
+    { group: 'Staying awake' }, { group: 'Dimming fixes' }, { group: 'Sharper websites' },
+    { label: 'Developer' },
+    { group: 'Debug logging' }, { group: 'Get the log' }, { group: 'Test as a new user' },
+  ] },
 ];
-let settingsTab = 'general';
+// Tabs from before Settings was rearranged (older code and saved places still name them).
+const OLD_SETTINGS_TABS = { general: 'setup', jellyfin: 'setup', live: 'setup', music: 'playback', youtube: 'apps', developer: 'advanced', parental: 'setup' };
+// The small heading over each part of a section made of several.
+const PART_NAMES = {
+  Search: 'TMDB: titles, pictures and where to watch', 'More free services': 'Watchmode: the free services TMDB misses',
+  'Subsonic servers': 'Navidrome and other Subsonic servers', Folders: 'Which music folders count',
+  'Channel sources': 'Channel lists', Options: 'Options',
+};
+let settingsTab = 'setup';
 
-// Settings: tabs along the top (L1 / R1), and in each tab a menu of its sections down the left.
-// One section shows at a time, so nothing jumps around as you move; long lists of options scroll
-// inside their own box. Built here from the sections as they're written in home.html: a section
-// starts at a heading, or at anything marked data-group="Its name".
+// Settings: tabs along the top (L1 / R1), and in each tab a menu of its sections down the left,
+// with small headings over groups of them. One section shows at a time, so nothing jumps around
+// as you move; long lists of options scroll inside their own box. Built here from the sections as
+// they're written in home.html: a section starts at a heading, or at anything marked
+// data-group="Its name"; SETTINGS_TABS says where each one goes.
 const settingsGroup = {}; // tab -> the section showing in it
 (function buildSettingsTabs() {
   const box = document.querySelector('#screen-settings .settings');
@@ -3695,53 +3794,273 @@ const settingsGroup = {}; // tab -> the section showing in it
   const end = el('kbd', { class: 'tab-key' });
   end.dataset.bind = 'scrolldown';
   bar.append(end);
-  // Move each section (a heading and everything up to the next heading) into its tab.
-  let into = panels.general;
-  const byTab = {};
+  // Every section as written, by name (its heading gives way to the section's own title).
+  const found = new Map();
+  let cur = null;
   for (const node of [...box.children].slice([...box.children].indexOf(h1) + 1)) {
-    if (node.matches('h2.section-title')) {
-      const t = SETTINGS_TABS.find((x) => x.sections.includes(node.textContent.trim()));
-      into = t ? panels[t.id] : into;
-    }
-    (byTab[into.dataset.tab] = byTab[into.dataset.tab] || []).push(node);
+    const starts = node.matches('h2.section-title, h3.sub-title') || node.hasAttribute('data-group');
+    if (starts || !cur) {
+      cur = { name: node.dataset.group || node.textContent.trim(), nodes: [] };
+      found.set(cur.name, cur);
+      if (node.matches('h2, h3')) node.remove(); else cur.nodes.push(node);
+    } else cur.nodes.push(node);
   }
-  // Then split each tab into its sections, with the menu down the left.
-  for (const t of SETTINGS_TABS) {
-    const nodes = byTab[t.id] || [];
-    const groups = [];
-    for (const node of nodes) {
-      const starts = node.matches('h2.section-title, h3.sub-title') || node.hasAttribute('data-group');
-      if (starts || !groups.length) {
-        const name = node.dataset.group || node.textContent.trim();
-        const g = el('section', { class: 's-group' });
-        g.dataset.name = name;
-        g.dataset.zone = '';
-        if (node.matches('h2, h3')) { node.classList.add('group-title'); node.textContent = name; g.append(node); } else { g.append(el('h2', { class: 'group-title', textContent: name }), node); }
-        groups.push(g);
-      } else groups[groups.length - 1].append(node);
+  const used = new Set();
+  const makeGroup = (name, parts) => {
+    const g = el('section', { class: 's-group' });
+    g.dataset.name = name;
+    g.dataset.zone = '';
+    g.append(el('h2', { class: 'group-title', textContent: name }));
+    for (const pname of parts) {
+      const part = found.get(pname);
+      if (!part) { console.warn('[settings] no section called', pname); continue; }
+      used.add(pname);
+      const nodes = [...part.nodes];
+      if (parts.length > 1) {
+        // Its own little description gives way to the part's heading.
+        if (nodes[0] && nodes[0].matches('p.sub-label')) nodes.shift().remove();
+        g.append(el('h3', { class: 'part-title', textContent: PART_NAMES[pname] || pname }));
+      }
+      g.append(...nodes);
     }
-    // A heading with nothing under it (like the tab's own name) isn't a section.
-    const real = groups.filter((g) => g.children.length > 1 || !g.firstElementChild.matches('.group-title'));
+    return g;
+  };
+  const railItem = (g) => {
+    const b = el('button', { class: 'rail-item', nav: true, textContent: g.dataset.name, onclick: () => focusGroupContent(g) });
+    b.dataset.group = g.dataset.name;
+    b.addEventListener('focus', () => showSettingsGroup(g));
+    return b;
+  };
+  for (const t of SETTINGS_TABS) {
     const rail = el('nav', { class: 's-rail' });
     rail.dataset.zone = 'column'; // up and down stay in the menu; right goes into the section
-    for (const g of real) {
-      const b = el('button', { class: 'rail-item', nav: true, textContent: g.dataset.name, onclick: () => focusGroupContent(g) });
-      b.dataset.group = g.dataset.name;
-      b.addEventListener('focus', () => showSettingsGroup(g));
-      rail.append(b);
+    const real = [];
+    for (const it of t.items) {
+      if (it.label) { rail.append(el('p', { class: 'rail-label', textContent: it.label })); continue; }
+      const g = makeGroup(it.name || it.group, it.groups || [it.group]);
+      if (g.children.length < 2) continue; // (nothing in it)
+      real.push(g);
+      rail.append(railItem(g));
     }
-    const body = el('div', { class: 's-groups' }, ...real);
-    panels[t.id].append(rail, body);
-    // A tab with only one section has no menu beside it (unless it asks for one, so it looks like
-    // the others): up from the top goes to the tabs.
-    const single = real.length < 2 && !t.menu;
+    panels[t.id].append(rail, el('div', { class: 's-groups' }, ...real));
+    // A tab with only one section has no menu beside it: up from the top goes to the tabs.
+    const single = real.length < 2;
     panels[t.id].classList.toggle('single', single);
     if (single) for (const g of real) delete g.dataset.zone;
     if (real[0]) showSettingsGroup(real[0], { quiet: true });
   }
+  // Anything not placed above (shouldn't happen) still shows, at the end of Setup.
+  for (const [name, part] of found) {
+    if (used.has(name) || !part.nodes.length) continue;
+    console.warn('[settings] section not placed:', name);
+    const g = makeGroup(name, [name]);
+    panels.setup.querySelector('.s-groups').append(g);
+    panels.setup.querySelector('.s-rail').append(railItem(g));
+  }
   h1.after(bar, ...Object.values(panels));
   if (window.tvButtons) tv.bindings().then(window.tvButtons.label);
 })();
+
+// ------------------------------------------------------------ Settings → Search: find a setting
+// Every option in Settings (and every section), found by what it's called, where it is, or the
+// words around it. Picking a result goes straight to it, highlighted.
+const settingsFind = { query: '' };
+const findWords = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').match(/[a-z0-9]+/g) || [];
+const ownText = (b) => (b.querySelector(':scope > span:not(.switch):not(.sf-glass)') || b).textContent.replace(/\s+/g, ' ').trim();
+// The heading just before something (a segmented row's "Play with", say).
+function headingBefore(node) {
+  for (let n = node.previousElementSibling; n; n = n.previousElementSibling) {
+    if (n.matches('.sub-label, .part-title, .group-title')) return n.textContent.trim();
+    if (n.matches('[data-nav], .segmented, .actions')) return '';
+  }
+  return '';
+}
+// The explanation right after something (its small print).
+function wordsAfter(node) {
+  const n = node.nextElementSibling;
+  return n && n.matches('p.fine, p.lede') ? n.textContent : '';
+}
+function settingsIndex() {
+  const out = [];
+  for (const g of document.querySelectorAll('#screen-settings .s-group')) {
+    const tab = g.closest('.s-panel').dataset.tab;
+    if (tab === 'find') continue;
+    const tabName = (SETTINGS_TABS.find((t) => t.id === tab) || {}).name || '';
+    const where = `${tabName} → ${g.dataset.name}`;
+    out.push({ label: g.dataset.name, where: tabName, tab, group: g, target: null, about: g.querySelector('.sub-label, .lede')?.textContent || '' });
+    for (const b of g.querySelectorAll('[data-nav]')) {
+      if (b.closest('.wiz-nav')) continue;
+      const off = b.closest('[hidden]'); // (hidden within its section: not there now)
+      if (off && g.contains(off)) continue;
+      let label = ownText(b);
+      if (!label) continue;
+      const row = b.closest('.segmented');
+      if (row) { const head = headingBefore(row); if (head) label = `${head}: ${label}`; }
+      const at = b.closest('.actions') || row || b;
+      out.push({ label, where, tab, group: g, target: b, about: wordsAfter(at) });
+    }
+  }
+  return out;
+}
+function findSettings(query) {
+  const want = findWords(query);
+  if (!want.length) return [];
+  const has = (words, w) => words.some((x) => x.startsWith(w));
+  const seen = new Set();
+  const hits = [];
+  for (const it of settingsIndex()) {
+    const name = findWords(it.label); const where = findWords(it.where); const about = findWords(it.about);
+    let score = 0;
+    for (const w of want) {
+      if (has(name, w)) score += 3; else if (has(where, w)) score += 2; else if (has(about, w)) score += 1; else { score = -1; break; }
+    }
+    if (score < 0) continue;
+    const key = `${it.label}|${it.where}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    hits.push({ ...it, score: score + (it.target ? 0 : 0.5) }); // (a whole section first, when it fits as well)
+  }
+  return hits.sort((a, b) => b.score - a.score).slice(0, 40);
+}
+function renderSettingsFind() {
+  const q = settingsFind.query;
+  $('sf-text').textContent = q || 'Search Settings';
+  $('sf-type').classList.toggle('empty', !q);
+  const hits = findSettings(q);
+  $('sf-note').textContent = !q ? 'A opens the keyboard (or scan its code to type on your phone). With a keyboard plugged in, just type.'
+    : hits.length ? `${hits.length === 40 ? 'The first 40' : hits.length} found. A goes there.` : 'Nothing in Settings matches that. Try another word.';
+  $('sf-results').replaceChildren(...hits.map((h) => el('button', { class: 'pill sf-result', nav: true, onclick: () => goToSetting(h) },
+    el('b', { textContent: h.label }), el('small', { textContent: h.target ? h.where : `${h.where} · a whole section` }))));
+}
+function goToSetting(h) {
+  setSettingsTab(h.tab, { focus: false });
+  showSettingsGroup(h.group);
+  const t = h.target && h.target.isConnected ? h.target : null;
+  if (!t) return focusGroupContent(h.group);
+  t.focus();
+  t.scrollIntoView({ block: 'center' });
+  t.classList.add('sf-found');
+  setTimeout(() => t.classList.remove('sf-found'), 1600);
+}
+$('sf-type').addEventListener('click', async () => {
+  const q = await askFor({ eyebrow: 'Settings', label: 'Find a setting', placeholder: 'e.g. subtitles, trailers, Plex', value: settingsFind.query });
+  if (q === null || q === undefined) return;
+  settingsFind.query = String(q).trim();
+  renderSettingsFind();
+  ($('sf-results').querySelector('[data-nav]') || $('sf-type')).focus();
+});
+// A plugged-in keyboard types straight in while you're on the Search tab.
+document.addEventListener('keydown', (e) => {
+  if (screen !== 'settings' || settingsTab !== 'find' || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key === 'Backspace') { e.preventDefault(); settingsFind.query = settingsFind.query.slice(0, -1); }
+  else if (e.key.length === 1 && /[\p{L}\p{N} '-]/u.test(e.key)) { e.preventDefault(); settingsFind.query = (settingsFind.query + e.key).replace(/^\s+/, '').slice(0, 60); }
+  else return;
+  renderSettingsFind();
+  if (!document.activeElement || !document.activeElement.closest('#screen-settings .s-panel[data-tab="find"]')) $('sf-type').focus();
+});
+
+// ------------------------------------------------------------ the setup wizard
+// A walk through Settings one section at a time, in an order that makes sense (search, your
+// servers, then live TV, which can come from them...), each with a box of plain instructions at
+// the top and Back / Next at the bottom. The sections are the real ones, so whatever's set here
+// is where it'll be found later (each step says where).
+const WIZARD = [
+  { tab: 'setup', group: 'Search', title: 'Search', why: 'Search, the posters and pictures, and where each title is streaming all come from TMDB, the free movie database. It needs a free key, once.',
+    how: ['On your phone or a computer, sign in at <b>themoviedb.org</b> (or make a free account).', 'Open <b>Settings → API</b> there and ask for a developer key: it\'s free, and "personal use" is fine.', 'Copy the long <b>API Read Access Token</b>.', 'Here, choose <b>Paste it from my phone</b> and scan the code with your phone\'s camera. Paste the token on the page that opens and tap Save.'],
+    extra: 'Optional, further down: a free Watchmode key fills in Tubi, Pluto TV and other free services TMDB often misses.' },
+  { tab: 'setup', group: 'Home servers', title: 'Your servers', why: 'Films, shows or music on a server of your own? Add it, and what you have shows on Home (Jump back in, Up next, the Library) and plays in mpv.',
+    how: ['<b>Jellyfin:</b> choose Add a server, then type its address (like http://mediaserver:8096), your Jellyfin user name and password. Your phone can type them: scan the code on the typing screen.', '<b>Plex:</b> choose Sign in to Plex, then on your phone go to plex.tv/link and enter the code shown. Your servers, and ones shared with you, are found by themselves.', '<b>Navidrome</b>, or another Subsonic music server: Add a server, then its address, user name and password.'],
+    extra: 'No server? Choose Next.' },
+  { tab: 'setup', group: 'TV stations', title: 'Live TV', why: 'Live channels come from channel lists (free ones like iptv-org) and from Live TV on your Jellyfin server. That\'s why this comes after your servers.',
+    how: ['Your Jellyfin server has Live TV? Switch on <b>Use Live TV from my Jellyfin servers</b>.', 'For free channels from around the world, choose <b>Choose iptv-org channels</b> and pick countries, languages or categories.', 'Have the address of a channel list (an M3U playlist)? Choose <b>Add a channel list</b>.'] },
+  { tab: 'setup', group: 'Radio stations', title: 'Radio', why: 'Thousands of stations from Radio Browser and SomaFM are on the Music side already, with nothing to set up.',
+    how: ['To add a station of your own, choose <b>Add a station</b> and paste its stream address, or an M3U or PLS playlist.', 'Switch SomaFM\'s channels off if you don\'t want them.'] },
+  { tab: 'setup', group: 'Trakt', title: 'Keeping track of what you watch', why: 'Trakt remembers what you watch, wherever you watch it, and suggests more. Optional and free.',
+    how: ['Choose <b>Set up Trakt</b> and follow its steps: you make a small app on Trakt\'s site (it gives you a Client ID), then sign in with a code on your phone.', 'Then switch on <b>Tell Trakt what I watch in mpv</b>, unless your Jellyfin server already tells Trakt (its Trakt plugin).'] },
+  { tab: 'setup', group: 'Scrobbling', title: 'Keeping track of what you play', why: 'Songs you play from your servers can go on your ListenBrainz profile (free and open), or Last.fm.',
+    how: ['On listenbrainz.org, open <b>Settings</b> (under your name) and copy your <b>User token</b>.', 'Choose <b>Connect ListenBrainz</b> and paste it on your phone, with the code that shows.', 'Already have a Last.fm key? Sign in to Last.fm further down.'] },
+  { tab: 'setup', group: 'Music recommendations', title: 'Music made for you', why: 'ListenBrainz makes playlists from what you listen to. They show on the Music side as Made for you.',
+    how: ['Choose <b>Add your ListenBrainz name</b> and type your user name.', 'Related artists on an artist\'s page work with no setup.'] },
+  { tab: 'look', group: 'Mood', title: 'Pick a mood', why: 'A mood is a ready-made look: colours, fonts, sounds, and touches like falling snow or a moving background.',
+    how: ['Move through the moods: the picture on the right shows each one as you go.', 'Press A on the one you like.'],
+    where: 'To change any part of it later (colours, fonts, sounds, effects): Settings → Interface → Advanced theming.' },
+  { tab: 'look', group: 'Layout', title: 'Pick a layout', why: 'How Home is arranged, and how you move around it: Netflix-like rows, big posters, a grid, or the PS5 and PS3 styles.',
+    how: ['Press A on a layout to switch to it. Try a few: nothing is lost.'] },
+  { tab: 'setup', group: 'Apps', title: 'Apps that help', why: 'SOFA King works best with a few free apps installed alongside it.',
+    how: ['<b>mpv</b> plays films, shows, live TV and music from your servers. Strongly recommended: install it from your app store or your distribution\'s packages (every one has it).', '<b>VacuumTube</b> is YouTube for TV in an app of its own. Without it, YouTube for TV opens here.', '<b>Jellyfin Desktop</b> is another way to play from Jellyfin.', 'Installed something just now? Choose <b>Check again</b>.'] },
+  { tab: 'setup', group: 'Steam', title: 'Add it to Steam', why: 'Start SOFA King from your Steam library, and from Steam\'s Game Mode on a TV or a Steam Deck.',
+    how: ['Choose <b>Add to Steam</b>. If Steam is open it closes for a moment and starts again, with SOFA King in your library and its pictures.', 'Not using Steam? Choose Next.'] },
+  { tab: 'setup', group: 'Setup wizard', title: 'All set', done: true, why: 'That\'s everything. Any of it can be changed whenever you like.',
+    how: ['<b>Setup</b> (in Settings) has all of these steps, and this wizard to run again.', '<b>Interface</b> has the mood, layout and screen; <b>Playback</b> how films and music play; <b>Controller</b> your buttons.', 'Can\'t find something? The <b>Search</b> tab, first in Settings, finds any setting by name.'] },
+];
+const wizard = { on: false, step: 0 };
+const wizardGroup = (s) => [...document.querySelectorAll(`#screen-settings .s-panel[data-tab="${s.tab}"] .s-group`)].find((g) => g.dataset.name === s.group);
+function clearWizard() {
+  for (const n of document.querySelectorAll('#screen-settings .wiz-intro, #screen-settings .wiz-nav')) n.remove();
+  for (const n of document.querySelectorAll('#screen-settings [data-wiz-hidden]')) { n.hidden = false; delete n.dataset.wizHidden; }
+}
+async function startWizard() {
+  if (screen !== 'settings') await openSettings({ tab: 'setup' });
+  if (screen !== 'settings') return; // (the PIN wasn't given)
+  wizard.on = true;
+  wizardStep(0);
+}
+function leaveWizard(home) {
+  wizard.on = false;
+  clearWizard();
+  if (home) { while (screen !== 'home' && back()) { /* out to Home */ } loadRows(); }
+}
+function wizardStep(i) {
+  wizard.step = Math.max(0, Math.min(WIZARD.length - 1, i));
+  const s = WIZARD[wizard.step];
+  const g = wizardGroup(s);
+  if (!g) return leaveWizard(false);
+  clearWizard();
+  const tabName = (SETTINGS_TABS.find((t) => t.id === s.tab) || {}).name;
+  const steps = WIZARD.filter((x) => !x.done).length;
+  const intro = el('div', { class: 'wiz-intro' });
+  intro.append(
+    el('p', { class: 'eyebrow', textContent: s.done ? 'Setup wizard · Done' : `Setup wizard · Step ${wizard.step + 1} of ${steps}` }),
+    el('h3', { textContent: s.title }),
+    el('p', { textContent: s.why }),
+  );
+  const ol = el('ol');
+  for (const line of s.how) { const li = el('li'); li.innerHTML = line; ol.append(li); } // (our own text above, not anything from outside)
+  intro.append(ol);
+  if (s.extra) intro.append(el('p', { class: 'fine', textContent: s.extra }));
+  if (!s.done) intro.append(el('p', { class: 'wiz-where', textContent: `${s.where ? `${s.where} ` : ''}This step is also in Settings → ${tabName} → ${s.group}.` }));
+  const nav = el('div', { class: 'wiz-nav actions' });
+  if (wizard.step > 0) nav.append(el('button', { class: 'pill', nav: true, textContent: '◀ Back', onclick: () => wizardStep(wizard.step - 1) }));
+  const next = s.done
+    ? el('button', { class: 'pill primary', nav: true, textContent: 'Go to Home', onclick: () => leaveWizard(true) })
+    : el('button', { class: 'pill primary', nav: true, textContent: wizard.step === steps - 1 ? 'Finish ▶' : `Next: ${WIZARD[wizard.step + 1].title} ▶`, onclick: () => wizardStep(wizard.step + 1) });
+  next.id = 'wiz-next';
+  nav.append(next);
+  if (!s.done) nav.append(el('button', { class: 'pill quiet', nav: true, textContent: 'Leave the wizard', onclick: () => leaveWizard(false) }));
+  g.querySelector('.group-title').after(intro);
+  // (The last step stands alone: the wizard's own section, without its Start button.)
+  if (s.done) for (const n of [...g.children]) if (n !== intro && !n.matches('.group-title') && !n.hidden) { n.hidden = true; n.dataset.wizHidden = ''; }
+  g.append(nav);
+  setSettingsTab(s.tab, { focus: false });
+  showSettingsGroup(g);
+  g.scrollTop = 0;
+  // Straight to the step's first option (or Next, when there's nothing else to do here).
+  const first = [...g.querySelectorAll('[data-nav]')].find((x) => x.offsetParent && !x.disabled && !x.closest('.wiz-nav'));
+  // (The instructions stay in view: only scrolled away if that option would be out of sight.)
+  const target = s.done ? next : first || next;
+  target.focus({ preventScroll: true });
+  const keepIntro = () => {
+    if (!g.contains(document.activeElement)) return;
+    const was = g.scrollTop;
+    g.scrollTop = 0;
+    if (document.activeElement.getBoundingClientRect().bottom > g.getBoundingClientRect().bottom) g.scrollTop = was;
+  };
+  keepIntro();
+  if (target.getBoundingClientRect().bottom > g.getBoundingClientRect().bottom) target.scrollIntoView({ block: 'nearest' });
+  setTimeout(keepIntro, 350); // (pickers that scroll their chosen one into view, a moment after)
+  if (s.done) wizard.on = false;
+}
+$('wiz-start').addEventListener('click', startWizard);
 
 // Show one section of a tab (its menu item marked), at its top.
 function showSettingsGroup(g, { quiet = false } = {}) {
@@ -3849,7 +4168,8 @@ setInterval(() => { if (screen === 'settings') refreshRail(); }, 1000);
 
 function setSettingsTab(id, { focus = true } = {}) {
   refreshRail();
-  settingsTab = SETTINGS_TABS.some((t) => t.id === id) ? id : 'general';
+  id = OLD_SETTINGS_TABS[id] || id;
+  settingsTab = SETTINGS_TABS.some((t) => t.id === id) ? id : 'setup';
   for (const p of document.querySelectorAll('#screen-settings .s-panel')) p.hidden = p.dataset.tab !== settingsTab;
   for (const b of document.querySelectorAll('#screen-settings .s-tabs .tab')) b.classList.toggle('chosen', b.dataset.tab === settingsTab);
   document.querySelector('#screen-settings').classList.toggle('with-preview', settingsTab === 'look');
@@ -3889,7 +4209,7 @@ document.addEventListener('focusin', (e) => {
 // What a picture check found, in words.
 function checkText(r, a, b) {
   if (!r) return 'Couldn’t check.';
-  if (r.error === 'no-mpv') return 'Checking needs mpv (see Settings → Apps).';
+  if (r.error === 'no-mpv') return 'Checking needs mpv (see Settings → Setup → Apps).';
   if (r.error) return 'Couldn’t check: one of them has gone.';
   const v = r.ok;
   const sharp = (v.heights || []).some(Boolean) && v.heights[0] !== v.heights[1]
@@ -4300,7 +4620,7 @@ function posterPicture(card) {
   const img = card.querySelector('.poster img');
   if (img && card.dataset.posterSrc) { img.src = card.dataset.posterSrc; delete card.dataset.posterSrc; }
 }
-// ------------------------------------------------------------ Settings → Look
+// ------------------------------------------------------------ Settings → Interface
 
 let themeList = { themes: [], saved: [], layouts: [], colors: [], fonts: [], sounds: [], effects: [], backgrounds: [], instruments: [], accents: [], folder: '' };
 let lookNow = { theme: 'classic', look: {} };
@@ -4580,7 +4900,7 @@ $('s-motion').addEventListener('click', async () => {
   const s = await tv.setMotion(!$('s-motion').classList.contains('on'));
   if (s) applyMotion(s.motion !== false);
 });
-// Updates (Settings → General → Updates). Only the AppImage replaces itself; run from the source
+// Updates (Settings → Setup → Updates). Only the AppImage replaces itself; run from the source
 // code, it just says when there's a newer version.
 const UPDATE_ERRORS = {
   unreachable: 'GitHub isn\'t answering. Check your internet connection and try again.',
@@ -4590,7 +4910,7 @@ const UPDATE_ERRORS = {
   'no-file': 'That release has no AppImage for this computer.',
   'no-space': 'There isn\'t enough free space next to the AppImage for the new version.',
   'read-only': 'The AppImage is in a folder SOFA King can\'t write to, so it can\'t replace itself.',
-  failed: 'Something went wrong. Try again (Settings → Developer has the log).',
+  failed: 'Something went wrong. Try again (Settings → Advanced → Developer has the log).',
 };
 const mb = (n) => `${Math.round(n / 1048576)} MB`;
 function renderUpdate(st) {
@@ -4658,7 +4978,7 @@ async function finishUpdateOffer(showMe) {
     if (prev.focus && prev.focus.isConnected) prev.focus.focus();
   }
   if (!showMe) return;
-  await openSettings({ tab: 'general' });
+  await openSettings({ tab: 'setup' });
   renderUpdate(await tv.updateState());
   const btn = $('up-go').hidden ? $('up-restart') : $('up-go');
   btn.focus();
@@ -4728,7 +5048,7 @@ for (const [id, key] of [['up-auto', 'check'], ['up-pre', 'prerelease']]) {
   $(id).addEventListener('click', async () => renderUpdate(await tv.updateSet(key, !$(id).classList.contains('on'))));
 }
 
-// Which screen mpv opens on (Settings → Apps).
+// Which screen mpv opens on (Settings → Setup → Apps).
 async function renderMpvScreen(picked) {
   const n = Math.max(1, await tv.screens());
   const opts = [{ v: null, t: 'Automatic' }, ...Array.from({ length: Math.max(n, picked != null ? picked + 1 : 0) }, (_, i) => ({ v: i, t: `Screen ${i + 1}` }))];
@@ -4774,7 +5094,7 @@ $('s-kb-confirm').addEventListener('click', async () => {
   $('s-kb-confirm').classList.toggle('on', s.kbConfirm);
 });
 
-// ------------------------------------------------------------ Settings → Developer
+// ------------------------------------------------------------ Settings → Advanced → Developer
 
 const kb = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
 async function renderDeveloper() {
@@ -4782,7 +5102,19 @@ async function renderDeveloper() {
   if (!d) return;
   $('dev-debug').classList.toggle('on', d.debug);
   $('dev-status').textContent = `Log: ${kb(d.size)} · ${d.file}`;
+  $('dev-fresh').classList.toggle('on', Boolean(d.fresh));
+  $('fresh-tag').hidden = !d.fresh;
 }
+renderDeveloper();
+$('dev-fresh').addEventListener('click', async () => {
+  const on = !$('dev-fresh').classList.contains('on');
+  const sure = await askSure(on
+    ? { eyebrow: 'Test as a new user', title: 'Start again with nothing set up?', yes: 'Start again', no: 'Not now', fine: 'Your own settings are kept safe and come back when you switch this off.' }
+    : { eyebrow: 'Test as a new user', title: 'Back to your own settings?', yes: 'Start again', no: 'Not now', fine: 'Everything done while testing is thrown away.' });
+  if (!sure) return;
+  toast('Starting again…', 5000);
+  await tv.devFresh(on);
+});
 $('dev-debug').addEventListener('click', async () => {
   await tv.devDebug(!$('dev-debug').classList.contains('on'));
   renderDeveloper();
@@ -4792,7 +5124,7 @@ $('dev-phone').addEventListener('click', async () => {
   const r = await tv.devPhoneLog();
   if (!r || r.error) { toast('Couldn’t find this TV on your home network.', 5000); return; }
   $('dev-qr-code').innerHTML = r.ok.qr;
-  $('dev-qr-text').textContent = `Scan with your phone (on the same Wi-Fi) to download the log. If it doesn't load, the TV's firewall may be blocking ${r.ok.address}: see Settings → General → Paste it from my phone.`;
+  $('dev-qr-text').textContent = `Scan with your phone (on the same Wi-Fi) to download the log. If it doesn't load, the TV's firewall may be blocking ${r.ok.address}: see Settings → Setup → Search → Paste it from my phone.`;
   $('dev-qr').hidden = false;
   $('dev-qr').scrollIntoView({ block: 'nearest' });
 });
@@ -5117,7 +5449,7 @@ document.addEventListener('keydown', (e) => {
   }
 }, true);
 
-// ------------------------------------------------------------ Big view (Settings → Look → Layout)
+// ------------------------------------------------------------ Big view (Settings → Interface → Layout)
 //
 // The selected card in a row becomes a wide picture at the front of the row, and the space at the
 // top shows it large: title, year, score, what it's about, and where you can watch it (your
@@ -5190,7 +5522,7 @@ function showHero(item, rowTitle) {
   planTrailer(key);
 }
 
-// ---- Trailers (Settings → General → Screen → Trailers)
+// ---- Trailers (Settings → Interface → Screen → Trailers)
 //
 // Two places, each with its own player, streamed from YouTube's (see trailers.js for how it's let
 // play from here):
@@ -5307,6 +5639,12 @@ function renderTrailers(s) {
   if (trailer.page === 'off') stopTrailer('detail');
 }
 tv.settings().then((s) => { renderTrailers(s); renderDrawSize(s); });
+// "… for you" rows on Home (Settings → Interface → Screen).
+tv.settings().then((s) => { if (s) $('s-taste').classList.toggle('on', s.tasteRows !== false); });
+$('s-taste').addEventListener('click', async () => {
+  const s = await tv.setTasteRows(!$('s-taste').classList.contains('on'));
+  if (s) { $('s-taste').classList.toggle('on', s.tasteRows); loadRows(); }
+});
 for (const [id, key] of Object.entries(TRAILER_SWITCHES)) {
   $(id).addEventListener('click', async () => {
     const s = await tv.setTrailers(key, !$(id).classList.contains('on'));
@@ -5314,7 +5652,7 @@ for (const [id, key] of Object.entries(TRAILER_SWITCHES)) {
   });
 }
 
-// Screen size (Settings → General → Screen): the size the app's screens are laid out for, filling
+// Screen size (Settings → Interface → Screen): the size the app's screens are laid out for, filling
 // the real screen. The note says what the app actually sees, which isn't always what the TV is.
 function renderDrawSize(s) {
   if (!s) return;
@@ -5514,7 +5852,7 @@ document.addEventListener('keydown', (e) => {
   if (window.tvSound) window.tvSound('move');
 }, true);
 
-// ------------------------------------------------------------ Settings → Look: the preview
+// ------------------------------------------------------------ Settings → Interface: the preview
 //
 // A small Home on the right of the Look tab, showing whatever's highlighted (a layout, theme,
 // colour scheme, highlight colour or font) before you choose it. It's built from the same pieces

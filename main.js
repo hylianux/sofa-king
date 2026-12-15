@@ -13,6 +13,7 @@ const electron = require('electron');
 const { app, BaseWindow, WebContentsView, ipcMain, session, clipboard, protocol, powerSaveBlocker } = electron;
 const components = electron.components; // only present in the castLabs build
 const { createTmdb } = require('./tmdb');
+const { createTaste } = require('./taste');
 const { createPhoneRemote } = require('./phone');
 const firewall = require('./firewall');
 const gamescope = require('./gamescope');
@@ -69,7 +70,23 @@ const VERSION = require('./package.json').version;
   } catch { /* no logs yet */ }
 }());
 
-// The log (Settings → Developer). Secrets are hidden before anything is written.
+// Test as a new user (Settings → Advanced → Developer): the app runs on an empty settings folder
+// of its own, inside the real one, so setup can be tried from scratch (the welcome, the wizard,
+// every sign-in). The real settings aren't touched. Once it's switched off, the test folder and
+// everything done in it is thrown away the next time the app starts.
+const REAL_USER_DATA = app.getPath('userData');
+const FRESH_DIR = path.join(REAL_USER_DATA, 'test-as-new-user');
+const FRESH_MARK = path.join(REAL_USER_DATA, 'test-as-new-user.json');
+const freshStart = fs.existsSync(FRESH_MARK);
+if (freshStart) {
+  fs.mkdirSync(FRESH_DIR, { recursive: true });
+  app.setPath('userData', FRESH_DIR);
+  app.setPath('sessionData', FRESH_DIR); // (websites' sign-ins and the pages' own storage too)
+} else if (fs.existsSync(FRESH_DIR)) {
+  try { fs.rmSync(FRESH_DIR, { recursive: true, force: true }); } catch { /* next time */ }
+}
+
+// The log (Settings → Advanced → Developer). Secrets are hidden before anything is written.
 const log = createLogger({
   dir: path.join(app.getPath('userData'), 'logs'),
   getSecrets: () => {
@@ -216,7 +233,7 @@ function loadConfig() {
     mpvVolume: Number.isInteger(merged.mpvVolume) && merged.mpvVolume >= 0 && merged.mpvVolume <= 130 ? merged.mpvVolume : null,
     mpvSound: player.SOUND_CHOICES.some((c) => c.value === merged.mpvSound) ? merged.mpvSound : 'auto-safe',
     mpvVisual: visuals.visualIds.includes(merged.mpvVisual) ? merged.mpvVisual : 'cover',
-    // Over the music's picture: the album art, and the song's details (Settings → Music → Pictures).
+    // Over the music's picture: the album art, and the song's details (Settings → Playback → Pictures).
     mpvShow: { cover: !(merged.mpvShow && merged.mpvShow.cover === false), words: !(merged.mpvShow && merged.mpvShow.words === false), lyrics: !(merged.mpvShow && merged.mpvShow.lyrics === false) },
     gamescope: cleanGamescope(merged.gamescope),
     fullScreen: merged.fullScreen !== false, // the app fills the screen (unless started with --windowed)
@@ -226,7 +243,7 @@ function loadConfig() {
     // The size our screens are laid out for, enlarged or shrunk to fill the real one: null is
     // automatic (as for 1080p on bigger screens, as they are on smaller ones), else { w, h }.
     drawSize: cleanDrawSize(merged.drawSize),
-    saver: cleanSaver(merged.saver), // the screen saver (Settings → General → Screen; ui/saver.js)
+    saver: cleanSaver(merged.saver), // the screen saver (Settings → Interface → Screen; ui/saver.js)
     party: cleanPartySettings(merged.party), // a party's rules (party.js): songs per guest, OK first, no explicit, karaoke
     parental: cleanParental(merged.parental), // parental controls (parental.js): on, level, the PIN's hash
     kbConfirm: merged.kbConfirm !== false, // "are you sure?" before sending or cancelling typing (on by default)
@@ -240,6 +257,9 @@ function loadConfig() {
     history: Array.isArray(merged.history)
       ? merged.history.filter((h) => h && (h.kind === 'movie' || h.kind === 'tv') && Number.isInteger(h.id)).slice(0, 30) : [],
     tried: cleanTried(merged.tried),
+    inputKind: ['keyboard', 'xbox', 'playstation', 'nintendo', 'steam', 'generic'].includes(merged.inputKind) ? merged.inputKind : 'generic',
+    padFamily: ['xbox', 'playstation', 'nintendo', 'steam', 'generic'].includes(merged.padFamily) ? merged.padFamily : 'generic',
+    tasteRows: merged.tasteRows !== false, // "… for you" rows on Home, from what you watch (taste.js)
     hideWatched: merged.hideWatched === true, // a genre's list leaves out what you watched in the past month
     // Films you said you'd watched (the title's page, or "Did you watch it?" when you come back): the
     // app's own record, so hiding what you've watched works without Trakt or a server too.
@@ -317,7 +337,7 @@ function cleanStation(x) {
   return st.id && st.name && radioUrlOk(st.url) ? st : null;
 }
 // YouTube: where it opens, and the TV page's extras (all off until switched on).
-// Updates (Settings → General → Updates). Test versions are on by default when this copy is one.
+// Updates (Settings → Setup → Updates). Test versions are on by default when this copy is one.
 function cleanUpdatesConfig(u) {
   const x = u && typeof u === 'object' ? u : {};
   return {
@@ -382,6 +402,7 @@ const tmdb = createTmdb({ getKey: () => CONFIG.tmdbKey, getRegion: () => CONFIG.
 // With them on, the PIN is asked before Settings, websites (not YouTube: that's left to its child
 // accounts), other apps, live TV and radio; and every list of films and shows only has what suits
 // the level (see parental.js). Asking happens on the home page: main sends parental:ask, and waits.
+const taste = createTaste({ tmdb, userData: app.getPath('userData'), log });
 const parental = createParental({
   getConfig: () => CONFIG.parental, saveConfig: () => saveUserConfig({ parental: CONFIG.parental }), tmdb, userData: app.getPath('userData'), log,
 });
@@ -468,7 +489,7 @@ const trakt = createTrakt({
     if (!CONFIG.trakt.accessToken) {
       home?.webContents.send('settings:changed', settingsState());
       // Trakt wouldn't renew the sign-in: nothing reaches Trakt until you sign in again, so say so.
-      if (had) { log.warn('[trakt] signed out by Trakt: sign in again in Settings → Trakt'); home?.webContents.send('trakt:lost'); }
+      if (had) { log.warn('[trakt] signed out by Trakt: sign in again in Settings → Setup → Trakt'); home?.webContents.send('trakt:lost'); }
     }
   },
 });
@@ -558,6 +579,7 @@ const settingsState = () => ({
   mpvScreen: CONFIG.mpvScreen,
   motion: CONFIG.motion,
   trailers: CONFIG.trailers,
+  tasteRows: CONFIG.tasteRows,
   drawSize: CONFIG.drawSize,
   // (SOFA_SAVER_MS / SOFA_SAVER_SLIDE_MS: tests only, to wait seconds instead of minutes)
   saver: { ...CONFIG.saver, waitMs: Number(process.env.SOFA_SAVER_MS) || undefined, slideMs: Number(process.env.SOFA_SAVER_SLIDE_MS) || undefined },
@@ -675,7 +697,7 @@ function makeView({ partition, transparent } = {}) {
   return view;
 }
 
-// The size our screens are laid out for (Settings → General → Screen → Screen size), enlarged or
+// The size our screens are laid out for (Settings → Interface → Screen → Screen size), enlarged or
 // shrunk to fill the real screen. Automatic: as for 1080p on bigger screens (so a 4K TV looks like
 // a 1080p one, only sharper, rather than everything at half size), as they are on smaller ones.
 // Chromium keeps one zoom for all our pages (they share an origin), so it follows the window in
@@ -695,7 +717,7 @@ function fitZoom() {
   }
 }
 
-// Trailers (Settings → General → Screen): on Home (muted to start; off to start when animations
+// Trailers (Settings → Interface → Screen): on Home (muted to start; off to start when animations
 // are) and on a title's page (with sound to start), each with its own sound switch.
 function cleanTrailers(m) {
   const t = m.trailers && typeof m.trailers === 'object' ? m.trailers : {};
@@ -747,7 +769,7 @@ function restack() {
   host().contentView.addChildView(overlay);
 }
 
-// ---- Sharper websites in Game Mode (Settings → Advanced → Gamescope fixes)
+// ---- Sharper websites in Game Mode (Settings → Advanced → Steam's Game Mode)
 //
 // Gamescope can only enlarge a whole window, with FSR or NIS when Steam's scaling filter says so.
 // So with this on, a website opens in a window of its own at 1280×720 (or the size chosen), and
@@ -816,6 +838,8 @@ function createWindow() {
     title: 'SOFA King',
   });
 
+  setTimeout(placeOnDefaultDisplay, 300); // (on the screen picked in Settings → Playback → Default display)
+
   home = makeView();
   setUpTrailers(home);
   home.webContents.on('dom-ready', () => { allFontKeys.delete(home.webContents); applyTheme(home.webContents, true); fitZoom(); });
@@ -863,7 +887,7 @@ async function checkVacuumTube() {
 }
 
 // Open a page from services.json / EXTRA_PAGES (by id) or a page object. YouTube goes where
-// Settings → YouTube says (see openYouTube).
+// Settings → Apps → YouTube says (see openYouTube).
 async function openPage(id, query) {
   const def = typeof id === 'object' ? id : findPage(id);
   if (!def) return;
@@ -873,7 +897,7 @@ async function openPage(id, query) {
 
 // YouTube, wherever it should open: { videoId, playlistId } or { search }, or nothing for its home.
 //   Automatic: VacuumTube when it's installed, else YouTube's TV page here.
-//   TV page:   always YouTube's TV page here (with the extras from Settings → YouTube).
+//   TV page:   always YouTube's TV page here (with the extras from Settings → Apps → YouTube).
 //   Website:   youtube.com, as it looks on a computer.
 // VacuumTube gets a plain YouTube address: it reliably opens videos (an album: its first song,
 // with the rest after it); searches are up to YouTube's TV page there.
@@ -1291,7 +1315,7 @@ ipcMain.handle('themes:reload', async (event) => {
   applyThemeEverywhere({ fonts: true });
   return { ...themes.list(), state: settingsState() };
 });
-// Converting other sound formats with ffmpeg (Settings → Look → Make your own).
+// Converting other sound formats with ffmpeg (Settings → Interface → Make your own).
 ipcMain.handle('audio:status', async () => ({ on: CONFIG.convertAudio !== false, ...(await audioConvert.status()) }));
 ipcMain.handle('audio:set-convert', async (event, on) => {
   if (event.sender !== home?.webContents) return null;
@@ -1491,6 +1515,20 @@ function cleanBindings(saved) {
   }
   return out;
 }
+
+// Keyboard or controller (and which kind), for the button hints: whichever was used last. The
+// controller's kind is kept, so hints are right from the start next time.
+const INPUT_KINDS = ['keyboard', 'xbox', 'playstation', 'nintendo', 'steam', 'generic'];
+const inputState = () => ({ kind: CONFIG.inputKind, family: CONFIG.padFamily });
+ipcMain.handle('input:get', () => inputState());
+ipcMain.on('input-kind', (event, kind) => {
+  if (!INPUT_KINDS.includes(kind) || kind === CONFIG.inputKind) return;
+  CONFIG.inputKind = kind;
+  if (kind !== 'keyboard') CONFIG.padFamily = kind;
+  saveUserConfig({ inputKind: CONFIG.inputKind, padFamily: CONFIG.padFamily });
+  log.debug(`[input] now ${kind}`);
+  for (const v of [home, overlay, hints, service]) if (v && !v.webContents.isDestroyed()) v.webContents.send('input:kind', inputState());
+});
 
 function broadcastBindings() {
   for (const v of [home, overlay, hints, service]) if (v && !v.webContents.isDestroyed()) v.webContents.send('bindings:changed', CONFIG.bindings);
@@ -1743,7 +1781,7 @@ function keepWatched(kind, id) {
   saveUserConfig({ marked: CONFIG.marked, tried: CONFIG.tried });
   const key = `${kind}:${id}`;
   if (!recentWatch.keys.includes(key)) recentWatch.keys = [key, ...recentWatch.keys];
-  triedCheck = { at: 0 }; seedCache = null;
+  triedCheck = { at: 0 }; seedCache = null; tasteCache.at = 0;
   if (watchAsk && watchAsk.kind === kind && watchAsk.id === id) watchAsk = null;
   return key;
 }
@@ -1998,13 +2036,56 @@ async function jellyfinRows() {
   return rows;
 }
 
+// "… for you": the kinds of things you watch most (see taste.js), each a genre's list without
+// what you've already seen. What you've watched in the past year: Trakt, your servers, and what
+// was marked or opened to watch here (those count less).
+const TASTE_DAYS = 365;
+async function tasteHistory() {
+  const since = Date.now() - TASTE_DAYS * 24 * 60 * 60 * 1000;
+  const asks = [];
+  if (CONFIG.trakt.accessToken) asks.push(trakt.watchedMoviesSince(since, 500), trakt.watchedShowsSince(since, 1000));
+  for (const s of mediaServers()) {
+    const b = be(s);
+    if (b.watchedMoviesSince) asks.push(b.watchedMoviesSince(s, since, 300));
+    if (b.watchedShowsSince) asks.push(b.watchedShowsSince(s, since, 300));
+  }
+  const lists = await Promise.all(asks.map((p) => Promise.resolve(p).catch(() => [])));
+  const opened = [...(CONFIG.history || []), ...CONFIG.tried].map((h) => ({ kind: h.kind, id: h.id, at: h.at, weight: 0.5 }));
+  return [...lists.flat(), ...CONFIG.marked, ...opened].filter((w) => w && w.at >= since);
+}
+let tasteCache = { at: 0, rows: [] };
+async function tasteRows() {
+  if (!CONFIG.tasteRows || !CONFIG.tmdbKey) return [];
+  if (Date.now() - tasteCache.at < 30 * 60 * 1000) return tasteCache.rows;
+  const watched = await tasteHistory();
+  const picks = await taste.picks(watched, tmdb.genreDefs());
+  const seen = new Set(watched.map((w) => `${w.kind}:${w.id}`));
+  const rows = await Promise.all(picks.map(async (p) => {
+    const spec = { source: 'genre', genre: p.genre, kind: p.kind };
+    const pg = await tmdb.page(spec, 1).catch(() => ({ items: [], more: false }));
+    return { title: `${p.name} for you`, spec, items: pg.items.filter((c) => !seen.has(`${c.kind}:${c.id}`)), more: pg.more };
+  }));
+  tasteCache = { at: Date.now(), rows: rows.filter((r) => r.items.length) };
+  return tasteCache.rows;
+}
+ipcMain.handle('ui:set-taste-rows', (event, on) => {
+  if (!fromHome(event)) return null;
+  CONFIG.tasteRows = on === true;
+  saveUserConfig({ tasteRows: CONFIG.tasteRows });
+  tasteCache = { at: 0, rows: [] };
+  return settingsState();
+});
+
 ipcMain.handle('browse:home', async (event) => {
   if (!fromHome(event)) return { error: 'failed' };
   const jfRows = await jellyfinRows().catch(() => []);
   if (!CONFIG.tmdbKey) return { ok: await parental.filter({ rows: jfRows, tmdbError: 'no-key' }) };
   try {
-    const [tRows, tmdbRows] = await Promise.all([traktRows().catch(() => []), seeds().then((x) => tmdb.home(x))]);
-    return { ok: await parental.filter({ rows: [...jfRows, ...tRows, ...tmdbRows] }) };
+    const [forYou, tRows, tmdbRows] = await Promise.all([
+      tasteRows().catch((err) => { log.debug('[taste] rows:', err.message); return []; }),
+      traktRows().catch(() => []), seeds().then((x) => tmdb.home(x)),
+    ]);
+    return { ok: await parental.filter({ rows: [...jfRows, ...forYou, ...tRows, ...tmdbRows] }) };
   } catch (err) {
     if (!err.code) console.error('[browse] home:', err.message);
     return { ok: await parental.filter({ rows: jfRows, tmdbError: err.code || 'failed' }) };
@@ -2037,6 +2118,13 @@ ipcMain.handle('ui:settings', (event) => (fromHome(event) ? settingsState() : nu
 ipcMain.handle('wm:status', (event) => (fromHome(event) && CONFIG.watchmodeKey ? watchmode.status() : null));
 ipcMain.handle('ui:set-key', (event, key) => (fromHome(event) ? setKey(key) : { error: 'failed' }));
 ipcMain.handle('ui:set-any-key', (event, kind, key) => (fromHome(event) ? setAnyKey(String(kind), key) : { error: 'failed' }));
+
+// Pasting with the keyboard (Ctrl+V) on the typing and search screens: the text on the clipboard,
+// on one line. (Never logged: it could be a password.)
+ipcMain.handle('ui:clipboard-text', async (event) => {
+  if (!fromHome(event)) return '';
+  return String((await clipboard.readText()) || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 2000);
+});
 
 // A key on the clipboard (only if it looks like one, and isn't the one already saved).
 ipcMain.handle('ui:clipboard-key', async (event, kind = 'tmdb') => {
@@ -2430,8 +2518,8 @@ async function handOff(id, args = [], fallback = null) {
     stepBack();
     const name = apps.info(id).name;
     home.webContents.send('toast', fallback
-      ? `${name} didn't start, so it's opening here instead. The log (Settings → Troubleshooting) says why.`
-      : `${name} didn't start. The log (Settings → Troubleshooting) says why.`);
+      ? `${name} didn't start, so it's opening here instead. The log (Settings → Advanced → Developer) says why.`
+      : `${name} didn't start. The log (Settings → Advanced → Developer) says why.`);
     if (fallback) fallback();
   };
   const r = await apps.launch(id, args, stepBack, { onFailed, log });
@@ -2439,7 +2527,7 @@ async function handOff(id, args = [], fallback = null) {
   return r;
 }
 
-// Full screen on or off (Settings → General). Some window managers need asking twice.
+// Full screen on or off (Settings → Interface → Screen). Some window managers need asking twice.
 function setFullScreen(on) {
   win.setKiosk(on);
   win.setFullScreen(on);
@@ -2550,7 +2638,7 @@ ipcMain.handle('ui:set-suggest', (event, patch) => {
   return settingsState();
 });
 
-// Where an app is, set by hand (Settings → Apps), for installs it can't find by itself.
+// Where an app is, set by hand (Settings → Setup → Apps), for installs it can't find by itself.
 ipcMain.handle('apps:set-path', (event, id, p) => {
   if (!fromHome(event) || !['vacuumtube', 'mpv', 'jellyfin'].includes(id)) return null;
   const clean = String(p || '').trim();
@@ -2848,11 +2936,10 @@ function cleanMpvBindings(saved) {
   return out;
 }
 
-const BUTTON_NAMES = {
-  0: 'A', 1: 'B', 2: 'X', 3: 'Y', 4: 'L1', 5: 'R1', 6: 'L2', 7: 'R2', 8: 'Select', 9: 'Start',
-  10: 'L3', 11: 'R3', 12: '▲', 13: '▼', 14: '◀', 15: '▶', 16: 'Home',
-};
-const buttonName = (i) => (i == null ? '—' : BUTTON_NAMES[i] || `Button ${i}`);
+// Button names as printed on each kind of controller (by position: the bottom face button is A
+// on Xbox, ✕ on PlayStation, B on Nintendo). mpv's panels use the last controller you used.
+const PAD_NAMES = require('./ui/padnames');
+const buttonName = (i) => PAD_NAMES.nameOf(CONFIG.padFamily, i);
 
 // The panel of buttons mpv shows, for what's playing: 'video' (films and shows), 'song', 'station'
 // or 'live'. When the app reads the controller, that's the trigger menu (while L2 or R2 is held);
@@ -2931,7 +3018,7 @@ function mpvMusic(how, urlOf) {
     onShow: (show) => {
       CONFIG.mpvShow = { ...CONFIG.mpvShow, ...Object.fromEntries(['cover', 'words', 'lyrics'].filter((k) => k in show).map((k) => [k, Boolean(show[k])])) };
       saveUserConfig({ mpvShow: CONFIG.mpvShow });
-      home?.webContents.send('music:changed', publicMusic()); // (Settings → Music follows)
+      home?.webContents.send('music:changed', publicMusic()); // (Settings follows)
     },
     cover: (i) => coverFile(how, urlOf(i)),
   };
@@ -3073,7 +3160,7 @@ function keepAwake(on) {
   if (on && awakeId == null) { awakeId = powerSaveBlocker.start('prevent-display-sleep'); gamescopeWatching(true); }
   else if (!on && awakeId != null) { powerSaveBlocker.stop(awakeId); awakeId = null; gamescopeWatching(false); }
 }
-// ---- Settings → Advanced → Gamescope fixes (only in Steam's Game Mode, only while a picture plays)
+// ---- Settings → Advanced → Steam's Game Mode (only in Steam's Game Mode, only while a picture plays)
 const WEB_SIZES = [0, 720, 900, 1080];
 function cleanGamescope(saved) {
   const g = saved && typeof saved === 'object' ? saved : {};
@@ -3186,7 +3273,7 @@ ipcMain.on('pad-raw', (event, button, phase) => {
 // "Are you sure?": the first press asks, a second press within a few seconds stops.
 // mpv on the same screen as the TV app. Automatic: the screen the app's window is on (screens
 // counted left to right, as mpv counts them), placed there too (for desktops that let apps choose
-// where they open). Or a screen picked in Settings → Apps, for desktops where that guess is wrong.
+// where they open). Or a screen picked in Settings → Setup → Apps, for desktops where that guess is wrong.
 function mpvScreenArgs() {
   try {
     const { screen } = electron;
@@ -3208,10 +3295,30 @@ function mpvScreenArgs() {
     return [];
   }
 }
+// Default display (Settings → Playback): SOFA King's own window goes to the picked screen too, so
+// other apps it starts (VacuumTube, Jellyfin Desktop), which desktops open on the screen you're
+// using, follow it there. (Desktops that place windows themselves, Wayland ones especially, may
+// not let it move: mpv still gets told which screen.)
+function placeOnDefaultDisplay() {
+  if (!win || win.isDestroyed() || !Number.isInteger(CONFIG.mpvScreen)) return;
+  try {
+    const { screen } = electron;
+    const all = screen.getAllDisplays().slice().sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y);
+    const d = all[Math.min(CONFIG.mpvScreen, all.length - 1)];
+    if (!d || screen.getDisplayMatching(win.getBounds()).id === d.id) return;
+    const full = win.isFullScreen() || win.isKiosk();
+    if (full) { win.setKiosk(false); win.setFullScreen(false); }
+    const { width, height } = win.getBounds();
+    win.setBounds({ x: Math.round(d.workArea.x + (d.workArea.width - width) / 2), y: Math.round(d.workArea.y + (d.workArea.height - height) / 2), width, height });
+    if (full) setTimeout(() => setFullScreen(true), 200);
+    log.debug(`[screen] SOFA King moved to screen ${all.indexOf(d) + 1}: ${d.label || 'unnamed'}`);
+  } catch (err) { log.debug(`[screen] couldn't move to the default display: ${err.message}`); }
+}
 ipcMain.handle('ui:set-mpv-screen', (event, n) => {
   if (!fromHome(event)) return null;
   CONFIG.mpvScreen = Number.isInteger(n) && n >= 0 && n < 8 ? n : null;
   saveUserConfig({ mpvScreen: CONFIG.mpvScreen });
+  placeOnDefaultDisplay();
   return settingsState();
 });
 ipcMain.handle('ui:screens', (event) => (fromHome(event) ? electron.screen.getAllDisplays().length : 1));
@@ -3227,7 +3334,7 @@ function confirmStop(sess, ctl, what = 'watching') {
   ctl.say({ title: `Stop ${what}?`, keys: [[[buttonName(CONFIG.mpvBindings.stop)], 'Again to stop']] }, STOP_WINDOW);
 }
 
-// ---- telling Trakt what's playing (Settings → Trakt, off by default)
+// ---- telling Trakt what's playing (Settings → Setup → Trakt, off by default)
 
 async function traktTarget(sess, item) {
   if (item.traktTarget !== undefined) return item.traktTarget;
@@ -3995,7 +4102,7 @@ async function partyFeed() {
 let partyHeld = false; // stopped by the host (B in mpv): the music waits for Play on the TV
 async function partyStart(first) {
   const how = await apps.locate('mpv');
-  if (!how) { home?.webContents.send('toast', 'The party plays in mpv. Install it from your package manager (Settings → Apps shows whether it\'s found).'); partyHeld = true; return; }
+  if (!how) { home?.webContents.send('toast', 'The party plays in mpv. Install it from your package manager (Settings → Setup → Apps shows whether it\'s found).'); partyHeld = true; return; }
   const e = await partyEntry(first);
   if (!e) { party.remove(first.id); return; }
   const items = [first];
@@ -4094,7 +4201,7 @@ ipcMain.handle('party:play', (event) => {
   return partyPublic();
 });
 
-// Settings → Music.
+// Settings → Setup → Home servers and Playback → Music.
 const publicMusic = () => ({
   servers: CONFIG.music.servers.map(({ id, name, kind, url, user, folders }) => ({ id, name, kind, url, user, folders })),
   services: MUSIC_SERVICES.map(({ id, name, color }) => ({ id, name, color, on: !CONFIG.music.services || CONFIG.music.services.includes(id) })),
@@ -5168,7 +5275,7 @@ function mpvLogFile(how) {
   return lastMpvLog;
 }
 
-// ---- Settings → Advanced → Gamescope fixes
+// ---- Settings → Advanced → Steam's Game Mode
 
 let saidListener = null;
 async function gamescopeState() {
@@ -5190,7 +5297,7 @@ async function gamescopeState() {
     plugin,
   };
 }
-// ---- Settings → General → Add to Steam (steam.js)
+// ---- Settings → Setup → Steam (steam.js)
 // Only the AppImage can be added (it's the one file that stays put; the updater replaces it in place).
 const steamState = () => ({ ...steam.state({ exe: process.env.APPIMAGE }), appImage: Boolean(process.env.APPIMAGE), gameMode: gamescope.inGameMode() });
 function runSteam(args) {
@@ -5253,11 +5360,28 @@ ipcMain.handle('gamescope:set', async (event, key, value) => {
   return gamescopeState();
 });
 
-// ---- Settings → Developer
+// ---- Settings → Advanced → Developer
 
 function developerState() {
-  return { debug: log.debugOn, size: log.sizes(), file: log.file };
+  return { debug: log.debugOn, size: log.sizes(), file: log.file, fresh: freshStart };
 }
+// Switching Test as a new user on or off: the app starts again, in the test folder or back in
+// the real one. (An AppImage starts its own file again, as after an update.)
+ipcMain.handle('dev:fresh', (event, on) => {
+  if (!fromHome(event) || Boolean(on) === freshStart) return developerState();
+  try {
+    if (on) fs.writeFileSync(FRESH_MARK, JSON.stringify({ since: new Date().toISOString() }));
+    else fs.rmSync(FRESH_MARK, { force: true });
+  } catch (err) { log.warn(`[fresh] couldn't switch: ${err.message}`); return developerState(); }
+  log.info(on ? '[fresh] restarting as a new user (the real settings are kept as they are)' : '[fresh] restarting with the real settings; the test folder goes');
+  if (process.env.APPIMAGE) {
+    try {
+      require('child_process').spawn(process.env.APPIMAGE, process.argv.slice(1).filter((a) => a.startsWith('--windowed')), { detached: true, stdio: 'ignore', env: apps.cleanEnv() }).unref();
+    } catch (err) { log.warn(`[fresh] couldn't start again: ${err.message}`); }
+  } else app.relaunch();
+  setTimeout(() => app.quit(), 300);
+  return developerState();
+});
 ipcMain.handle('dev:state', (event) => (fromHome(event) ? developerState() : null));
 ipcMain.handle('dev:debug', (event, on) => {
   if (!fromHome(event)) return null;
@@ -5267,7 +5391,7 @@ ipcMain.handle('dev:debug', (event, on) => {
   return developerState();
 });
 ipcMain.handle('dev:clear', (event) => { if (fromHome(event)) log.clear(); return developerState(); });
-// The log, for the phone (QR code in Settings → Developer).
+// The log, for the phone (QR code in Settings → Advanced → Developer).
 function logForPhone() {
   return [
     `SOFA King log, ${new Date().toString()}`,
@@ -5486,7 +5610,7 @@ function setupServiceSession() {
 
 // The AppImage checks SOFA King's GitHub page for a newer release: a few seconds after starting,
 // then once a day while it stays open. A new version is offered once (a small screen with "Show
-// me", which goes to Settings → General → Updates). Nothing is downloaded until you choose Update.
+// me", which goes to Settings → Setup → Updates). Nothing is downloaded until you choose Update.
 const updater = createUpdater({ version: VERSION, appImage: process.env.APPIMAGE || null, apiBase: process.env.SOFA_UPDATE_API || undefined, log });
 const UPD = { status: 'idle', latest: null, error: null, got: 0, total: 0 };
 const updateState = () => ({
@@ -5579,7 +5703,7 @@ ipcMain.handle('update:restart', (event) => {
 
 app.whenReady().then(async () => {
   CONFIG = loadConfig();
-  // Paths set by hand in Settings → Apps. (Only once the settings are read: done any earlier, it
+  // Paths set by hand in Settings → Setup → Apps. (Only once the settings are read: done any earlier, it
   // saw the defaults, so a path you'd set was forgotten every time the app restarted.)
   for (const [id, p] of Object.entries(CONFIG.appPaths || {})) if (p) apps.setCustomPath(id, p);
   log.setDebug(CONFIG.debugLog);

@@ -94,7 +94,7 @@ function createPhoneRemote({ getPort, handlers }) {
     try {
       if (req.method === 'GET' && url.pathname === '/') return send(res, 200, 'text/html; charset=utf-8', PAGE);
       if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, state);
-      // The app's log, as a file to keep or send (Settings → Developer → Get the log on my phone).
+      // The app's log, as a file to keep or send (Settings → Advanced → Developer → Get the log on my phone).
       if (req.method === 'GET' && url.pathname === '/log' && handlers.log) {
         const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
         res.writeHead(200, {

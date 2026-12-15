@@ -121,6 +121,12 @@
         if (best) panel.navFrom = cur;
       }
     }
+    // Up from the top of a fenced section (Settings): to the tabs along the top, the one you're on.
+    if (!best && dir === 'up' && !side && cur.closest('[data-zone]:not([data-zone="column"])')) {
+      const screen = cur.closest('.screen');
+      const tab = screen && screen.querySelector('.s-tabs .tab.chosen');
+      if (tab && all.includes(tab)) best = tab;
+    }
     // Leaving a fenced section to the left, for the menu beside it: always back to the menu's
     // chosen item (the section you're in), whatever's level with you, and wherever it is.
     if (dir === 'left' && cur.closest('[data-zone]:not([data-zone="column"])')) {

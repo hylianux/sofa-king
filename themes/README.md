@@ -1,8 +1,8 @@
 # Themes: the look, sound and feel
 
-Everything about how the app looks and sounds is in **Settings → Look**. Going down the menu on the left:
+Everything about how the app looks and sounds is in **Settings → Interface**. Going down the menu on the left:
 
-| In Settings → Look | What it does |
+| In Settings → Interface | What it does |
 |---|---|
 | **Layout** | How Home is arranged, and how you move around it. Big view (Netflix-style) is the default. Any layout goes with any look. |
 | **Mood** | A ready-made look: Classic, Valentine, Playtime, Horror, Halloween, Christmas, Heavy metal, Country, Gamer, Artist, Glam and more. Choosing one sets everything below in one go. |
@@ -19,7 +19,7 @@ Everything about how the app looks and sounds is in **Settings → Look**. Going
 
 The preview on the right shows whatever you've highlighted, before you choose it.
 
-When **Settings → General → Screen → Animations** is off (or your computer is set to reduce motion), backgrounds and effects hold still.
+When **Settings → Interface → Screen → Animations** is off (or your computer is set to reduce motion), backgrounds and effects hold still.
 
 ## Pieces and moods
 
@@ -39,7 +39,7 @@ A **mood** (`moods/<id>/mood.json`) is a set of pieces with a name: it names one
 
 ## Where your own go
 
-The built-in pieces are inside the app, in `themes/`. Yours go in your own themes folder, which **Settings → Look → Make your own** names. On Linux it's `~/.config/sofa-king/themes/`. It has the same folders as above, and also:
+The built-in pieces are inside the app, in `themes/`. Yours go in your own themes folder, which **Settings → Interface → Make your own** names. On Linux it's `~/.config/sofa-king/themes/`. It has the same folders as above, and also:
 
 - `README.md`: this guide.
 - `templates/`: a starting point for each kind of piece. Copy one into the matching folder, rename it, and change it. (The app keeps the templates up to date, so don't edit them in place.)
@@ -49,11 +49,11 @@ After adding or changing anything, choose **Look for new themes**. Things you ma
 
 An **id** is the folder or file name. An id uses lower-case letters, numbers and dashes, like `spooky-nights` or `apple-tv`. If yours has the same id as a built-in one, "-yours" is added to it rather than replacing the built-in one.
 
-If something can't be read, it's skipped, and the reason is written to the app's log (switch on Settings → Developer → Debug logging).
+If something can't be read, it's skipped, and the reason is written to the app's log (switch on Settings → Advanced → Developer → Debug logging).
 
 ## Making a mood
 
-The easy way: set everything up in Settings → Look, then save it as one of your themes. To share it, or to have more than ten, copy its folder from `saved/` into `moods/` and give it a new id.
+The easy way: set everything up in Settings → Interface, then save it as one of your themes. To share it, or to have more than ten, copy its folder from `saved/` into `moods/` and give it a new id.
 
 By hand: copy `templates/my-mood/` into `moods/` and rename the folder to your id.
 
@@ -272,7 +272,7 @@ And `var(--font-display)` / `var(--font-text)` for the fonts.
 | `bigCards` | `false` | Starts from the bigger card sizes of Big posters, instead of the smaller sizes of Rows. |
 | `rowScroll` | `"nearest"` | When a row comes into view, `"nearest"` scrolls just enough to show it (with its title) and `"start"` scrolls it to the top. |
 | `fillRows` | `0` | For rows your CSS wraps into a grid: show just enough titles to fill this many lines exactly, with More as the last tile, whatever the screen width. Titles left out get the class `.beyond`, which hides them. `0` shows every title. |
-| `trailerInCard` | `false` | With `widenSelected`: a title's trailer (Settings → General → Screen → Trailers on Home) plays inside the selected, wide card, as Netflix does, instead of in the big picture at the top. |
+| `trailerInCard` | `false` | With `widenSelected`: a title's trailer (Settings → Interface → Screen → Trailers on Home) plays inside the selected, wide card, as Netflix does, instead of in the big picture at the top. |
 | `fillScreen` | `false` | For rows your CSS wraps into a grid: as many whole lines as fit on screen, filled exactly, with More as the last tile. If only one line of the usual size fits, the tiles shrink so there are two. |
 | `maxTitles` | `0` | Show at most this many titles in each row, with More right after them (Grid uses `9`, so More is the tenth tile). Titles left out get `.beyond`. `0` shows every title. |
 | `carousel` | `false` | Loop each row like a tape: the selected title stays at the left, and moving right slides the next one in; after the last title comes the first again. |
@@ -280,7 +280,7 @@ And `var(--font-display)` / `var(--font-text)` for the fonts.
 
 Every layout gets the "▲ / ▼ more rows" hints at the edges of the rows, and placeholder rows while Home loads. Both use the same pieces as real rows, so your CSS shapes them too.
 
-Your layout also appears in the preview in Settings → Look. The preview is a small copy of Home, and your CSS is applied to it as-is: `body.layout-<id>` becomes `.pv-root.layout-<id>`, `#view-home` becomes `.pv-view-home` and `#screen-home` becomes `.pv-screen`. So keep to those selectors and the classes listed below.
+Your layout also appears in the preview in Settings → Interface. The preview is a small copy of Home, and your CSS is applied to it as-is: `body.layout-<id>` becomes `.pv-root.layout-<id>`, `#view-home` becomes `.pv-view-home` and `#screen-home` becomes `.pv-screen`. So keep to those selectors and the classes listed below.
 
 ### layout.css
 

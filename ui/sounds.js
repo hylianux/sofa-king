@@ -1,6 +1,6 @@
 'use strict';
 
-// Sound effects for moving around and choosing things. A sound set (Settings → Look → Sounds) is a
+// Sound effects for moving around and choosing things. A sound set (Settings → Interface → Sounds) is a
 // recipe in JSON: each event is a list of notes made on the fly, or an audio file of your own.
 // See themes/README.md for the recipe format. Switch sounds off in Settings → Controller.
 //
@@ -12,7 +12,7 @@
   let set = null;          // the sound set from the app: { id, volume, reverb, sounds: { event: notes | file } }
   let buffers = {};        // event -> decoded audio, for sets with audio files
   let reverbFor = null;    // { key, node }
-  let instrument = '';     // play every note on this instrument instead (Settings → Look → Instrument)
+  let instrument = '';     // play every note on this instrument instead (Settings → Interface → Instrument)
   let kind = 'synth';      // what that instrument is: 'synth' (made here), 'tone' (Tone.js) or 'recorded'
   let samples = [];        // a recorded instrument's notes: [{ midi, buffer }], lowest first
   let soundFx = [];        // effects on the whole sound: bitcrush, chorus, phaser, delay
@@ -120,7 +120,7 @@
     return master;
   }
 
-  // ------------------------------------------------------------ sound effects (Settings → Look)
+  // ------------------------------------------------------------ sound effects (Settings → Interface)
   //
   // One chain, made once for the effects that are on: bitcrush (here), then chorus, phaser and
   // echo (from Tone.js, once it has loaded). Sounds go straight out until the chain is ready.

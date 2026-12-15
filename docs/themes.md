@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md)
 
-**Settings → Look** sets how the app looks and sounds. A highlighted choice shows in a small preview on the right before you pick it.
+**Settings → Interface** sets how the app looks and sounds. A highlighted choice shows in a small preview on the right before you pick it.
 
 ## Moods
 
@@ -51,7 +51,7 @@ How Home is arranged, and how the controller moves around it. Any layout works w
 - **Background:** a moving backdrop: PS3 wave, blurry lights, aurora, flowing colours, starfield or particles.
 - **Effects:** as many as you like: snow, rain, film grain, scanlines, sparkles, mist, embers, fireflies, falling leaves, hearts, bubbles, confetti and more.
 
-Everything that moves holds still with **Settings → General → Screen → Animations** off.
+Everything that moves holds still with **Settings → Interface → Screen → Animations** off.
 
 ## Saving your own
 

@@ -56,7 +56,7 @@ function which(name) {
 }
 
 const found = new Map(); // id -> { at, how }
-let customPaths = {};      // id -> a path set in Settings → Apps
+let customPaths = {};      // id -> a path set in Settings → Setup → Apps
 function setCustomPath(id, p) { customPaths[id] = p || ''; found.delete(id); }
 
 // The app's entry in the app launcher (every package installs one): what command it runs.

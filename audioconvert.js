@@ -1,7 +1,7 @@
 'use strict';
 
 // Sound files the app can't play as they are (AIFF, WMA, APE, CAF, WavPack, and ALAC inside .m4a)
-// are turned into WAV with ffmpeg, when it's installed and Settings → Look → Make your own →
+// are turned into WAV with ffmpeg, when it's installed and Settings → Interface → Make your own →
 // "Convert other sound formats" is on. The copies are kept in a cache folder, named after the
 // file, its size and when it was changed, so each is only converted once.
 
