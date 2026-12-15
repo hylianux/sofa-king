@@ -439,10 +439,10 @@ function makeFeed(grid, fetchPage, { letters = false, onLetter = null, skip = nu
 
 // A genre's list can leave out what you've watched in the past month (Trakt, your servers):
 // the switch at the top, remembered between visits.
-const more = { row: null, kind: 'all', length: 'all', hide: false, watched: new Set() };
+const more = { row: null, kind: 'all', length: 'all', hide: false, watched: new Set(), mine: true };
 const moreFeed = makeFeed($('more-grid'), (n) => {
   if (!more.row.spec) return Promise.resolve({ ok: { items: n === 1 ? more.row.items : [], more: false } });
-  const spec = more.row.spec.source === 'genre' ? { ...more.row.spec, kind: more.kind, length: more.length } : more.row.spec;
+  const spec = more.row.spec.source === 'genre' ? { ...more.row.spec, kind: more.kind, length: more.length, mine: more.mine } : more.row.spec;
   return tv.browsePage(spec, n);
 }, { skip: (item) => more.hide && more.watched.has(cardKey(item)) });
 moreFeed.onLoaded = () => {
@@ -463,6 +463,17 @@ $('more-hide').addEventListener('click', async () => {
   await moreFeed.load();
 });
 
+// Only what's on your services (Settings → Setup → Your services, and the free ones): on to start,
+// remembered when switched.
+$('more-mine').addEventListener('click', async () => {
+  more.mine = !more.mine;
+  $('more-mine').classList.toggle('on', more.mine);
+  tv.setOnlyMine(more.mine);
+  moreFeed.reset();
+  moreFeed.onLoaded();
+  await moreFeed.load();
+});
+
 async function openMore(row, { eyebrow = 'More like this' } = {}) {
   go('more');
   more.row = row;
@@ -476,8 +487,11 @@ async function openMore(row, { eyebrow = 'More like this' } = {}) {
   for (const b of $('more-length').children) b.classList.toggle('chosen', b.dataset.length === 'all');
   $('more-length').hidden = !genre;
   // Hide what you've watched: only for a genre, and only when something can say what you watched.
-  const w = genre ? await tv.watchedRecent().catch(() => null) : null;
+  const [w, st] = genre ? await Promise.all([tv.watchedRecent().catch(() => null), tv.settings().catch(() => null)]) : [null, null];
   if (more.row !== row) return;
+  more.mine = genre && (!st || st.onlyMine !== false);
+  $('more-mine').classList.toggle('on', more.mine);
+  $('more-mine').hidden = !genre;
   setMoreWatched(w);
   if (!genre) more.hide = false;
   $('more-hide').hidden = !(w && w.sources);
@@ -3727,6 +3741,7 @@ const SETTINGS_TABS = [
     { group: 'Updates' },
     { group: 'Setup wizard' },
     { name: 'Search', groups: ['Search', 'More free services'] },
+    { group: 'Your services' },
     { label: 'Tracking' },
     { group: 'Trakt' },
     { group: 'Scrobbling' },
@@ -3968,6 +3983,8 @@ const WIZARD = [
   { tab: 'setup', group: 'Search', title: 'Search', why: 'Search, the posters and pictures, and where each title is streaming all come from TMDB, the free movie database. It needs a free key, once.',
     how: ['On your phone or a computer, sign in at <b>themoviedb.org</b> (or make a free account).', 'Open <b>Settings → API</b> there and ask for a developer key: it\'s free, and "personal use" is fine.', 'Copy the long <b>API Read Access Token</b>.', 'Here, choose <b>Paste it from my phone</b> and scan the code with your phone\'s camera. Paste the token on the page that opens and tap Save.'],
     extra: 'Optional, further down: a free Watchmode key fills in Tubi, Pluto TV and other free services TMDB often misses.' },
+  { tab: 'setup', group: 'Your services', title: 'Your streaming services', why: 'Which services do you pay for and sign in to? Genre lists then show only what you can actually watch. Free services like Tubi and Pluto TV always count.',
+    how: ['Switch off each service you don\'t have; leave on the ones you do.', 'You can still see everything: a genre\'s list has <b>Only what\'s on your services</b> at the top to switch it off.'] },
   { tab: 'setup', group: 'Home servers', title: 'Your servers', why: 'Films, shows or music on a server of your own? Add it, and what you have shows on Home (Jump back in, Up next, the Library) and plays in mpv.',
     how: ['<b>Jellyfin:</b> choose Add a server, then type its address (like http://mediaserver:8096), your Jellyfin user name and password. Your phone can type them: scan the code on the typing screen.', '<b>Plex:</b> choose Sign in to Plex, then on your phone go to plex.tv/link and enter the code shown. Your servers, and ones shared with you, are found by themselves.', '<b>Navidrome</b>, or another Subsonic music server: Add a server, then its address, user name and password.'],
     extra: 'No server? Choose Next.' },
@@ -5641,6 +5658,35 @@ function renderTrailers(s) {
 tv.settings().then((s) => { renderTrailers(s); renderDrawSize(s); });
 // "… for you" rows on Home (Settings → Interface → Screen).
 tv.settings().then((s) => { if (s) $('s-taste').classList.toggle('on', s.tasteRows !== false); });
+
+// Settings → Setup → Your services: a switch for each paid service; free ones always count.
+async function renderMyServices(s) {
+  const st = s || await tv.settings();
+  const all = await tv.services();
+  if (!st || !all) return;
+  const box = $('my-services');
+  const focused = document.activeElement && box.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+  box.replaceChildren(...all.filter((x) => !x.free).map((x) => {
+    const on = !Array.isArray(st.myServices) || st.myServices.includes(x.id);
+    const b = el('button', { class: `pill toggle${on ? ' on' : ''}`, nav: true });
+    b.dataset.id = x.id;
+    const sw = el('span', { class: 'switch' });
+    sw.setAttribute('aria-hidden', 'true');
+    b.append(el('span', { textContent: x.name }), sw);
+    b.addEventListener('click', async () => {
+      const picked = [...box.querySelectorAll('.toggle')].filter((t) => (t === b ? !t.classList.contains('on') : t.classList.contains('on'))).map((t) => t.dataset.id);
+      renderMyServices(await tv.setMyServices(picked));
+      loadRows();
+    });
+    return b;
+  }));
+  if (focused) box.querySelector(`[data-id="${CSS.escape(focused)}"]`)?.focus();
+  const free = all.filter((x) => x.free).map((x) => x.name);
+  $('my-free').textContent = `Free services always count: ${free.join(', ')}. Live TV doesn't count.`;
+  $('my-note').textContent = Array.isArray(st.myServices) ? '' : 'Not picked yet, so every service counts. Switch off the ones you don\'t have.';
+  $('my-note').hidden = Array.isArray(st.myServices);
+}
+renderMyServices();
 $('s-taste').addEventListener('click', async () => {
   const s = await tv.setTasteRows(!$('s-taste').classList.contains('on'));
   if (s) { $('s-taste').classList.toggle('on', s.tasteRows); loadRows(); }

@@ -245,9 +245,14 @@
             <button class="pill" data-nav data-length="full">Full length</button>
           </div>
         </div>
-        <button class="pill toggle more-hide" data-nav id="more-hide" hidden>
-          <span>Hide what I've watched this month</span><span class="switch" aria-hidden="true"></span>
-        </button>
+        <div class="more-switches">
+          <button class="pill toggle more-hide on" data-nav id="more-mine" hidden>
+            <span>Only what's on your services</span><span class="switch" aria-hidden="true"></span>
+          </button>
+          <button class="pill toggle more-hide" data-nav id="more-hide" hidden>
+            <span>Hide what I've watched this month</span><span class="switch" aria-hidden="true"></span>
+          </button>
+        </div>
       </header>
       <div class="grid more-grid" id="more-grid"></div>
     </div>
@@ -585,6 +590,12 @@
         <button class="pill" data-nav id="wm-setup">Set up Watchmode</button>
         <button class="pill quiet" data-nav id="wm-remove" hidden>Remove key</button>
       </div>
+
+      <h2 class="section-title" data-group="Your services">Your streaming services</h2>
+      <p class="lede">Pick the services you pay for and can sign in to. A genre's list (and the "… for you" rows) then shows only what you can stream, unless you switch that off at the top of the list. Home's "Movies on your services" and "Shows on your services" follow it too.</p>
+      <p class="status" id="my-note"></p>
+      <div class="actions my-services" id="my-services"></div>
+      <p class="fine" id="my-free"></p>
 
       <h2 class="section-title">Trakt</h2>
       <p class="lede">Trakt keeps track of what you watch, anywhere, and suggests what to watch next. Connect it to see your Trakt watchlist and Trakt's picks for you on Home, and to add titles to your watchlist from their pages.</p>

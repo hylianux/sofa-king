@@ -7,16 +7,17 @@
 The first time you start the app, Home says **Welcome to SOFA King**. **Let's get set up** starts the setup wizard: it goes through Settings one part at a time, with instructions at the top of each and **Back** and **Next** at the bottom. Skip anything you don't use. The steps:
 
 1. Search (the free TMDB key below)
-2. Home servers (Jellyfin, Plex, Navidrome or any Subsonic server)
-3. TV stations (channel lists, iptv-org)
-4. Radio stations
-5. Trakt
-6. Scrobbling (ListenBrainz, Last.fm)
-7. Music recommendations
-8. Mood (how the app looks and sounds)
-9. Layout (how Home is arranged)
-10. Apps (mpv, VacuumTube, Jellyfin Desktop)
-11. Steam
+2. Your streaming services (see below)
+3. Home servers (Jellyfin, Plex, Navidrome or any Subsonic server)
+4. TV stations (channel lists, iptv-org)
+5. Radio stations
+6. Trakt
+7. Scrobbling (ListenBrainz, Last.fm)
+8. Music recommendations
+9. Mood (how the app looks and sounds)
+10. Layout (how Home is arranged)
+11. Apps (mpv, VacuumTube, Jellyfin Desktop)
+12. Steam
 
 Each step says where it is in Settings, for later. **Leave the wizard** stops at any point. Run it again any time from **Settings → Setup → Setup wizard**. Your phone can do the typing: scan the code, paste or type on the page that opens.
 
@@ -27,6 +28,12 @@ Search, title pages and the suggestion rows use a free key from TMDB (themoviedb
 - **Paste it from my phone:** scan the code and paste your key on the page that opens. It has a link to TMDB's API settings, so you can copy the key there first.
 - **Find it on themoviedb.org:** opens TMDB's API settings in the app. Sign in, copy the **API Read Access Token** (the long one), then press Start and pick *Back to settings*. The copied key is picked up for you. If copying doesn't work, *Use the key on this page* in the same menu reads it off the page.
 - **Use copied key:** if it's already copied.
+
+## Your streaming services
+
+**Settings → Setup → Your services** has a switch for each paid service (Netflix, Hulu, Disney+, Prime Video, HBO Max, Peacock, Paramount+, Apple TV, YouTube). Switch off the ones you don't have. Free services (Tubi, Pluto TV, The Roku Channel, Plex, Kanopy, Hoopla) always count; live TV doesn't. Until you pick, every service counts.
+
+A genre's list then has **Only what's on your services** at the top, on to start: it shows only what you can stream on your services or for free (not titles you'd have to rent or buy). Switch it off to see everything; the app remembers which you chose. The "… for you" rows and Home's *Movies on your services* and *Shows on your services* follow your services too. Titles on your own Jellyfin or Plex server aren't counted by this switch, since the list comes from TMDB's streaming listings.
 
 ## Getting around
 
@@ -78,7 +85,7 @@ Settings has tabs across the top (**L1 / R1** switch them), each with its sectio
 | Tab | What's in it |
 |---|---|
 | **Search** | Find a setting: type a word (*trailers*, *plex*, *sleep*) and pick one of the results to go straight there |
-| **Setup** | Updates, the setup wizard, Search (TMDB, Watchmode), **Tracking** (Trakt, scrobbling, music recommendations), **Servers** (Home servers, TV stations, radio stations), **Extras** (apps, Steam, parental controls) |
+| **Setup** | Updates, the setup wizard, Search (TMDB, Watchmode), your streaming services, **Tracking** (Trakt, scrobbling, music recommendations), **Servers** (Home servers, TV stations, radio stations), **Extras** (apps, Steam, parental controls) |
 | **Interface** | Screen (full screen, trailers, the screen saver, animations, screen size), layout, mood, saved themes, and advanced theming (colours, fonts, sounds, effects, backgrounds) |
 | **Playback** | **Video:** playing, skipping, *Are you still watching?*, Default display. **Music:** pictures, music services, artist pages |
 | **Apps** | YouTube: where it opens, the extras, SponsorBlock |

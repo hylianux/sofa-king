@@ -2074,3 +2074,11 @@ body.less-motion .saver-slide.shown .saver-blur, body.less-motion .saver-slide.s
 
 /* Test as a new user: a reminder in the corner, always. */
 .fresh-tag { position: fixed; left: 1.2rem; bottom: 0.9rem; z-index: 50; padding: 0.35rem 0.8rem; border-radius: 999px; background: #b45309; color: #fff; font-size: 0.85rem; font-weight: 700; pointer-events: none; }
+
+/* A genre's list: its switches one above the other, beside the filters. */
+.more-switches { flex: none; align-self: center; display: flex; flex-direction: column; align-items: stretch; gap: 0.5rem; }
+.more-switches .more-hide { align-self: stretch; justify-content: space-between; }
+/* Your services: the switches in a grid, two or three to a line. */
+.my-services { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.6rem; max-width: 52rem; }
+.my-services .toggle { width: auto; margin: 0; min-width: 0; }
+.my-services .toggle + .toggle { margin-top: 0; }

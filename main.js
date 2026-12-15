@@ -261,6 +261,10 @@ function loadConfig() {
     padFamily: ['xbox', 'playstation', 'nintendo', 'steam', 'generic'].includes(merged.padFamily) ? merged.padFamily : 'generic',
     tasteRows: merged.tasteRows !== false, // "… for you" rows on Home, from what you watch (taste.js)
     hideWatched: merged.hideWatched === true, // a genre's list leaves out what you watched in the past month
+    // The paid streaming services you have (Settings → Setup → Your services); null: not picked yet,
+    // so all of them count. Free services always count.
+    myServices: Array.isArray(merged.myServices) ? merged.myServices.filter((id) => SERVICES.some((s) => s.id === id && !s.free)) : null,
+    onlyMine: merged.onlyMine !== false, // a genre's list shows only what's on your services (and free ones)
     // Films you said you'd watched (the title's page, or "Did you watch it?" when you come back): the
     // app's own record, so hiding what you've watched works without Trakt or a server too.
     marked: Array.isArray(merged.marked)
@@ -395,7 +399,7 @@ let CONFIG = {
   suggest: cleanSuggestConfig(null),
 };
 
-const tmdb = createTmdb({ getKey: () => CONFIG.tmdbKey, getRegion: () => CONFIG.region, services: SERVICES, stores: STORES });
+const tmdb = createTmdb({ getKey: () => CONFIG.tmdbKey, getRegion: () => CONFIG.region, services: SERVICES, stores: STORES, getMine: () => CONFIG.myServices });
 
 // ---------------------------------------------------------------- parental controls
 //
@@ -580,6 +584,7 @@ const settingsState = () => ({
   motion: CONFIG.motion,
   trailers: CONFIG.trailers,
   tasteRows: CONFIG.tasteRows,
+  myServices: CONFIG.myServices, onlyMine: CONFIG.onlyMine,
   drawSize: CONFIG.drawSize,
   // (SOFA_SAVER_MS / SOFA_SAVER_SLIDE_MS: tests only, to wait seconds instead of minutes)
   saver: { ...CONFIG.saver, waitMs: Number(process.env.SOFA_SAVER_MS) || undefined, slideMs: Number(process.env.SOFA_SAVER_SLIDE_MS) || undefined },
@@ -2061,7 +2066,7 @@ async function tasteRows() {
   const picks = await taste.picks(watched, tmdb.genreDefs());
   const seen = new Set(watched.map((w) => `${w.kind}:${w.id}`));
   const rows = await Promise.all(picks.map(async (p) => {
-    const spec = { source: 'genre', genre: p.genre, kind: p.kind };
+    const spec = { source: 'genre', genre: p.genre, kind: p.kind, mine: CONFIG.onlyMine };
     const pg = await tmdb.page(spec, 1).catch(() => ({ items: [], more: false }));
     return { title: `${p.name} for you`, spec, items: pg.items.filter((c) => !seen.has(`${c.kind}:${c.id}`)), more: pg.more };
   }));
@@ -2072,6 +2077,23 @@ ipcMain.handle('ui:set-taste-rows', (event, on) => {
   if (!fromHome(event)) return null;
   CONFIG.tasteRows = on === true;
   saveUserConfig({ tasteRows: CONFIG.tasteRows });
+  tasteCache = { at: 0, rows: [] };
+  return settingsState();
+});
+
+// Your streaming services: which paid ones you have (free ones always count). Live TV isn't one.
+ipcMain.handle('ui:set-my-services', (event, ids) => {
+  if (!fromHome(event) || !Array.isArray(ids)) return null;
+  CONFIG.myServices = ids.filter((id) => SERVICES.some((s) => s.id === id && !s.free));
+  saveUserConfig({ myServices: CONFIG.myServices });
+  tasteCache = { at: 0, rows: [] };
+  log.info(`[services] yours: ${CONFIG.myServices.join(', ') || 'none'} (and the free ones)`);
+  return settingsState();
+});
+ipcMain.handle('ui:set-only-mine', (event, on) => {
+  if (!fromHome(event)) return null;
+  CONFIG.onlyMine = on === true;
+  saveUserConfig({ onlyMine: CONFIG.onlyMine });
   tasteCache = { at: 0, rows: [] };
   return settingsState();
 });

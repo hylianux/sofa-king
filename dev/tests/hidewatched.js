@@ -55,7 +55,8 @@ app.whenReady().then(async () => {
   // The controller reaches it: Up from the first card, then along the line.
   await js("document.querySelector('#more-grid .card').focus(); 0");
   let at = '';
-  for (let i = 0; i < 4 && at !== 'more-hide'; i++) { key(i ? 'Right' : 'Up'); await wait(200); at = await js('document.activeElement.id || document.activeElement.dataset.kind || ""'); }
+  for (let i = 0; i < 6 && at !== 'more-hide'; i++) { key(i ? 'Right' : 'Up'); await wait(200); at = await js('document.activeElement.id || document.activeElement.dataset.kind || ""'); }
+  log.push('     header: ' + await js("[...document.querySelectorAll('#screen-more header [data-nav]')].filter((b) => b.offsetParent).map((b) => (b.id || b.dataset.kind || b.dataset.length) + '@' + Math.round(b.getBoundingClientRect().left) + ',' + Math.round(b.getBoundingClientRect().top)).join(' ')"));
   check('reachable with the controller', at === 'more-hide', at);
   wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); wc.sendInputEvent({ type: 'char', keyCode: '\r' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); await wait(2500); // (A, as the app presses it)
   t = await titles();

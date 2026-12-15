@@ -6,14 +6,14 @@
 const API = 'https://api.themoviedb.org/3';
 const CACHE_MS = 30 * 60 * 1000; // home rows refresh every half hour
 
-function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() {} } }) {
+function createTmdb({ getKey, getRegion, services, stores = [], getMine = () => null, log = { debug() {} } }) {
   const cache = new Map();
   // Each service, and (for some) the store that rents and sells its titles: Amazon for Prime Video,
   // the Apple TV store for Apple TV+, YouTube's own store.
   const matchers = services.map((s) => {
     const store = s.store && stores.find((x) => x.id === s.store);
     const sells = s.rentMatch || (store && store.match);
-    return { id: s.id, re: new RegExp(s.match || `^${s.name}`, 'i'), sellsAs: sells ? new RegExp(sells, 'i') : null, storeId: store ? store.id : null };
+    return { id: s.id, free: Boolean(s.free), re: new RegExp(s.match || `^${s.name}`, 'i'), sellsAs: sells ? new RegExp(sells, 'i') : null, storeId: store ? store.id : null };
   });
 
   async function request(pathname, params, key) {
@@ -104,7 +104,9 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
     return { name: info.name, works };
   }
 
-  // TMDB's ids for the services in services.json, so lists can be filtered to them.
+  // TMDB's ids for your services, so lists can be filtered to them: the free ones, and the paid
+  // ones you picked in Settings → Setup → Your services (all of them until you pick).
+  const yours = (m) => { const picked = getMine(); return m.free || !Array.isArray(picked) || picked.includes(m.id); };
   async function providerIds() {
     const region = getRegion();
     const [movie, tv] = await Promise.all([
@@ -113,7 +115,7 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
     ]);
     const ids = new Set();
     for (const p of [...movie.results, ...tv.results]) {
-      if (matchers.some((m) => m.re.test(p.provider_name))) ids.add(p.provider_id);
+      if (matchers.some((m) => yours(m) && m.re.test(p.provider_name))) ids.add(p.provider_id);
     }
     return [...ids];
   }
@@ -263,6 +265,11 @@ function createTmdb({ getKey, getRegion, services, stores = [], log = { debug() 
       params.with_keywords = String(kw);
     }
     if (g.keyword === 'christmas') params.sort_by = SORTS.votes; // classics: the well-loved ones first
+    // Only what's on your services (and free ones): to stream, not to rent or buy.
+    if (spec.mine && !(g.q && g.q.with_watch_providers)) {
+      const f = await mine();
+      if (f) Object.assign(params, f);
+    }
     const results = await Promise.all(kinds.map((k) => {
       const hasGenreIds = g.movie !== undefined || g.tv !== undefined;
       if (hasGenreIds && !g[k]) return null; // e.g. no "Horror" genre for TV on TMDB
