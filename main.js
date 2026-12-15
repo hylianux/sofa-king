@@ -462,9 +462,14 @@ let watchmode = null; // made once the config folder is known (it keeps a cache 
 const trakt = createTrakt({
   getAuth: () => CONFIG.trakt,
   saveAuth: (next) => {
+    const had = Boolean(CONFIG.trakt.accessToken);
     CONFIG.trakt = { ...CONFIG.trakt, ...next };
     saveUserConfig({ trakt: CONFIG.trakt });
-    if (!CONFIG.trakt.accessToken) home?.webContents.send('settings:changed', settingsState());
+    if (!CONFIG.trakt.accessToken) {
+      home?.webContents.send('settings:changed', settingsState());
+      // Trakt wouldn't renew the sign-in: nothing reaches Trakt until you sign in again, so say so.
+      if (had) { log.warn('[trakt] signed out by Trakt: sign in again in Settings → Trakt'); home?.webContents.send('trakt:lost'); }
+    }
   },
 });
 
@@ -1725,7 +1730,7 @@ ipcMain.handle('trakt:watchlist', async (event, kind, id, on) => {
 });
 // Mark a title watched: kept by the app (so a genre's list hides it straight away, and it leaves
 // Jump back in), and on Trakt too when it's connected. trakt: 'ok', 'failed' or 'none'.
-async function markWatched(kind, id) {
+function keepWatched(kind, id) {
   const now = Date.now();
   CONFIG.marked = [{ kind, id, at: now }, ...CONFIG.marked.filter((m) => !(m.kind === kind && m.id === id))].slice(0, MARKED_MAX);
   if (kind === 'movie') CONFIG.tried = CONFIG.tried.filter((t) => !(t.kind === kind && t.id === id));
@@ -1734,6 +1739,10 @@ async function markWatched(kind, id) {
   if (!recentWatch.keys.includes(key)) recentWatch.keys = [key, ...recentWatch.keys];
   triedCheck = { at: 0 }; seedCache = null;
   if (watchAsk && watchAsk.kind === kind && watchAsk.id === id) watchAsk = null;
+  return key;
+}
+async function markWatched(kind, id) {
+  const key = keepWatched(kind, id);
   let onTrakt = 'none';
   if (CONFIG.trakt.accessToken) {
     try { await trakt.markWatched(kind, id); onTrakt = 'ok'; } catch { onTrakt = 'failed'; }
@@ -1864,6 +1873,11 @@ async function watchedRecently() {
 }
 // (What can say what you've watched: the app itself, Trakt, each server.)
 const watchSources = () => 1 + (CONFIG.trakt.accessToken ? 1 : 0) + mediaServers().length;
+ipcMain.handle('watched:has', async (event, kind, id) => {
+  if (!fromHome(event) || !okTitle(kind, id)) return { watched: false };
+  const w = await watchedRecently().catch(() => recentWatch);
+  return { watched: w.keys.includes(`${kind}:${Number(id)}`) };
+});
 ipcMain.handle('watched:recent', async (event) => {
   if (!fromHome(event)) return null;
   const sources = watchSources();
@@ -3228,12 +3242,34 @@ async function traktTarget(sess, item) {
 }
 
 async function traktScrobble(sess, cur, action, seconds) {
-  if (!CONFIG.trakt.scrobble || !CONFIG.trakt.accessToken) return;
+  if (!CONFIG.trakt.scrobble) return;
+  if (!CONFIG.trakt.accessToken) { if (action === 'stop' && CONFIG.trakt.clientId) log.debug('[trakt] not told: signed out of Trakt'); return; }
   const t = await traktTarget(sess, cur.item);
-  if (!t) return;
+  if (!t) { if (action === 'stop') log.debug(`[trakt] not told: no TMDB match for ${cur.item.type}`); return; }
+  const progress = progressOf(cur, seconds);
+  const what = t.kind === 'movie' ? `movie ${t.tmdbId}` : `show ${t.showTmdbId} ${t.season}x${t.episode}`;
+  trakt.scrobble(action, t, progress)
+    .then(() => { if (action === 'stop') log.debug(`[trakt] ${action} ${what} at ${Math.round(progress)}%${progress >= 80 ? ' (counts as watched)' : ''}`); })
+    .catch((err) => console.warn(`[trakt] ${action} ${what}:`, err.code === 'signed-out' ? 'signed out' : err.message));
+}
+
+// How far through (0-100) the playing file is.
+function progressOf(cur, seconds) {
   const total = cur.duration || cur.item.runtime;
-  const progress = total ? (100 * (seconds || 0)) / total : 0;
-  trakt.scrobble(action, t, progress).catch((err) => { if (err.code !== 'signed-out') console.warn('[trakt] scrobble:', err.message); });
+  return total ? (100 * (seconds || 0)) / total : 0;
+}
+
+// A film from your server watched past 80% (where Trakt counts it too): the app keeps it as
+// watched itself, so its page says so and lists hiding what you've watched leave it out, with or
+// without Trakt, and whether or not your server's Trakt plugin tells Trakt.
+async function filmFinished(sess, cur, seconds) {
+  if (cur.item.type !== 'Movie' || progressOf(cur, seconds) < 80) return;
+  let id = cur.item.tmdbId;
+  if (!id) id = cur.item.traktTarget ? cur.item.traktTarget.tmdbId : (await be(sess.server).getItem(sess.server, cur.item.id).catch(() => null))?.tmdbId;
+  if (!Number(id)) return;
+  const key = keepWatched('movie', Number(id));
+  log.debug(`[watched] finished ${key} in mpv`);
+  home?.webContents.send('watched:changed', { kind: 'movie', id: Number(id) });
 }
 
 async function startEpisode(sess, ctl, i) {
@@ -3265,6 +3301,7 @@ function endEpisode(sess, i, reason, pos, dur) {
   if (cur.ids) be(sess.server).report(sess.server, 'stopped', { ...cur.ids, seconds });
   if (dur) cur.duration = dur;
   traktScrobble(sess, cur, 'stop', seconds);
+  filmFinished(sess, cur, seconds);
 }
 
 function playbackState(sess, ctl, st) {

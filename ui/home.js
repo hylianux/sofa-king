@@ -1564,7 +1564,10 @@ async function renderTrakt(d, seq) {
   // (Known once Settings has been drawn; straight after starting, ask.)
   if (!traktConnected) { const st = await tv.settings(); traktConnected = Boolean(st && st.trakt && st.trakt.connected); }
   if (!traktConnected && d.kind !== 'movie') return;
-  const r = traktConnected ? await tv.traktTitle(d.kind, d.id) : null;
+  const [r, seen0] = await Promise.all([
+    traktConnected ? tv.traktTitle(d.kind, d.id) : null,
+    d.kind === 'movie' ? tv.watchedHas(d.kind, d.id) : null,
+  ]);
   if (seq !== detailSeq || screen !== 'detail') return;
   const row = [];
   if (r && !r.error) {
@@ -1580,7 +1583,8 @@ async function renderTrakt(d, seq) {
     row.push(list);
   }
   if (d.kind === 'movie') {
-    const seen = el('button', { class: 'pill', nav: true, textContent: 'Mark as watched' });
+    // Already watched (in the past month, going by the app, Trakt and your servers): says so.
+    const seen = el('button', { class: 'pill', nav: true, id: 'd-seen', textContent: seen0 && seen0.watched ? '✓ Watched' : 'Mark as watched' });
     seen.addEventListener('click', async () => {
       const res = await tv.markWatched(d.kind, d.id);
       seen.textContent = '✓ Watched';
@@ -1643,7 +1647,23 @@ function remember(d, where) {
 }
 
 $('d-vt-more').addEventListener('click', () => tv.open('vacuumtube-info'));
-tv.onExternalClosed(() => { status(''); refreshApps(); loadRows(); });
+tv.onExternalClosed(() => { status(''); refreshApps(); loadRows(); tellTraktLost(); });
+
+// A film you finished in mpv: its page, if it's open, now says Watched.
+tv.onWatchedChanged((w) => {
+  if (screen === 'detail' && detailItem && detailItem.kind === w.kind && Number(detailItem.id) === w.id && $('d-seen')) $('d-seen').textContent = '✓ Watched';
+});
+
+// Trakt signed you out (it wouldn't renew the sign-in): what you watch isn't reaching Trakt any
+// more, so say so, once, when you're next back on the app's own pages.
+let traktLost = false;
+function tellTraktLost() {
+  if (!traktLost) return;
+  traktLost = false;
+  toast('Trakt signed you out, so it isn\'t being told what you watch. Sign in again in Settings → Trakt.', 10000);
+}
+tv.onTraktLost(() => { traktLost = true; traktConnected = false; if (document.visibilityState === 'visible' && screen !== 'settings') setTimeout(tellTraktLost, 1500); });
+tv.settings().then((st) => { if (st && st.trakt && st.trakt.signedOut && (st.trakt.scrobble || st.trakt.rows)) { traktLost = true; setTimeout(tellTraktLost, 4000); } });
 
 // ------------------------------------------------------------ settings
 
@@ -1936,6 +1956,7 @@ tv.onSettings((s) => {
 // to jump to General's "Use copied key" every time, wherever you'd been).
 tv.onHomeShown(() => {
   settings.overService = false; // nothing paused underneath any more
+  tellTraktLost();
   setTimeout(offerUpdate, 300); // a new version found while you were away
   if (watchAskWaiting) setTimeout(() => { if (watchAskWaiting) askWatched(watchAskWaiting); }, 900); // (held back earlier)
   if (screen === 'setup') setupBack();

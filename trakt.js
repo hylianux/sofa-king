@@ -6,9 +6,10 @@
 // (Trakt's "device" sign-in: enter the code at trakt.tv/activate on any phone or computer).
 // Titles are matched by TMDB id, which Trakt includes for everything.
 
-const BASE = 'https://api.trakt.tv';
+// (SOFA_TRAKT_API: a pretend Trakt, for tests only.)
+const BASE = process.env.SOFA_TRAKT_API || 'https://api.trakt.tv';
 // Sign-in calls move to auth.trakt.tv (required from February 2027); api.trakt.tv is the fallback.
-const AUTH_HOSTS = ['https://auth.trakt.tv', 'https://api.trakt.tv'];
+const AUTH_HOSTS = process.env.SOFA_TRAKT_API ? [BASE] : ['https://auth.trakt.tv', 'https://api.trakt.tv'];
 const NO_SECRET_REDIRECTS = ['urn:ietf:wg:oauth:2.0:oob', 'http://localhost'];
 const ID_PATTERN = /\b[a-f0-9]{64}\b/gi;
 
@@ -105,6 +106,9 @@ function createTrakt({ getAuth, saveAuth, version = '0.1.0' }) {
       return next;
     }
     if (res.status === 400 || res.status === 401 || res.status === 403) {
+      // Trakt's reason (e.g. invalid_grant), for the log: it holds no codes.
+      const why = await res.json().then((j) => [j.error, j.error_description].filter(Boolean).join(': ')).catch(() => '');
+      console.warn(`[trakt] couldn't renew the sign-in: HTTP ${res.status}${why ? ` ${String(why).slice(0, 200)}` : ''}`);
       saveAuth({ ...auth, accessToken: '', refreshToken: '', expiresAt: 0 });
       throw fail('signed-out');
     }
