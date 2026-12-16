@@ -45,7 +45,7 @@ window.tv.onNotice((text) => {
 // The website keeps keyboard focus while this is up, so keys here are "selected" with a
 // class rather than real focus, and the app forwards controller presses to us.
 
-const kb = { buffer: '', field: null, confirm: true, suggest: true, timer: 0, seq: 0 };
+const kb = { buffer: '', field: null, confirm: true, suggest: true, timer: 0, seq: 0, typedAt: 0 };
 
 // The keys themselves (and Shift, caps lock, "are you sure?"): see keyboard.js.
 const keys = window.TVKeyboard.create({
@@ -53,7 +53,7 @@ const keys = window.TVKeyboard.create({
   extras: { com: true, next: true },
   onType: (t) => type(t),
   onErase: () => erase(),
-  onNext: () => window.tv.kbKey('Tab'),
+  onNext: () => { kb.typedAt = 0; window.tv.kbKey('Tab'); },
   onSubmit: () => {
     window.tvSound('close');
     if (kb.field && kb.field.kind === 'search' && kb.buffer.trim()) window.tv.suggestRemember(kb.buffer, 'web');
@@ -101,12 +101,14 @@ function showBuffer() {
 }
 
 function type(text) {
+  kb.typedAt = performance.now();
   kb.buffer += text;
   window.tv.kbType(text);
   showBuffer();
 }
 
 function erase() {
+  kb.typedAt = performance.now();
   kb.buffer = kb.buffer.slice(0, -1);
   window.tv.kbKey('Backspace');
   showBuffer();
@@ -145,7 +147,17 @@ window.tv.onKbPad((action) => {
 window.tv.onKbHold((action, down) => keys.hold(action, down));
 
 // Another field focused while the keyboard is up (Next, or the website moved on by itself).
+// A field of the same kind focused straight after a letter was typed is the website moving on by
+// itself: a PIN or code split into one box per digit (Hulu's profile PIN). What's been typed so far
+// stays on the keyboard's line, rather than starting again empty at every digit.
+const AUTO_ADVANCE_MS = 1000;
 window.tv.onKbField((field) => {
+  const next = field || { label: 'Text', kind: 'text' };
+  if (kb.field && next.kind === kb.field.kind && performance.now() - kb.typedAt < AUTO_ADVANCE_MS) {
+    kb.field = next;
+    $('kb-label').textContent = next.label;
+    return;
+  }
   const was = suggesting();
   const wasUrl = Boolean(kb.field && kb.field.kind === 'url');
   kb.field = field || { label: 'Text', kind: 'text' };
@@ -160,6 +172,7 @@ window.tv.onPhoneConnected(() => {
 });
 
 window.tv.onKbTyped((text) => {
+  kb.typedAt = performance.now();
   kb.buffer = text === '\b' ? kb.buffer.slice(0, -1) : kb.buffer + text;
   showBuffer();
 });
