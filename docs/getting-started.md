@@ -70,7 +70,7 @@ These are the defaults. Change any of them in **Settings → Controller**.
 | A | Select |
 | B | Back (on websites, a page back). On a tab other than Home, B goes to Home. Where there's nothing to go back to, B opens the menu; in the menu, B closes it |
 | Start | Open or close the menu (F10 on a keyboard) |
-| Select | Leave full screen on websites |
+| Select | A video's full screen on websites: on, and off again |
 | R3 | On-screen keyboard on websites (A on a text box works too) |
 | Y | Play / pause; a space when typing |
 | X | Delete a letter |

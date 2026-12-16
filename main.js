@@ -1410,6 +1410,44 @@ const OUR_PAGE_KEYS = { delete: ['Backspace', null], playpause: ['Space', ' '], 
 
 const EXIT_FULLSCREEN_JS = `(() => { if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return true; } return false; })()`;
 
+// 'full' when the page is full screen, 'video' when a video big enough to be the one you're
+// watching is showing, else 'none'.
+const FULLSCREEN_STATE_JS = `(() => {
+  if (document.fullscreenElement) return 'full';
+  const big = [...document.querySelectorAll('video')].some((v) => {
+    const r = v.getBoundingClientRect();
+    return r.width >= innerWidth * 0.4 && r.height >= innerHeight * 0.3 && getComputedStyle(v).visibility !== 'hidden';
+  });
+  return big ? 'video' : 'none';
+})()`;
+// The video's player, full screen: the biggest video, then up through the boxes around it that are
+// hardly bigger (so the site's subtitles and controls come too, not the whole page).
+const FULLSCREEN_VIDEO_JS = `(() => {
+  if (document.fullscreenElement) return true;
+  const area = (el) => { const r = el.getBoundingClientRect(); return r.width * r.height; };
+  const v = [...document.querySelectorAll('video')].sort((a, b) => area(b) - area(a))[0];
+  if (!v) return false;
+  const most = area(v) * 1.3;
+  let el = v;
+  while (el.parentElement && el.parentElement !== document.body && el.parentElement !== document.documentElement && area(el.parentElement) <= most) el = el.parentElement;
+  return el.requestFullscreen().then(() => true, () => false);
+})()`;
+
+// Full screen the site's own way first (F: Netflix, Hulu, Prime Video, Disney+, Max, YouTube),
+// so its controls and subtitles stay as it draws them; if the site ignores F, the player itself.
+// (Not F while a text box has focus: it would be typed.)
+function enterFullScreen(wc) {
+  const fallback = () => {
+    if (!wc.isDestroyed()) wc.executeJavaScript(FULLSCREEN_VIDEO_JS, true).catch(() => {});
+  };
+  if (serviceField) return fallback();
+  pressKey(wc, 'F', 'f');
+  setTimeout(() => {
+    if (wc.isDestroyed()) return;
+    wc.executeJavaScript('Boolean(document.fullscreenElement)').then((full) => { if (!full) fallback(); }, () => {});
+  }, 600);
+}
+
 function pressKey(wc, keyCode, char) {
   wc.sendInputEvent({ type: 'keyDown', keyCode });
   if (char) wc.sendInputEvent({ type: 'char', keyCode: char });
@@ -1442,9 +1480,13 @@ function handleAction(wc, action) {
     if (overlayOpen && quitAsking) return handleAction(wc, 'back');
     if (overlayOpen) return hideOverlay(true);
     if (onService) {
-      // Leave full screen (the page's own, and the browser's), then let the site see Escape too.
-      wc.executeJavaScript(EXIT_FULLSCREEN_JS, true).catch(() => {});
-      pressKey(wc, 'Escape');
+      // Select turns a video's full screen on and off. Off: leave full screen, then let the site
+      // see Escape too. On: only when there's a video showing; otherwise it's a plain Escape.
+      wc.executeJavaScript(FULLSCREEN_STATE_JS, true).then((state) => {
+        if (state === 'video') return enterFullScreen(wc);
+        wc.executeJavaScript(EXIT_FULLSCREEN_JS, true).catch(() => {});
+        pressKey(wc, 'Escape');
+      }, () => pressKey(wc, 'Escape'));
       return;
     }
     return handleAction(wc, 'back');

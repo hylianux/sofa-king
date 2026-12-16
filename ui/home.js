@@ -2456,7 +2456,7 @@ document.addEventListener('focusin', (e) => {
 // ------------------------------------------------------------ settings: controller buttons
 
 const ACTIONS = [
-  ['ok', 'Select'], ['back', 'Back'], ['menu', 'Open the menu'], ['esc', 'Esc (leave full screen)'],
+  ['ok', 'Select'], ['back', 'Back'], ['menu', 'Open the menu'], ['esc', 'Esc (video full screen on / off)'],
   ['keyboard', 'Keyboard on websites'], ['playpause', 'Play / pause · type a space'], ['delete', 'Delete a letter'],
   ['lclick', 'Click'], ['rclick', 'Right-click'], ['scrollup', 'Scroll up · previous view'], ['scrolldown', 'Scroll down · next view'],
 ];
