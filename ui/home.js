@@ -1425,6 +1425,45 @@ async function renderTried(d, seq) {
   };
 }
 
+// X (Delete) on a card in Jump back in takes it out, after "are you sure?". A title you tried on a
+// website leaves the list; one from your server is hidden here (the server isn't changed) until
+// you play it again.
+const inJump = (card) => Boolean(card && card.classList && card.classList.contains('card') && card.tvItem
+  && card.closest('#rows .row') && card.closest('.row').dataset.title === 'Jump back in');
+document.addEventListener('keydown', (e) => {
+  if (screen !== 'home' || view !== 'home' || (e.key !== 'Backspace' && e.key !== 'Delete')) return;
+  const card = document.activeElement;
+  if (!inJump(card)) return;
+  e.preventDefault();
+  removeFromJump(card);
+});
+async function removeFromJump(card) {
+  const it = card.tvItem;
+  const server = it.kind === 'jf';
+  const yes = await askSure({
+    eyebrow: 'Jump back in', title: `Take “${it.title}” out of Jump back in?`, yes: 'Take it out', no: 'Keep it',
+    fine: server ? 'It comes back if you play it again. Nothing changes on your server.' : 'It comes back if you go to watch it again.',
+  });
+  if (!yes) return;
+  const ok = await tv.jumpRemove(server
+    ? { kind: 'jf', serverId: String(it.serverId), itemId: String(it.item.id), lastPlayed: String(it.item.lastPlayed || '') }
+    : { kind: it.kind, id: it.id });
+  if (!ok) { toast('That couldn\'t be taken out.', 3000); return; }
+  // Land on the card beside it (kept when the row is drawn again).
+  if (card.isConnected) {
+    const cards = [...card.parentElement.querySelectorAll('.card')];
+    const i = cards.indexOf(card);
+    const beside = cards[i + 1] || cards[i - 1];
+    if (beside) beside.focus();
+    card.remove();
+    if (!beside) (document.querySelector('#tabs .tab.chosen') || $('open-search')).focus();
+  }
+  toast(`${it.title} is out of Jump back in.`, 3000);
+  loadRows();
+}
+// The X Remove prompt at the bottom shows while a Jump back in card is selected.
+document.addEventListener('focusin', (e) => { const h = $('hint-jump'); if (h) h.hidden = !inJump(e.target); });
+
 async function renderOnAir(title, seq) {
   const found = await tv.liveOnAir(title);
   if (screen !== 'detail' || seq !== detailSeq || !Array.isArray(found) || !found.length) return;

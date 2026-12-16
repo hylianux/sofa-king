@@ -257,6 +257,7 @@ function loadConfig() {
     history: Array.isArray(merged.history)
       ? merged.history.filter((h) => h && (h.kind === 'movie' || h.kind === 'tv') && Number.isInteger(h.id)).slice(0, 30) : [],
     tried: cleanTried(merged.tried),
+    jumpHidden: cleanJumpHidden(merged.jumpHidden),
     inputKind: ['keyboard', 'xbox', 'playstation', 'nintendo', 'steam', 'generic'].includes(merged.inputKind) ? merged.inputKind : 'generic',
     padFamily: ['xbox', 'playstation', 'nintendo', 'steam', 'generic'].includes(merged.padFamily) ? merged.padFamily : 'generic',
     tasteRows: merged.tasteRows !== false, // "… for you" rows on Home, from what you watch (taste.js)
@@ -2010,6 +2011,37 @@ ipcMain.handle('tried:remove', (event, kind, id) => {
   return true;
 });
 
+// Taken out of Jump back in by hand (X on its card). A title you tried elsewhere just leaves the
+// tried list; one from your server is hidden here only (the server isn't changed) until you play
+// it again: a later "last played" brings it back.
+const JUMP_HIDDEN_MAX = 200;
+function cleanJumpHidden(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((h) => h && typeof h.serverId === 'string' && typeof h.itemId === 'string' && h.serverId && h.itemId)
+    .map((h) => ({ serverId: h.serverId.slice(0, 80), itemId: h.itemId.slice(0, 80), lastPlayed: String(h.lastPlayed || '').slice(0, 40), at: Number(h.at) || Date.now() }))
+    .slice(0, JUMP_HIDDEN_MAX);
+}
+const jumpHiddenCard = (c) => CONFIG.jumpHidden.some((h) => h.serverId === c.serverId && h.itemId === String(c.item.id)
+  && String(c.item.lastPlayed || '') <= h.lastPlayed);
+ipcMain.handle('jump:remove', (event, card) => {
+  if (!fromHome(event) || !card || typeof card !== 'object') return false;
+  if ((card.kind === 'movie' || card.kind === 'tv') && Number.isInteger(Number(card.id))) {
+    CONFIG.tried = CONFIG.tried.filter((t) => !(t.kind === card.kind && t.id === Number(card.id)));
+    saveUserConfig({ tried: CONFIG.tried });
+    log.debug('[jump] taken out by hand (tried):', card.kind, Number(card.id));
+    return true;
+  }
+  if (card.kind === 'jf' && typeof card.serverId === 'string' && typeof card.itemId === 'string') {
+    const entry = cleanJumpHidden([{ serverId: card.serverId, itemId: card.itemId, lastPlayed: card.lastPlayed, at: Date.now() }])[0];
+    if (!entry) return false;
+    CONFIG.jumpHidden = [entry, ...CONFIG.jumpHidden.filter((h) => !(h.serverId === entry.serverId && h.itemId === entry.itemId))].slice(0, JUMP_HIDDEN_MAX);
+    saveUserConfig({ jumpHidden: CONFIG.jumpHidden });
+    log.debug('[jump] taken out by hand (server item)');
+    return true;
+  }
+  return false;
+});
+
 // What you've watched lately: played titles on your Jellyfin servers, plus titles opened here.
 let seedCache = null;
 async function seeds() {
@@ -2069,12 +2101,13 @@ async function jellyfinRows() {
     return { s, resume: await attachShows(s, resume.map((it) => jfCard(s, it))), next: await attachShows(s, next.map((it) => jfCard(s, it))) };
   }));
   const byRecent = (a, b) => String(b.item.lastPlayed || '').localeCompare(String(a.item.lastPlayed || ''));
-  const resume = got.flatMap(({ resume: r }) => r).sort(byRecent);
-  const resumeIds = new Set(resume.map((c) => c.serverId + c.item.id));
+  const allResume = got.flatMap(({ resume: r }) => r).sort(byRecent);
+  const resumeIds = new Set(allResume.map((c) => c.serverId + c.item.id));
   const next = got.flatMap(({ next: n }) => n).filter((c) => !resumeIds.has(c.serverId + c.item.id));
   for (const c of next) c.upNext = true;
+  const resume = allResume.filter((c) => !jumpHiddenCard(c)); // (not those you took out by hand)
   // Titles you tried elsewhere join in by when (unless your server already has them here).
-  const onServer = new Set([...resume, ...next].filter((c) => c.tmdb).map((c) => c.tmdb.kind + c.tmdb.id));
+  const onServer = new Set([...allResume, ...next].filter((c) => c.tmdb).map((c) => c.tmdb.kind + c.tmdb.id));
   const tried = (await triedP).filter((t) => !onServer.has(t.kind + t.id));
   const when = (c) => (c.tried ? c.tried : Date.parse(c.item && c.item.lastPlayed || '') || 0);
   const jump = [...resume, ...tried].sort((a, b) => when(b) - when(a));

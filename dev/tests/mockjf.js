@@ -2,6 +2,8 @@
 const http = require('http');
 const log = [];
 let qcPolls = 0;
+// (A test can change when Arrival was last played, as if it were played again.)
+const state = { arrivalLastPlayed: '2026-11-20T10:00:00Z' };
 const ITEMS = [
   { Id: 'item-arrival', Name: 'Arrival', Type: 'Movie', ProductionYear: 2016, ProviderIds: { Tmdb: '329865', Imdb: 'tt2543164' }, RunTimeTicks: 6.96e10, UserData: { PlaybackPositionTicks: 2.5e10, Played: false } },
   { Id: 'item-other', Name: 'Arrival', Type: 'Movie', ProductionYear: 1996, ProviderIds: { Tmdb: '10' } },
@@ -67,7 +69,7 @@ function start(port = 8096) {
       }
       if (p === '/LiveTv/LiveStreams/Close') { log.push('CLOSE ' + url.searchParams.get('liveStreamId')); return json(204); }
       if (p === '/UserItems/Resume') return json(200, { Items: [
-        { ...ITEMS[0], UserData: { ...ITEMS[0].UserData, LastPlayedDate: '2026-11-20T10:00:00Z' }, ImageTags: { Primary: 'x' } },
+        { ...ITEMS[0], UserData: { ...ITEMS[0].UserData, LastPlayedDate: state.arrivalLastPlayed }, ImageTags: { Primary: 'x' } },
         { Id: 'ep-102', Name: 'Half Loop', Type: 'Episode', SeriesName: 'Severance', SeriesId: 'series-sev', SeriesPrimaryImageTag: 'x', ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 3.3e10, UserData: { Played: false, PlaybackPositionTicks: 7.5e9, LastPlayedDate: '2026-11-22T21:00:00Z' } },
       ] });
       if (p === '/Items' && url.searchParams.get('ids')) {
@@ -137,4 +139,4 @@ function start(port = 8096) {
   return server;
 }
 
-module.exports = { start, log };
+module.exports = { start, log, state };

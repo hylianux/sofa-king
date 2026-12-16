@@ -283,6 +283,7 @@ if (location.protocol === 'file:') {
       plain(card, ['image', 'backdrop', 'year', 'overview', 'rating', 'where'])),
     triedHas: (kind, id) => ipcRenderer.invoke('tried:has', String(kind), Number(id)),
     triedRemove: (kind, id) => ipcRenderer.invoke('tried:remove', String(kind), Number(id)),
+    jumpRemove: (card) => ipcRenderer.invoke('jump:remove', card),
     onViewStep: listen('view:step'),
     setJfPlayer: (choice) => ipcRenderer.invoke('ui:set-jf-player', String(choice)),
     setPlayback: (patch) => ipcRenderer.invoke('ui:set-playback', patch),
