@@ -501,15 +501,41 @@ function pointerEl() {
   path.setAttribute('stroke-width', '1.6');
   path.setAttribute('stroke-linejoin', 'round');
   svg.append(path);
+  svg.setAttribute('width', '100%');
+  svg.setAttribute('height', '100%');
+  svg.style.setProperty('display', 'block', 'important');
+  // Held in a plain box: only HTML elements can be popovers (see onTop below).
+  const box = document.createElement('div');
+  box.setAttribute('data-sofa-pointer', '');
+  box.append(svg);
   const styles = {
     position: 'fixed', left: '0', top: '0', width: '34px', height: '34px', margin: '0', padding: '0',
     'z-index': '2147483647', 'pointer-events': 'none', display: 'none',
     filter: 'drop-shadow(0 2px 4px rgba(0,0,0,.55))', transform: 'translate(-3px, -2px)',
   };
-  for (const [k, v] of Object.entries(styles)) svg.style.setProperty(k, v, 'important');
-  root.appendChild(svg);
-  pointer.el = svg;
-  return svg;
+  for (const [k, v] of Object.entries(styles)) box.style.setProperty(k, v, 'important');
+  // A popover, so it can be lifted above a video that has gone full screen (see onTop below).
+  box.setAttribute('popover', 'manual');
+  for (const [k, v] of Object.entries({ right: 'auto', bottom: 'auto', border: '0', background: 'transparent', overflow: 'visible', color: 'inherit' })) box.style.setProperty(k, v, 'important');
+  root.appendChild(box);
+  pointer.el = box;
+  return box;
+}
+
+// A site's full-screen video is drawn above everything else on its page, the pointer included,
+// so the pointer vanished there (Prime Video). Showing it as a popover puts it above that too;
+// it's shown again whenever the page goes in or out of full screen, so it stays on top.
+function onTop(el) {
+  if (!el || typeof el.showPopover !== 'function') return;
+  try {
+    if (el.matches(':popover-open')) el.hidePopover();
+    el.showPopover();
+  } catch { /* not allowed here: it stays in the page as before */ }
+}
+if (IS_WEB) {
+  document.addEventListener('fullscreenchange', () => {
+    if (pointer.visible) onTop(pointer.el);
+  }, true);
 }
 
 function placePointer() {
@@ -528,7 +554,10 @@ function placePointer() {
 function showPointer(on) {
   const el = pointerEl();
   pointer.visible = on;
-  if (el) el.style.setProperty('display', on ? 'block' : 'none', 'important');
+  if (!el) return;
+  el.style.setProperty('display', on ? 'block' : 'none', 'important');
+  if (on) onTop(el);
+  else if (typeof el.hidePopover === 'function') { try { el.hidePopover(); } catch { /* fine */ } }
 }
 
 function movePointer(rx, ry, dt, time) {

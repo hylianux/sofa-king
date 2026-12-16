@@ -37,7 +37,7 @@ Pressing a service opens its own search for the title. Your services (Settings â
 ## Using websites with a controller
 
 - **D-pad:** moves between links and buttons, with a thick outline on what's selected.
-- **Right stick:** a mouse pointer, for anything the D-pad can't reach. R2 clicks, L2 right-clicks. Press the D-pad and the pointer hides again.
+- **Right stick:** a mouse pointer, for anything the D-pad can't reach. R2 clicks, L2 right-clicks (A clicks too while the pointer shows). Press the D-pad and the pointer hides again. It shows over a full-screen video too; moving it brings up the site's play controls, as a mouse would.
 - **R1 / L1:** scroll.
 - **Select:** leave a video's full screen.
 - **Start:** the menu (home, Settings, reload, quit).
