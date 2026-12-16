@@ -112,6 +112,8 @@ function back() {
   if (screen === 'setup') leaveSetup();
   // Back from a title opened from another title's More like this: that title again, its card lit.
   if (prev.reopen) { likeFocus = prev.reopenCard; openDetail(prev.reopen, { again: true }); return true; }
+  // Back from another version of an album: the version you were on, that button lit.
+  if (prev.reopenAlbum) { openAlbum(prev.reopenAlbum, { again: true, focusCopy: prev.reopenAlbumFocus }); return true; }
   show(prev.screen);
   if (settings.overService) {
     // Opened from the menu while watching: back to the menu (B again closes it).

@@ -3988,6 +3988,13 @@ musicHandler('music:album', async (spec) => {
   const found = a.title ? await fromEachServer((b) => b.albums({ title: a.title })) : [];
   a.yours = found.filter((x) => normTitle(x.title) === n && (!na || normTitle(x.artist) === na || (x.artists || []).some((y) => normTitle(y) === na)));
   if (own && !a.yours.some((x) => x.serverId === own.serverId && x.itemId === own.itemId)) a.yours.unshift(own);
+  // Opened from a copy on your server: its own name, year and track list (a remaster or an
+  // anniversary edition can differ from the catalogue's), and the songs play in that order.
+  if (own) {
+    if (own.tracks && own.tracks.length) a.tracks = own.tracks.map((t, i) => ({ n: t.n || i + 1, title: t.title, seconds: t.seconds, disc: t.disc, artist: t.artist }));
+    if (own.title) a.title = own.title;
+    if (own.year) a.year = own.year;
+  }
   for (const y of a.yours) delete y.tracks;
   return a;
 });

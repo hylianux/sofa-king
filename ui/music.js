@@ -237,11 +237,35 @@ async function openArtist(item) {
   shelves.replaceChildren(...a.shelves.map((s) => shelf(s.title, s.items, { id: s.id, library: onServers })));
   // The rest of what's on your servers: theirs (but not in the catalogue), and albums by others
   // that credit them (tributes, covers, compilations), which join the tributes shelf below.
+  // One edition of an album: its whole name (brackets and all), year and version tag. The same
+  // edition on two servers isn't "another edition".
+  const editionOf = (x) => [String(x.title || '').toLowerCase().replace(/\s+/g, ' ').trim(), x.year || '', String(x.version || '').toLowerCase()].join('|');
+  // The editions beside the main copy of each album (see mainCopy): remasters, anniversary
+  // editions, other pressings.
+  const extraEditions = (copies, year) => {
+    const main = mainCopy(copies, { year: year || '', tracks: [] }, null);
+    return copies.filter((y) => y !== main && editionOf(y) !== editionOf(main));
+  };
   const placeLibrary = () => {
     const left = lib.filter((x) => !used.has(x));
-    const own = left.filter((x) => !x.credited);
     const credited = left.filter((x) => x.credited);
+    let own = left.filter((x) => !x.credited);
     for (const old of shelves.querySelectorAll('[data-shelf^="yours-"]')) old.remove();
+    const editions = [];
+    const addEdition = (y) => { if (!y.credited && !editions.includes(y)) editions.push(y); };
+    // Albums the catalogue has: the other editions you have of each.
+    for (const it of shown) if (it.yours && it.yours.length > 1) extraEditions(it.yours, it.year).forEach(addEdition);
+    // Albums only on your servers: one card each (the main copy), the rest are other editions.
+    const sameAlbum = new Map();
+    for (const x of own) { const k = normOf(x.title); if (!sameAlbum.has(k)) sameAlbum.set(k, []); sameAlbum.get(k).push(x); }
+    const twins = new Set(); // (the main copy's edition on another server: its page plays from both)
+    for (const copies of sameAlbum.values()) {
+      if (copies.length < 2) continue;
+      extraEditions(copies).forEach(addEdition);
+      const main = mainCopy(copies, { year: '', tracks: [] }, null);
+      for (const y of copies) if (y !== main && editionOf(y) === editionOf(main)) twins.add(y);
+    }
+    own = own.filter((x) => !editions.includes(x) && !twins.has(x));
     const kinds = new Map(YOUR_KINDS.map(([k]) => [k, []]));
     for (const x of own) kinds.get(releaseKind(x)).push(x);
     // When the catalogue has shelves, these are "only on your servers"; otherwise they're the page.
@@ -249,6 +273,10 @@ async function openArtist(item) {
     for (const [k, title] of YOUR_KINDS) {
       const items = kinds.get(k);
       if (items.length) shelves.append(shelf(lead ? `${lead}${title.toLowerCase()}` : title, items, { id: `yours-${k}` }));
+    }
+    if (editions.length) {
+      editions.sort((x, y) => normOf(x.title).localeCompare(normOf(y.title)) || (Number(x.year) || 0) - (Number(y.year) || 0));
+      shelves.append(shelf('Other editions on your servers', editions, { id: 'yours-editions' }));
     }
     return credited;
   };
@@ -350,9 +378,11 @@ async function relatedShelf(a, shelves, seq) {
 
 const mmss = (sec) => (sec > 0 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : '');
 
-async function openAlbum(item) {
+async function openAlbum(item, opts = {}) {
   const seq = ++musicState.albumSeq;
-  go('album');
+  musicState.albumItem = item;
+  sideMemory.main = null; sideMemory.track = null;
+  if (opts.again) show('album'); else go('album');
   const bar = (w) => el('span', { class: 'skeleton-line', style: { width: w } });
   $('al-kind').textContent = item.type || 'Album';
   $('al-title').textContent = item.title || '';
@@ -411,9 +441,18 @@ async function openAlbum(item) {
     class: 'watch-btn mine', nav: true, onclick: () => playAlbum(y, 0),
   }, el('span', { class: 'wb-name', textContent: y.serverName }), el('small', { textContent: special(y) ? labels[all.indexOf(y)] : 'Play the album' }))));
   $('al-others-label').hidden = !others.length;
-  $('al-others').replaceChildren(...others.map((y) => el('button', {
-    class: 'watch-btn plain', nav: true, onclick: () => playAlbum(y, 0),
-  }, el('span', { class: 'wb-name', textContent: labels[all.indexOf(y)] }), el('small', { textContent: y.serverName }))));
+  // Another version opens its own page (its own track list), rather than playing; B comes back here.
+  $('al-others').replaceChildren(...others.map((y) => {
+    const b = el('button', {
+      class: 'watch-btn plain', nav: true, onclick: () => {
+        const from = musicState.albumItem;
+        openAlbum({ title: y.title, artist: a.artist, cover: y.cover || a.cover, serverId: y.serverId, itemId: y.itemId });
+        Object.assign(trail[trail.length - 1], { reopenAlbum: from, reopenAlbumFocus: `${y.serverId}|${y.itemId}` });
+      },
+    }, el('span', { class: 'wb-name', textContent: labels[all.indexOf(y)] }), el('small', { textContent: `${y.serverName} · see its tracks` }));
+    b.dataset.copy = `${y.serverId}|${y.itemId}`;
+    return b;
+  }));
 
   // The music services you use: straight to the album, or their search when we don't know where.
   const listen = $('al-listen');
@@ -446,7 +485,10 @@ async function openAlbum(item) {
   $('al-tracks').classList.toggle('playable', Boolean(playable));
   // Where to start: the song you picked, or the first way to listen.
   const picked = $('al-tracks').querySelector('.picked');
-  if (picked) { picked.focus(); picked.scrollIntoView({ block: 'center' }); } else ($('al-yours').firstElementChild || listen.firstElementChild || $('al-tracks').querySelector('.al-track') || $('al-artist')).focus();
+  // (Back from another version: that version's button again.)
+  const cameBack = opts.focusCopy && [...$('al-others').children].find((b) => b.dataset.copy === opts.focusCopy);
+  if (cameBack) cameBack.focus();
+  else if (picked) { picked.focus(); picked.scrollIntoView({ block: 'center' }); } else ($('al-yours').firstElementChild || listen.firstElementChild || $('al-tracks').querySelector('.al-track') || $('al-artist')).focus();
 }
 // Which of your copies is "the album": the one you came from (picked in your library or a
 // search), else one with nothing extra in its name ("(25th Anniversary)", "[Japan]") from the
@@ -461,6 +503,42 @@ function mainCopy(list, a, item) {
   const tracks = (y) => (a.tracks.length && y.songs === a.tracks.length ? 0 : 1);
   return [...list].sort((x, y) => score(x) - score(y) || year(x) - year(y) || tracks(x) - tracks(y))[0];
 }
+// An album's (or playlist's) two columns: Left from the songs goes back to what you last had
+// selected on the left (else the Play button), and Right from the left column to the song you were
+// on (else the first one), even when nothing sits level with it on the other side.
+const sideMemory = { main: null, track: null };
+document.addEventListener('focusin', (e) => {
+  if (screen !== 'album' && screen !== 'playlist') return;
+  if (e.target.closest('.al-tracks')) sideMemory.track = e.target;
+  else if (e.target.closest('.al-main')) sideMemory.main = e.target;
+});
+document.addEventListener('keydown', (e) => {
+  if ((screen !== 'album' && screen !== 'playlist') || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+  const page = $(`screen-${screen}`);
+  const at = document.activeElement;
+  if (!at || !page.contains(at)) return;
+  const usable = (x) => x && x.isConnected && x.offsetParent && page.contains(x);
+  let to = null;
+  if (e.key === 'ArrowLeft' && at.closest('.al-tracks')) {
+    to = usable(sideMemory.main) ? sideMemory.main
+      : page.querySelector('#al-yours [data-nav], #pl-play [data-nav]') || page.querySelector('.al-main [data-nav]');
+  } else if (e.key === 'ArrowRight' && at.closest('.al-main')) {
+    // (Something further along the same line on the left side goes first.)
+    const r = at.getBoundingClientRect();
+    const further = [...page.querySelectorAll('.al-main [data-nav]')].some((x) => {
+      const q = x.getBoundingClientRect();
+      return x !== at && x.offsetParent && q.left > r.left + 2 && q.top < r.bottom && q.bottom > r.top;
+    });
+    if (further) return;
+    to = usable(sideMemory.track) ? sideMemory.track
+      : page.querySelector('.al-tracks .picked') || page.querySelector('.al-tracks [data-nav]');
+  }
+  if (!usable(to)) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  to.focus();
+  if (window.tvSound) window.tvSound('move');
+}, true);
+
 // What tells your copies of one album apart: what's in brackets in its name ("25th Anniversary",
 // "Japan, MVCG-163"), else its version tag, and the year; the number of tracks when that's not enough.
 function copyLabels(list) {
@@ -507,6 +585,7 @@ async function addMadeForShelf() {
 // you don't have plays on YouTube Music.
 const playlistState = { seq: 0, tracks: [], found: [] };
 async function openPlaylist(item) {
+  sideMemory.main = null; sideMemory.track = null;
   const seq = ++playlistState.seq;
   go('playlist');
   $('pl-title').textContent = item.title || 'Playlist';
