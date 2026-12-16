@@ -363,6 +363,8 @@ async function openAlbum(item) {
   $('al-backdrop').style.backgroundImage = item.cover ? `url("${item.cover}")` : '';
   $('al-yours-label').hidden = true;
   $('al-yours').replaceChildren();
+  $('al-others-label').hidden = true;
+  $('al-others').replaceChildren();
   $('al-listen-label').hidden = false;
   $('al-listen-label').textContent = 'Listen on';
   $('al-listen').replaceChildren(el('button', { class: 'watch-btn plain loading', nav: true, onclick: back }, el('span', { class: 'wb-name', textContent: 'Finding where it\'s streaming…' }), bar('8rem')));
@@ -393,14 +395,25 @@ async function openAlbum(item) {
     $('al-backdrop').style.backgroundImage = `url("${a.cover}")`;
   }
 
-  // Your servers first: each copy plays the whole album in mpv. With more than one copy (a
-  // remaster, another pressing), each button says which it is.
-  const yours = a.yours || [];
-  const which = yours.length > 1 ? copyLabels(yours) : [];
+  // Your servers first: one Play for the album itself (the copy you picked, else the plain
+  // original), on each server that has that same version. Remasters, anniversary editions and other
+  // pressings go under "Other versions on your servers", each saying which it is.
+  const all = a.yours || [];
+  const labels = all.length > 1 ? copyLabels(all) : [];
+  const main = mainCopy(all, a, item);
+  const sameVersion = (y) => y === main || labels[all.indexOf(y)] === labels[all.indexOf(main)];
+  const yours = main ? [main, ...all.filter((y) => y !== main && sameVersion(y))] : [];
+  const others = all.filter((y) => !yours.includes(y));
+  const special = (y) => all.length > 1 && (/[([][^)\]]+[)\]]/.test(String(y.title || '')) || Boolean(y.version)); // (a picked reissue says so)
   $('al-yours-label').hidden = !yours.length;
-  $('al-yours').replaceChildren(...yours.map((y, i) => el('button', {
+  $('al-yours-label').textContent = yours.length > 1 ? 'Play from your servers' : 'Play from your server';
+  $('al-yours').replaceChildren(...yours.map((y) => el('button', {
     class: 'watch-btn mine', nav: true, onclick: () => playAlbum(y, 0),
-  }, el('span', { class: 'wb-name', textContent: y.serverName }), el('small', { textContent: which[i] || 'Play the album' }))));
+  }, el('span', { class: 'wb-name', textContent: y.serverName }), el('small', { textContent: special(y) ? labels[all.indexOf(y)] : 'Play the album' }))));
+  $('al-others-label').hidden = !others.length;
+  $('al-others').replaceChildren(...others.map((y) => el('button', {
+    class: 'watch-btn plain', nav: true, onclick: () => playAlbum(y, 0),
+  }, el('span', { class: 'wb-name', textContent: labels[all.indexOf(y)] }), el('small', { textContent: y.serverName }))));
 
   // The music services you use: straight to the album, or their search when we don't know where.
   const listen = $('al-listen');
@@ -417,7 +430,7 @@ async function openAlbum(item) {
     : a.links.some((l) => !l.direct && l.service !== 'youtube-music') ? 'Outlined buttons open that service\'s search for this album.' : '';
 
   // The tracks: OK on one plays from there (from your servers).
-  const playable = yours[0] || null;
+  const playable = main || null;
   let disc = 0;
   const rows = [];
   for (const t of a.tracks) {
@@ -435,13 +448,30 @@ async function openAlbum(item) {
   const picked = $('al-tracks').querySelector('.picked');
   if (picked) { picked.focus(); picked.scrollIntoView({ block: 'center' }); } else ($('al-yours').firstElementChild || listen.firstElementChild || $('al-tracks').querySelector('.al-track') || $('al-artist')).focus();
 }
+// Which of your copies is "the album": the one you came from (picked in your library or a
+// search), else one with nothing extra in its name ("(25th Anniversary)", "[Japan]") from the
+// catalogue's year, else the oldest; the catalogue's number of tracks settles a tie.
+function mainCopy(list, a, item) {
+  if (!list.length) return null;
+  const picked = item && item.serverId && list.find((y) => y.serverId === item.serverId && y.itemId === item.itemId);
+  if (picked) return picked;
+  const plain = (y) => !/[([][^)\]]+[)\]]/.test(String(y.title || '')) && !y.version;
+  const year = (y) => Number(y.year) || 9999;
+  const score = (y) => (plain(y) ? 0 : 2) + (a.year && String(y.year) === String(a.year) ? 0 : 1);
+  const tracks = (y) => (a.tracks.length && y.songs === a.tracks.length ? 0 : 1);
+  return [...list].sort((x, y) => score(x) - score(y) || year(x) - year(y) || tracks(x) - tracks(y))[0];
+}
 // What tells your copies of one album apart: what's in brackets in its name ("25th Anniversary",
 // "Japan, MVCG-163"), else its version tag, and the year; the number of tracks when that's not enough.
 function copyLabels(list) {
   const inBrackets = (t) => (String(t || '').match(/[([][^)\]]+[)\]]/g) || []).map((s) => s.slice(1, -1).trim()).join(' · ');
-  const labels = list.map((y) => [inBrackets(y.title) || y.version || '', y.year].filter(Boolean).join(' · '));
+  const extra = (y) => inBrackets(y.title) || y.version || '';
+  const someSpecial = list.some((y) => extra(y));
+  // (A copy with nothing extra in its name is the original, when others are reissues.)
+  const labels = list.map((y) => [extra(y) || (someSpecial ? 'Original' : ''), y.year].filter(Boolean).join(' · '));
   return labels.map((l, i) => {
-    const alike = labels.filter((x) => x === l).length > 1;
+    // (Copies on different servers are told apart by the server's name.)
+    const alike = list.filter((y, j) => labels[j] === l && y.serverId === list[i].serverId).length > 1;
     return [l, alike && list[i].songs ? `${list[i].songs} tracks` : ''].filter(Boolean).join(' · ') || 'Play the album';
   });
 }
