@@ -1,7 +1,8 @@
 require('fs').mkdirSync(require('path').join(__dirname, 'out'), { recursive: true }); // (results, screenshots and test settings go in out/)
 require('./quiet'); // (no sound from tests: see quiet.js)
-// "Y Skip the intro": while the prompt shows, Y skips with nothing held (no L2/R2); before it
-// shows, Y on its own does nothing; after skipping, the prompt goes. Pretend Jellyfin (an intro
+// "Y Skip the intro": Y skips with nothing held (no L2/R2), while the prompt shows and after it
+// has faded (still in the intro); outside an intro, Y on its own doesn't jump; after skipping, the
+// prompt goes. Pretend Jellyfin (an intro
 // from 0:05 to 0:20 on episode 2), real mpv.
 const path = require('path'); const fs = require('fs'); const { execFileSync } = require('child_process');
 const { app, BaseWindow, ipcMain } = require('electron');
@@ -43,7 +44,7 @@ app.whenReady().then(async () => {
     await ask(['seek', 1, 'absolute']); await wait(800);
     // Before the intro: no prompt, Y alone does nothing.
     const p0 = await pos(); await tap(Y); await wait(800); const p1 = await pos();
-    check('before the prompt: Y alone does nothing', p1 - p0 < 3 && p1 < 5, `${p0.toFixed(1)} → ${p1.toFixed(1)}`);
+    check('before the intro: Y alone doesn\'t jump', p1 - p0 < 3 && p1 < 5, `${p0.toFixed(1)} → ${p1.toFixed(1)}`);
     // In the intro: the prompt; Y alone skips to its end.
     while ((await pos()) < 6.5) await wait(300);
     await wc.capturePage();
@@ -53,10 +54,16 @@ app.whenReady().then(async () => {
     check('with the prompt showing: Y alone skips the intro', p2 >= 19.5, `now at ${p2.toFixed(1)}s`);
     await wait(300);
     await ask(['screenshot-to-file', path.join(__dirname, 'out', 'skipprompt-after.png'), 'window']);
-    // Later, outside any intro or credits: Y alone does nothing again.
+    // In the intro again, after the prompt has faded (6 s): Y alone still skips.
+    await ask(['seek', 1, 'absolute']); await wait(800);
+    while ((await pos()) < 12.5) await wait(300);
+    await tap(Y); await wait(1200);
+    const p5 = await pos();
+    check('prompt faded, still in the intro: Y alone skips', p5 >= 19.5, `now at ${p5.toFixed(1)}s`);
+    // Later, outside any intro or credits: Y alone doesn't jump.
     await ask(['seek', 30, 'absolute']); await wait(7000);
     const p3 = await pos(); await tap(Y); await wait(800); const p4 = await pos();
-    check('after the prompt is gone: Y alone does nothing again', p4 - p3 < 3, `${p3.toFixed(1)} → ${p4.toFixed(1)}`);
+    check('after the intro: Y alone doesn\'t jump', p4 - p3 < 3, `${p3.toFixed(1)} → ${p4.toFixed(1)}`);
   } catch (err) { check('no error', false, err.stack); }
   try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* none */ }
   app.exit(0);

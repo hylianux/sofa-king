@@ -28,6 +28,9 @@ const A = 0;
 const B = 1;
 // Buttons that work without a trigger held (as they're set in Settings).
 const ALWAYS = [A, B, DPAD.left, DPAD.right];
+// Actions whose button works without a trigger too, wherever it's set: skip ("Y Skip the intro";
+// with nothing to skip it just says so).
+const ALWAYS_ACTIONS = ['skip'];
 
 
 // What the menu offers, by what's playing.
@@ -292,10 +295,6 @@ function createControls(opts) {
     if (opts.liftSubs) opts.liftSubs('menu', false);
   }
 
-  // Actions offered on screen for a while ("Y Skip the intro"): their button works with nothing
-  // held until then. action -> when the offer ends.
-  const offered = new Map();
-
   // A button's action, as set in Settings → Controller → Buttons in mpv.
   function act(action, phase) {
     if (phase === 'repeat' && !/^(back|fwd|vol)/.test(action)) return; // (only skipping and volume repeat)
@@ -326,11 +325,11 @@ function createControls(opts) {
 
     if (mode === 'normal') {
       const action = actionOf(button);
-      // Nothing held: A, B, ◀ ▶ do what they're set to; the menu buttons open the menu; the rest
-      // need a trigger.
+      // Nothing held: A, B, ◀ ▶ and skip do what they're set to; the menu buttons open the menu;
+      // the rest need a trigger.
       if (!triggerOn()) {
         if (action === 'menu' || action === 'menu2') { if (phase === 'down') open(); return; }
-        if (action && (ALWAYS.includes(button) || (offered.has(action) && Date.now() < offered.get(action)))) act(action, phase);
+        if (action && (ALWAYS.includes(button) || ALWAYS_ACTIONS.includes(action))) act(action, phase);
         return;
       }
       // The trigger menu: each button does what it's set to. ▲ and ▼ (unless set to something
@@ -383,8 +382,6 @@ function createControls(opts) {
     input,
     get mode() { return mode; },
     get trigger() { return triggerOn(); },
-    // Let an action's button work with nothing held for ms (0 takes the offer back).
-    offer: (action, ms) => { if (ms > 0) offered.set(action, Date.now() + ms); else offered.delete(action); },
     open,
     close,
     // Pause changed: the menu's Pause / Play follows.
