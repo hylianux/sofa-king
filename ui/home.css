@@ -1143,6 +1143,11 @@ body {
 .mini-row .pill { font-size: 0.95rem; padding: 0.55rem 0.95rem; }
 .mini-row .pill small { margin-left: 0.4rem; font-size: 0.78rem; color: var(--muted); font-weight: 500; }
 .mini-row .pill:focus small { color: var(--on-focus-soft); }
+/* A title's page, on your live channels: a line per channel, its times under it. */
+.live-on + .live-on { margin-top: 0.8rem; }
+.live-on-head { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.4rem; font-weight: 700; font-size: 0.95rem; }
+.live-on-head small { color: var(--muted); font-weight: 600; font-size: 0.8rem; }
+.live-on-num { padding: 0.1rem 0.5rem; border-radius: 0.4rem; background: var(--focus); color: var(--on-focus); font: 700 0.85rem/1.4 ui-monospace, monospace; }
 
 /* ------------------------------------------------------------ setup guides (Watchmode, Trakt) */
 

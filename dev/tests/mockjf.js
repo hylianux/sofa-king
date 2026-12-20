@@ -65,8 +65,14 @@ function start(port = 8096) {
       }
       if (/^\/Items\/lc-[a-z]+\/PlaybackInfo$/.test(p)) {
         log.push('OPENLIVE ' + p + ' ' + url.search);
-        return json(200, { PlaySessionId: 'ps1', MediaSources: [{ Id: 'ms1', LiveStreamId: 'live-1', TranscodingUrl: '/videos/lc/master.m3u8?LiveStreamId=live-1' }] });
+        // (JF_FAST_PATH / JF_DEAD_PATH: Comedy Central / NBC come from a FastChannels-like address,
+        // which the server can only re-encode.)
+        const from = p.includes('lc-cc') ? process.env.JF_FAST_PATH : p.includes('lc-nbc') ? process.env.JF_DEAD_PATH : null;
+        return json(200, { PlaySessionId: 'ps1', MediaSources: [{ Id: 'ms1', LiveStreamId: 'live-1', TranscodingUrl: '/videos/lc/master.m3u8?LiveStreamId=live-1',
+          ...(from ? { Path: from, Protocol: 'Http', Container: 'hls', IsInfiniteStream: true, SupportsDirectPlay: false, SupportsDirectStream: false, SupportsTranscoding: true } : {}) }] });
       }
+      // (JF_MASTER_TO: the server's re-encoded copy of a live channel is that address.)
+      if (p === '/videos/lc/master.m3u8' && process.env.JF_MASTER_TO) { log.push('MASTER'); res.writeHead(302, { Location: process.env.JF_MASTER_TO }); return res.end(); }
       if (p === '/LiveTv/LiveStreams/Close') { log.push('CLOSE ' + url.searchParams.get('liveStreamId')); return json(204); }
       if (p === '/UserItems/Resume') return json(200, { Items: [
         { ...ITEMS[0], UserData: { ...ITEMS[0].UserData, LastPlayedDate: state.arrivalLastPlayed }, ImageTags: { Primary: 'x' } },

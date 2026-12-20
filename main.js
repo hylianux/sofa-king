@@ -5089,7 +5089,7 @@ const liveMatch = (query) => {
     return q.length > 0 && q.every((x) => w.some((y) => y.startsWith(x)));
   };
 };
-const liveCard = (c) => ({ id: c.id, name: c.name, number: c.number, logo: c.logo });
+const liveCard = (c) => ({ id: c.id, name: c.name, number: c.number, logo: c.logo, providers: channelProviders(c) });
 ipcMain.handle('live:find', (event, query) => {
   if (!fromHome(event)) return null;
   const q = String(query || '').slice(0, 100);
@@ -5125,7 +5125,7 @@ ipcMain.handle('live:on-air', (event, title) => {
       out.push({ ...liveCard(c), title: p.title, start: p.start, stop: p.stop, now: p.start <= now });
     }
   }
-  return out.sort((a, b) => a.start - b.start).slice(0, 8);
+  return out.sort((a, b) => a.start - b.start).slice(0, 16);
 });
 
 ipcMain.handle('live:play', async (event, ids, startId) => {
@@ -5579,19 +5579,33 @@ function liveRedirector() {
       log.debug(`[live] tuning ${ch.name}: copy ${attempt % ch.sources.length + 1} of ${ch.sources.length} (${liveSourceName(src.sourceId)}, ${src.play.type})`);
       try {
         let url;
+        const second = sess.direct.get(ch.id);
         if (src.play.type === 'url') url = src.play.url;
-        else if (sess.direct.get(ch.id) && sess.direct.get(ch.id).now) {
+        else if (second && second.now && !second.reopen) {
           // Second go at a Jellyfin channel: straight from where Jellyfin gets it.
-          url = sess.direct.get(ch.id).url;
+          url = second.url;
           log.info(`[live] ${ch.name}: second try, the other way (${url.split('?')[0]})`);
         } else {
           const server = serverFor(src.play.serverId);
           const r = await jf.openLive(server, src.play.channelId);
-          if (r.liveStreamId) sess.openStreams.push({ channelId: ch.id, server, id: r.liveStreamId });
-          if (r.alt && !sess.direct.has(ch.id)) sess.direct.set(ch.id, { url: r.alt, now: false });
           if (r.alt) sess.behind.set(ch.id, r.alt); // (tells who provides it)
-          if (r.directFirst) log.info(`[live] ${ch.name}: ${r.why === 'same-machine' ? `playing it from where ${liveSourceName(src.sourceId)} gets it (same machine as the server)` : `${liveSourceName(src.sourceId)} can't pass this stream on, so playing it from where it gets it`}`);
-          url = r.url;
+          const viaServer = second && second.now && second.reopen; // (the server's copy, asked for)
+          // At home, a free channel the server only gets as a live stream (FastChannels, Tunarr…)
+          // plays straight from there when this TV can reach it: the server has to re-encode it,
+          // and its copy stops for good at ad breaks that switch the picture or sound. The server's
+          // copy stays as the second try (and away from home, where the address can't be reached).
+          if (!viaServer && !r.directFirst && r.alt && /\.m3u8(\?|$)|\/play\//i.test(r.alt) && await liveReachable(r.alt)) {
+            if (r.liveStreamId) jf.closeLive(server, r.liveStreamId).catch(() => {});
+            sess.direct.set(ch.id, { url: null, now: false, reopen: true });
+            log.info(`[live] ${ch.name}: playing it straight from where ${liveSourceName(src.sourceId)} gets it (${new URL(r.alt).host}); its own copy is the second try`);
+            url = r.alt;
+          } else {
+            if (r.liveStreamId) sess.openStreams.push({ channelId: ch.id, server, id: r.liveStreamId });
+            if (r.alt && !sess.direct.has(ch.id)) sess.direct.set(ch.id, { url: r.alt, now: false });
+            if (viaServer) log.info(`[live] ${ch.name}: second try, ${liveSourceName(src.sourceId)}'s own copy`);
+            if (r.directFirst) log.info(`[live] ${ch.name}: ${r.why === 'same-machine' ? `playing it from where ${liveSourceName(src.sourceId)} gets it (same machine as the server)` : `${liveSourceName(src.sourceId)} can't pass this stream on, so playing it from where it gets it`}`);
+            url = r.url;
+          }
         }
         log.debug(`[live] ${ch.name} -> ${url}`);
         res.writeHead(302, { Location: url });
@@ -5687,7 +5701,7 @@ async function playLive(ids, startId) {
     loadingText: (i) => `Tuning in to ${sess.chans[i] ? `${sess.chans[i].number ? `${sess.chans[i].number} · ` : ''}${sess.chans[i].name}` : 'the channel'}…`,
     onPlaying: (i) => {
       Object.assign(sess.stall, { armed: true, pos: null, at: Date.now() });
-      sayOnNow(sess, ctl, i);
+      if (!(sess.noteUntil > Date.now())) sayOnNow(sess, ctl, i);
       const c = sess.chans[i];
       rememberLiveChannel(findChannel(c.id) || c);
       // It works: remember that (and forget any "doesn't work" from an earlier check).
@@ -5782,15 +5796,71 @@ async function playLive(ids, startId) {
     w.retunes = w.retunes.filter((t) => now - t < 120_000);
     if (w.retunes.length >= 3) {
       log.warn(`[live] ${c ? c.name : 'the channel'} keeps freezing: left as it is`);
-      ctl.say({ title: `${c ? c.name : 'This channel'} keeps freezing`, sub: 'Try another channel, or come back to it later.' }, 7000);
+      liveFreezeNote(sess, ctl, c, { title: `${c ? c.name : 'This channel'} keeps freezing`, sub: 'Try another channel, or come back to it later.' }, 12000);
       return;
     }
     w.retunes.push(now);
+    // Another way to get it (the server's copy, or straight from where the server gets it): that next.
+    const other = c && sess.direct.get(c.id);
+    if (other && !other.now) {
+      other.now = true;
+      log.info(`[live] ${c.name}: the picture froze (${Math.round((now - w.at) / 1000)} s), trying it the other way`);
+      liveFreezeNote(sess, ctl, c, { title: c.name, sub: 'The picture froze. Trying it another way…' }, 8000);
+      ctl.command(['playlist-play-index', String(sess.index)]);
+      return;
+    }
     log.info(`[live] ${c ? c.name : 'the channel'}: the picture froze (${Math.round((now - w.at) / 1000)} s), tuning in again`);
-    ctl.say({ title: c ? c.name : 'The channel', sub: 'The picture froze. Tuning in again…' }, 4000);
+    liveFreezeNote(sess, ctl, c, { title: c ? c.name : 'The channel', sub: 'The picture froze. Tuning in again…' }, 8000);
     ctl.command(['playlist-play-index', String(sess.index)]);
   }, 2000);
   return { ok: true };
+}
+// "Learn more" on a frozen channel's note: why it happens and what tends to fix it. viaServer:
+// the channel comes through a Jellyfin server (its own copy, or one it gets from elsewhere).
+// LIVE_FIXES_THAT_WORKED: fixes found on the owner's own setup, shown first once there are any.
+const LIVE_FIXES_THAT_WORKED = [];
+function liveFreezeHelp(viaServer, serverName) {
+  const sections = [];
+  if (LIVE_FIXES_THAT_WORKED.length) sections.push({ heading: 'What fixed it here', lines: LIVE_FIXES_THAT_WORKED });
+  sections.push({ heading: 'Why it happens', lines: [
+    'Free channels (Pluto TV, The Roku Channel, Plex, Samsung TV Plus…) cut to ads with a different picture size or sound, and the stream\'s clock starts again. Some players and servers stop right there.',
+    'SOFA King tunes in again when the picture stands still for 10 seconds, and tries another way to get the channel first when there is one. Three freezes in two minutes and it stops trying: pick another channel, or come back later.',
+  ] });
+  if (viaServer) {
+    sections.push({ heading: `In Jellyfin${serverName ? ` (${serverName})` : ''}: Dashboard → Live TV → Tuner devices → your M3U tuner`, lines: [
+      'Ignore DTS (decoding timestamp): on. It\'s meant for streams whose clock jumps, which is what ad breaks do.',
+      'Read input at native frame rate: try it on.',
+      'Allow fMP4 transcoding container: try it off (plain TS copes better with a mid-stream switch).',
+      'Allow stream sharing: on, so one copy of a channel serves every player.',
+      'Give the tuner an address this TV can reach too (an IP address rather than a name only the server knows, like "dockerhost"). Then SOFA King plays the channel straight from it, with no Jellyfin copy in between to stop at the ads.',
+      '(Option names vary a little between Jellyfin versions.)',
+    ] });
+  } else {
+    sections.push({ heading: 'Things to try', lines: [
+      'If the channel list comes from FastChannels or Tunarr, check that this TV can reach it (the same network, an address it knows).',
+      'Another copy of the same channel may behave better: Settings → Setup → TV stations sets which source is tried first.',
+    ] });
+  }
+  return { title: 'When a live channel freezes', sections };
+}
+// A note about a frozen channel, with "X Learn more" while it shows.
+function liveFreezeNote(sess, ctl, c, note, ms) {
+  const src = c && (findChannel(c.id) || c).sources.find((x) => x.key === sess.used.get(c.id));
+  const viaServer = Boolean(src && src.play && src.play.type !== 'url');
+  const LEARN = 2; // (X, with nothing held)
+  const can = ctl.noteAction(LEARN, ms, () => { ctl.say('', 1); ctl.info(liveFreezeHelp(viaServer, viaServer ? liveSourceName(src.sourceId) : '')); });
+  ctl.say({ ...note, keys: can ? [[[buttonName(LEARN)], 'Learn more']] : [] }, ms);
+  sess.noteUntil = Date.now() + ms; // (the channel's "what's on" card waits till it's gone)
+}
+
+// Can this TV reach a stream address (a server's source, like FastChannels on the home network)?
+// A quick ask, not followed anywhere: any answer at all counts.
+async function liveReachable(url) {
+  try {
+    const r = await fetch(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(2500), headers: { 'user-agent': 'sofa-king' } });
+    try { await r.body?.cancel(); } catch { /* fine */ }
+    return r.status > 0 && r.status < 500;
+  } catch { return false; }
 }
 // How long a live picture may stand still before the channel is tuned in again.
 const LIVE_STALL_MS = Number(process.env.SOFA_LIVE_STALL_MS) || 10_000;

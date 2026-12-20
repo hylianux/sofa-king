@@ -24,6 +24,8 @@ const MENU_H = 180; // the menu's height (its bottom edge 40 above the screen's)
 const MENU_ID = 65;
 const POP_ID = 66;
 const DPAD = { up: 12, down: 13, left: 14, right: 15 };
+// How long the menu stays up without a press.
+const MENU_IDLE_MS = Number(process.env.SOFA_MENU_IDLE_MS) || 5000;
 const A = 0;
 const B = 1;
 // Buttons that work without a trigger held (as they're set in Settings).
@@ -70,7 +72,7 @@ function createControls(opts) {
   const actionOf = (button) => Object.keys(bindings).find((a) => bindings[a] === button) || null;
   const metaButtons = () => [bindings.meta, bindings.meta2].filter((b) => b != null);
 
-  let mode = 'normal'; // normal | menu | playhead | list | qr
+  let mode = 'normal'; // normal | menu | playhead | list | qr | info
   const held = new Set(); // hold buttons down now
   let locked = false;
   let pick = 0; // the menu item highlighted
@@ -79,6 +81,7 @@ function createControls(opts) {
   let qr = null; // drawing of the QR codes
   let repeats = 0; // playhead: how long ◀ / ▶ has been held, for going faster
   let timer = null;
+  let lastPress = 0; // (the menu goes after MENU_IDLE_MS without a press)
 
   const triggerOn = () => locked || held.size > 0;
   let shown = false; // the trigger menu's panel is up
@@ -228,6 +231,52 @@ function createControls(opts) {
     drawMenu();
   }
 
+  // ---- a page of help over the picture ("Learn more"): { title, sections: [{ heading, lines }] }.
+  // B or A closes it.
+  function wrapText(s, fs, w, max) {
+    const out = []; let line = '';
+    for (const word of String(s).split(/\s+/)) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && textWidth(next, fs, w) > max) { out.push(line); line = word; } else line = next;
+    }
+    if (line) out.push(line);
+    return out;
+  }
+  function showInfo(page) {
+    if (mode !== 'normal') close();
+    const W = 1060; const x0 = (1280 - W) / 2; const inner = W - 96;
+    let fs = 18; let rows; let h;
+    // (Smaller writing until it fits the screen.)
+    for (; fs >= 13; fs -= 1) {
+      rows = [];
+      for (const sec of page.sections || []) {
+        if (sec.heading) rows.push({ kind: 'head', text: sec.heading, h: fs + 18 });
+        for (const l of sec.lines || []) wrapText(l, fs, 500, inner - 22).forEach((t, i) => rows.push({ kind: 'line', text: t, first: i === 0, h: fs + 8 }));
+        rows.push({ kind: 'gap', h: 10 });
+      }
+      h = 96 + rows.reduce((n, r) => n + r.h, 0) + 56;
+      if (h <= 680) break;
+    }
+    const y0 = Math.max(20, Math.round((720 - h) / 2));
+    const out = [fill('m -20 -20 l 1300 -20 l 1300 740 l -20 740', '000000', '&H60&'), panel(x0, y0, W, h, 28, 1, 0x0C)];
+    out.push(text(page.title || '', { x: x0 + 48, y: y0 + 50, an: 4, fs: 28, w: 700, font: DISPLAY }));
+    let y = y0 + 88;
+    for (const r of rows) {
+      if (r.kind === 'head') out.push(text(r.text, { x: x0 + 48, y: y + r.h / 2 + 4, an: 4, fs: fs + 2, w: 700, color: C.accent }));
+      if (r.kind === 'line') {
+        if (r.first) out.push(text('•', { x: x0 + 52, y: y + r.h / 2, an: 4, fs, w: 700, color: C.dim }));
+        out.push(text(r.text, { x: x0 + 70, y: y + r.h / 2, an: 4, fs, w: 500, color: C.soft }));
+      }
+      y += r.h;
+    }
+    out.push(hints([[['B'], 'Close']], 640, y0 + h - 30, 1, 22));
+    mode = 'info';
+    draw(POP_ID, out.join('\n'));
+  }
+
+  // A button that does something while a note offers it ("X Learn more"), with nothing held.
+  let noteAction = null; // { button, until, run }
+
   // ---- opening lists
   async function openList(id) {
     let title = ''; let options = [];
@@ -284,9 +333,14 @@ function createControls(opts) {
     pick = Math.min(pick, items.length - 1);
     if (opts.hideHelp) opts.hideHelp();
     drawMenu();
-    // (The time moves along while it's up.)
+    lastPress = Date.now();
+    // (The time moves along while it's up.) Left alone for a few seconds, it goes by itself
+    // (not while QR codes are up: scanning one takes a moment).
     clearInterval(timer);
-    timer = setInterval(() => { if (mode === 'menu' || mode === 'playhead') drawMenu(); }, 1000);
+    timer = setInterval(() => {
+      if (mode !== 'qr' && Date.now() - lastPress >= MENU_IDLE_MS) { close(); return; }
+      if (mode === 'menu' || mode === 'playhead') drawMenu();
+    }, 1000);
   }
   function close() {
     mode = 'normal'; list = null; qr = null; target = null;
@@ -306,6 +360,7 @@ function createControls(opts) {
 
   // ---- a button: phase 'down' (just pressed), 'repeat' (held: the D-pad repeats) or 'up'
   function input(button, phase) {
+    if (mode !== 'normal' && phase !== 'up') lastPress = Date.now();
     if (metaButtons().includes(button)) {
       if (phase === 'down') {
         held.add(button);
@@ -322,6 +377,14 @@ function createControls(opts) {
       return;
     }
     if (phase === 'up') return;
+
+    if (mode === 'info') {
+      if (phase === 'down' && (button === B || button === A)) { mode = 'normal'; draw(POP_ID, null); }
+      return;
+    }
+    if (mode === 'normal' && !triggerOn() && noteAction && phase === 'down' && button === noteAction.button && Date.now() < noteAction.until) {
+      const { run } = noteAction; noteAction = null; run(); return;
+    }
 
     if (mode === 'normal') {
       const action = actionOf(button);
@@ -384,6 +447,8 @@ function createControls(opts) {
     get trigger() { return triggerOn(); },
     open,
     close,
+    showInfo,
+    noteAction: (button, ms, run) => { noteAction = ms > 0 ? { button, until: Date.now() + ms, run } : null; },
     // Pause changed: the menu's Pause / Play follows.
     refresh: () => { if (mode !== 'normal') drawMenu(); },
     stop: () => { clearInterval(timer); clearInterval(glideTimer); },

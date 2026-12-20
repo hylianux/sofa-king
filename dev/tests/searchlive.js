@@ -19,8 +19,8 @@ const now = Date.now(); const base = now - (now % 1800000);
 const fmt = (t) => new Date(t).toISOString().replace(/[-:T]/g, '').slice(0, 14) + ' +0000';
 const names = Array.from({ length: 200 }, (_, i) => (i === 5 ? 'BBC News' : i === 9 ? 'Sky News Extra' : i === 12 ? 'Movies Now' : i === 40 ? 'Film Four' : `Channel ${i}`));
 let m3u = '#EXTM3U\n'; let xml = '<?xml version="1.0"?><tv>';
-names.forEach((n, i) => { m3u += `#EXTINF:-1 tvg-id="ch${i}" group-title="G${i % 5}",${n}\nhttp://127.0.0.1:5601/s/${i}.m3u8\n`; xml += `<channel id="ch${i}"><display-name>${n}</display-name></channel>`; });
-names.forEach((n, i) => { for (let h = -1; h < 12; h++) { const s = base + h * 1800000; const t = (i === 12 && h === 0) ? 'Arrival' : (i === 40 && h === 8) ? 'Arrival' : `Show ${h}`; xml += `<programme start="${fmt(s)}" stop="${fmt(s + 1800000)}" channel="ch${i}"><title>${t}</title></programme>`; } });
+names.forEach((n, i) => { m3u += `#EXTINF:-1 tvg-id="ch${i}"${i === 12 ? ' tvg-chno="5549"' : ''} group-title="G${i % 5}",${n}\nhttp://127.0.0.1:5601/${i === 12 ? 'play/roku' : 's'}/${i}.m3u8\n`; xml += `<channel id="ch${i}"><display-name>${n}</display-name></channel>`; });
+names.forEach((n, i) => { for (let h = -1; h < 12; h++) { const s = base + h * 1800000; const t = (i === 12 && (h === 0 || h === 4)) ? 'Arrival' : (i === 40 && h === 8) ? 'Arrival' : `Show ${h}`; xml += `<programme start="${fmt(s)}" stop="${fmt(s + 1800000)}" channel="ch${i}"><title>${t}</title></programme>`; } });
 xml += '</tv>';
 http.createServer((req, res) => { if (req.url.startsWith('/s/40.m3u8')) { res.writeHead(200, { 'content-type': 'video/x-matroska' }); return fs.createReadStream(FILM).pipe(res); } if (req.url === '/list.m3u') return res.end(m3u); if (req.url === '/guide.xml') return res.end(xml); res.end('#EXTM3U\n'); }).listen(5601);
 fs.writeFileSync(path.join(UD, 'config.json'), JSON.stringify({ searchMine: false, // (search's "only your services" filter off: these pretend titles stream nowhere)
@@ -75,7 +75,7 @@ app.whenReady().then(async () => {
   await js("setQuery(''); type('arrival'); 0"); await wait(2000);
   const r2 = await results();
   say('"arrival":', r2.slice(0, 260));
-  say('  on now and later:', /# On your live channels \| Arrival \(Movies Now · on now\) \| Arrival \(Film Four · (at|\w{3}) /.test(r2) ? 'PASS' : 'FAIL', '| films after:', /# Films and series \| Arrival 1-0/.test(r2) ? 'PASS' : 'FAIL');
+  say('  on now and later:', /# On your live channels \| Arrival \(Movies Now · on now\) \| (Arrival \(Movies Now · [^)]*\) \| )?Arrival \(Film Four · (at|\w{3}) /.test(r2) ? 'PASS' : 'FAIL', '| films after:', /# Films and series \| Arrival 1-0/.test(r2) ? 'PASS' : 'FAIL');
   await shot('arrival');
   // More results further down.
   const count = () => js("document.querySelectorAll('#results > .card:not(.live-result)').length");
@@ -96,8 +96,9 @@ app.whenReady().then(async () => {
 
   // A title's page.
   await js("openDetail({ kind: 'movie', id: 329865, title: 'Arrival' }); 0"); await wait(2500);
-  const live = await js("document.getElementById('d-live').hidden ? '(hidden)' : [...document.querySelectorAll('#d-live-row .pill')].map((b) => b.textContent).join(' / ')");
-  say('title page, on live TV:', live, /Movies Now.*on now.*Film Four/.test(live) ? 'PASS' : 'FAIL');
+  // (A line per channel, its times under it.)
+  const live = await js("document.getElementById('d-live').hidden ? '(hidden)' : [...document.querySelectorAll('#d-live-row .live-on')].map((g) => g.querySelector('.live-on-head').textContent + ': ' + [...g.querySelectorAll('.pill')].map((b) => b.textContent).join(', ')).join(' / ')");
+  say('title page, on live TV:', live, /5549Movies NowThe Roku Channel: On now · watch, (at|\w{3}) .*Film Four: (at|\w{3}) /.test(live) ? 'PASS' : 'FAIL');
   await shot('detail');
   // Trakt: top of the right-hand side, and Right from Watch on goes straight to it.
   const sideFirst = await js("[...document.querySelectorAll('.d-side [data-nav]')].find((b) => b.offsetParent).textContent");

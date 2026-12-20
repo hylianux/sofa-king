@@ -962,6 +962,11 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     // Closing it from the app (if it never started, there's nothing to close).
     get running() { return Boolean(child) && !finished; },
     // A note (see notePanel): a string or { title, sub, keys, center }. Empty takes it away.
+    // A page of help over the picture (see showInfo in mpvcontrols.js); B closes it.
+    info: (page) => { if (controls) controls.showInfo(page); },
+    // While a note shows, a button (standard number) that does something with nothing held.
+    // Says whether it can (only when the app reads the controller).
+    noteAction: (button, ms, run) => { if (controls) controls.noteAction(button, ms, run); return Boolean(controls); },
     say: (note, ms = 4000) => {
       const n = asNote(note);
       if (!n.title && !(n.sub && n.sub.length) && !(n.keys && n.keys.length)) { hidePanel(NOTE_ID); return; }

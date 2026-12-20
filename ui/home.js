@@ -1469,10 +1469,20 @@ document.addEventListener('focusin', (e) => { const h = $('hint-jump'); if (h) h
 async function renderOnAir(title, seq) {
   const found = await tv.liveOnAir(title);
   if (screen !== 'detail' || seq !== detailSeq || !Array.isArray(found) || !found.length) return;
-  $('d-live-row').replaceChildren(...found.map((p) => el('button', {
-    class: 'pill', nav: true,
-    onclick: () => (p.start <= Date.now() ? tuneIn(p) : toast(`${p.title} starts ${whenOn(p)} on ${p.name}.`, 4000)),
-  }, document.createTextNode(p.name), el('small', { textContent: whenOn(p) }))));
+  // One line per channel (its number, name and who provides it), with every time it's on under it.
+  const byChannel = new Map();
+  for (const p of found) { if (!byChannel.has(p.id)) byChannel.set(p.id, []); byChannel.get(p.id).push(p); }
+  $('d-live-row').replaceChildren(...[...byChannel.values()].map((times) => {
+    const c = times[0];
+    const head = el('p', { class: 'live-on-head' },
+      ...(c.number ? [el('span', { class: 'live-on-num', textContent: c.number })] : []),
+      document.createTextNode(c.name),
+      ...(c.providers && c.providers.length ? [el('small', { textContent: c.providers.join(' · ') })] : []));
+    return el('div', { class: 'live-on' }, head, el('div', { class: 'mini-row' }, ...times.map((p) => el('button', {
+      class: 'pill', nav: true,
+      onclick: () => (p.start <= Date.now() ? tuneIn(p) : toast(`${p.title} starts ${whenOn(p)} on ${c.number ? `${c.number} · ` : ''}${c.name}.`, 4000)),
+    }, document.createTextNode(whenOn(p).replace(/^on now$/, 'On now · watch'))))));
+  }));
   $('d-live').hidden = false;
 }
 
