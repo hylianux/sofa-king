@@ -105,7 +105,7 @@ function createControls(opts) {
   const GROUP = { playhead: 0, pause: 1, skip: 1, prev: 1, next: 1, whatson: 1, queue: 1, subs: 2, audio: 2, speakers: 2, picture: 2, qr: 2, stop: 3 };
   const circleBack = (cx, cy, r) => roundRectBack(cx - r, cy - r, 2 * r, 2 * r, r);
   const BAR_Y = 584; const ROW = 646;
-  const info = () => ({ title: opts.title(), kind, position: state.position, duration: state.duration, chapters: state.chapters });
+  const info = () => ({ title: opts.title(), kind, position: state.position, duration: state.duration, chapters: state.chapters, live: opts.liveInfo ? opts.liveInfo() : null });
   const MENU_HINTS = { // (the plain menu needs none: the lit button says what it is)
     playhead: [[['◀', '▶'], 'Move (hold to go faster)'], [['A'], 'Jump there'], [['B'], 'Put it back']],
     qr: [[['B'], 'Back']],

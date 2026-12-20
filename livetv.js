@@ -346,4 +346,40 @@ function mergeChannels(entries, overrides = {}, now = Date.now(), options = {}) 
   return { channels, possible };
 }
 
-module.exports = { parseM3u, parseXmltv, xmltvTime, fetchText, resolveList, mergeChannels, tidyName, qualityFromName, qualityLabel };
+// ------------------------------------------------------------ where a channel really comes from
+//
+// A free channel's provider (The Roku Channel, Plex, Pluto TV…), read from its stream address:
+// FastChannels names it in the path (/play/roku/<id>.m3u8, /play/auto/plex/…); other lists point
+// straight at the provider's own servers. '' when it can't tell.
+const PROVIDERS = {
+  pluto: 'Pluto TV', roku: 'The Roku Channel', plex: 'Plex', samsung: 'Samsung TV Plus', tubi: 'Tubi',
+  xumo: 'Xumo Play', lg: 'LG Channels', lgchannels: 'LG Channels', sling: 'Sling Freestream', distro: 'DistroTV',
+  distrotv: 'DistroTV', cspan: 'C-SPAN', tcl: 'TCL', fubo: 'Fubo', vizio: 'Vizio WatchFree+', freevee: 'Freevee',
+  stirr: 'Stirr', localnow: 'Local Now', youtube: 'YouTube', amazon: 'Amazon', paramount: 'Paramount+',
+};
+const PROVIDER_HOSTS = [
+  [/(^|\.)pluto\.tv$/, 'pluto'], [/(^|\.)(roku|rokucdn)\.com$/, 'roku'], [/(^|\.)plex\.(tv|direct)$/, 'plex'],
+  [/(^|\.)(samsung\.wurl\.(com|tv)|samsungtvplus\.com|samsungcloud\.tv)$/, 'samsung'], [/(^|\.)(tubi\.(tv|io)|tubitv\.com)$/, 'tubi'],
+  [/(^|\.)xumo\.(com|tv)$/, 'xumo'], [/(^|\.)lgchannels\.com$/, 'lg'], [/(^|\.)distro\.tv$/, 'distro'],
+  [/(^|\.)sling\.com$/, 'sling'], [/(^|\.)stirr\.com$/, 'stirr'], [/(^|\.)localnow\.com$/, 'localnow'],
+];
+const FC_KINDS = new Set(['auto', 'fc-player', 'auto-capture', 'auto-charon']);
+function providerOf(url) {
+  let u;
+  try { u = new URL(url); } catch { return ''; }
+  const parts = u.pathname.split('/').filter(Boolean);
+  const at = parts.indexOf('play');
+  // (Through ah4c: /play/tuner/roku:<id>.)
+  if (at >= 0 && parts[at + 1] === 'tuner' && /^[a-z0-9_-]+:/i.test(parts[at + 2] || '')) parts.splice(at + 1, 2, decodeURIComponent(parts[at + 2]).split(':')[0], 'x');
+  if (at >= 0 && parts.length > at + 2) {
+    const slug = (FC_KINDS.has(parts[at + 1]) ? parts[at + 2] : parts[at + 1]).toLowerCase();
+    if (/^[a-z0-9_-]{2,30}$/.test(slug) && slug !== 'tuner' && slug !== 'capture' && slug !== 'charon') {
+      return PROVIDERS[slug] || slug.replace(/[_-]+/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
+    }
+  }
+  const host = u.hostname.toLowerCase();
+  const hit = PROVIDER_HOSTS.find(([re]) => re.test(host));
+  return hit ? PROVIDERS[hit[1]] : '';
+}
+
+module.exports = { providerOf, parseM3u, parseXmltv, xmltvTime, fetchText, resolveList, mergeChannels, tidyName, qualityFromName, qualityLabel };

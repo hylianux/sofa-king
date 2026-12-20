@@ -353,7 +353,7 @@ function connect(socketPath, onMessage, watch = []) {
 // visual: for music and radio, the picture to show (visuals.js: 'cover', 'bars', … 'off'); null
 // for films. cover(index): a promise of the cover picture's path on disk for that entry, or null.
 // show: { cover, words } the album art over the picture, and the song's details (both on by default).
-function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, lyrics: lyricsFor, karaoke = false, show: showStart = null, onShow, kind = 'video', links, appPad = true, padHint = null, colors = null, volume = null, onVolume, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
+function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, lyrics: lyricsFor, karaoke = false, show: showStart = null, onShow, kind = 'video', links, liveInfo = null, appPad = true, padHint = null, colors = null, volume = null, onVolume, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
   setColors(colors); // (the theme's colours for the panels: Settings → Interface)
   const dir = sharedDir(how.via);
   const id = `tv-overlay-${process.pid}-${Date.now()}`;
@@ -397,6 +397,17 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
   let closedEarly = false; // the file before was closed off when the next one started (see playlist-pos)
   let started = false; // mpv got as far as talking to us (so a later error exit isn't "failed to start")
 
+  // A file of the list starts (index i).
+  function beginFile(i) {
+    current = i;
+    state.position = null;
+    state.duration = null;
+    startLoading(current);
+    visualFile(current);
+    lyricsFile(current);
+    onFileStart(current);
+  }
+
   const ipc = connect(socketPath, (msg) => {
     started = true;
     if (msg.event === 'property-change') {
@@ -433,13 +444,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
           // Normally mpv reports the old file ending first; if not (skipping to another one), close
           // it off here, and the late "ended" that follows is about the old one, not this one.
           if (current != null) { onFileEnd(current, 'stop', state.position, state.duration); closedEarly = true; }
-          current = msg.data;
-          state.position = null;
-          state.duration = null;
-          startLoading(current);
-          visualFile(current);
-          lyricsFile(current);
-          onFileStart(current);
+          beginFile(msg.data);
         }
         return;
       }
@@ -466,6 +471,10 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       if (args[0] === 'tv-overlay-track') return sayTrack(args[1]);
       onMessage(args);
     } else if (msg.event === 'file-loaded') {
+      // The same entry played again (a live channel tuned in again): mpv's position didn't change,
+      // so it said nothing about it; the file is the one it was on. (By now a real change of
+      // position has always been reported.)
+      if (current == null && state.index != null) { beginFile(state.index); closedEarly = false; }
       // The stream is open: pictures are about to appear.
       stopLoading();
       // The first time, the buttons show for a few seconds.
@@ -587,7 +596,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     if (!on) { hidePanel(HELP_ID); drawLyrics(true); return; }
     hidePanel(TOAST_ID); hideSeek();
     setTimeout(() => drawLyrics(true), 0); // (once triggerTick is set, below)
-    const draw = () => showPanel(HELP_ID, (k) => triggerPanel(help, helpFooter, { title: state.title, kind, position: state.position, duration: kind === 'live' || kind === 'station' ? 0 : state.duration, chapters: state.chapters }, k), 0);
+    const draw = () => showPanel(HELP_ID, (k) => triggerPanel(help, helpFooter, { title: state.title, kind, position: state.position, duration: kind === 'live' || kind === 'station' ? 0 : state.duration, chapters: state.chapters, live: liveInfo && current != null ? liveInfo(current) : null }, k), 0);
     draw();
     triggerTick = setInterval(draw, 1000);
   }
@@ -852,6 +861,8 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     motion,
     toast: (lines) => showPanel(TOAST_ID, (k) => toastPanel(lines, k), 3000),
     title: () => state.title || '',
+    // Live TV: the channel playing now (number, name, provider, what's on), for the menu's top.
+    liveInfo: liveInfo ? () => (current != null ? liveInfo(current) : null) : null,
   }) : null;
 
   let finished = false;

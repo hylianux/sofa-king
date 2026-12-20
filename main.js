@@ -4903,6 +4903,15 @@ async function loadLiveCache() {
 
 const findChannel = (id) => live.channels.find((c) => c.id === id || c.sources.some((s) => s.key === id));
 const liveSourceName = (id) => { const s = liveSources().find((x) => x.id === id); return s ? s.name : ''; };
+// Who really provides a channel (The Roku Channel, Plex, Pluto TV…), from its stream addresses.
+const channelProviders = (c) => [...new Set(c.sources.map((s) => (s.play && s.play.type === 'url' ? livetv.providerOf(s.play.url) : '')).filter(Boolean))];
+// The provider of the copy playing now (a Jellyfin channel's is known once it's opened).
+function liveProviderNow(sess, c) {
+  const key = sess.used.get(c.id);
+  const src = c.sources.find((s) => s.key === key);
+  const url = src && src.play && src.play.type === 'url' ? src.play.url : sess.behind.get(c.id);
+  return (url && livetv.providerOf(url)) || channelProviders(c)[0] || '';
+}
 
 // A channel "doesn't work" when every place it comes from is a stream address we checked and
 // couldn't open. (Jellyfin channels aren't checked: the server opens them when you tune in.)
@@ -4921,7 +4930,7 @@ function liveSummary(opts) {
   const visible = hide ? live.channels.filter((c) => !liveBroken(c)) : live.channels;
   const describe = (id) => {
     const c = findChannel(id);
-    return c ? { id: c.id, name: c.name, number: c.number, logo: c.logo, quality: c.quality, sources: [...new Set(c.sources.map((s) => liveSourceName(s.sourceId)))] } : null;
+    return c ? { id: c.id, name: c.name, number: c.number, logo: c.logo, quality: c.quality, sources: [...new Set(c.sources.map((s) => liveSourceName(s.sourceId)))], providers: channelProviders(c) } : null;
   };
   return {
     sources: liveSources().map((s) => ({ id: s.id, name: s.name, kind: s.kind, ...(live.status[s.id] || {}) })),
@@ -4938,7 +4947,8 @@ function liveSummary(opts) {
     preferQuality: CONFIG.live.preferQuality,
     channels: (opts && opts.lite) ? undefined : visible.map((c) => ({
       id: c.id, name: c.name, number: c.number, logo: c.logo, group: c.group, quality: c.quality,
-      copies: c.sources.map((s) => ({ from: liveSourceName(s.sourceId), quality: livetv.qualityLabel(s.height) })),
+      copies: c.sources.map((s) => ({ from: liveSourceName(s.sourceId), quality: livetv.qualityLabel(s.height), provider: s.play && s.play.type === 'url' ? livetv.providerOf(s.play.url) : '' })),
+      providers: channelProviders(c),
       favorite: c.sources.some((s) => fav.has(s.key)),
       sources: [...new Set(c.sources.map((s) => liveSourceName(s.sourceId)))],
       // What's on now and the next few: the guide only shows those, and only what's on now needs
@@ -5579,6 +5589,7 @@ function liveRedirector() {
           const r = await jf.openLive(server, src.play.channelId);
           if (r.liveStreamId) sess.openStreams.push({ channelId: ch.id, server, id: r.liveStreamId });
           if (r.alt && !sess.direct.has(ch.id)) sess.direct.set(ch.id, { url: r.alt, now: false });
+          if (r.alt) sess.behind.set(ch.id, r.alt); // (tells who provides it)
           if (r.directFirst) log.info(`[live] ${ch.name}: ${r.why === 'same-machine' ? `playing it from where ${liveSourceName(src.sourceId)} gets it (same machine as the server)` : `${liveSourceName(src.sourceId)} can't pass this stream on, so playing it from where it gets it`}`);
           url = r.url;
         }
@@ -5612,6 +5623,20 @@ function closeStreams(sess, channelId) {
 const hhmm = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 // "5 · CNN — Now: Anderson Cooper 360 (until 9:00) · Next: 9:00 CNN Tonight"
+// The channel playing now, for the top of mpv's menu: number, name, provider, what's on and next.
+function liveInfoOf(sess, i) {
+  const c = findChannel(sess.chans[i] && sess.chans[i].id) || sess.chans[i];
+  if (!c) return null;
+  const now = Date.now();
+  const on = c.programmes.find((p) => p.start <= now && p.stop > now);
+  const next = c.programmes.find((p) => p.start >= (on ? on.stop - 1000 : now));
+  return {
+    number: c.number || '', name: c.name, provider: liveProviderNow(sess, c),
+    now: on ? { title: on.title, sub: on.sub || '', stop: on.stop } : null,
+    next: next ? { title: next.title, start: next.start } : null,
+  };
+}
+
 function sayOnNow(sess, ctl, i) {
   const c = findChannel(sess.chans[i] && sess.chans[i].id) || sess.chans[i];
   if (!c) return;
@@ -5619,6 +5644,8 @@ function sayOnNow(sess, ctl, i) {
   const on = c.programmes.find((p) => p.start <= now && p.stop > now);
   const next = c.programmes.find((p) => p.start >= (on ? on.stop - 1000 : now));
   const lines = [`${c.number ? `${c.number} · ` : ''}${c.name}`];
+  const provider = liveProviderNow(sess, c);
+  if (provider) lines.push(provider);
   if (on) lines.push(`Now: ${on.title}${on.sub ? ` · ${on.sub}` : ''} (until ${hhmm(on.stop)})`);
   if (next) lines.push(`Next: ${hhmm(next.start)} ${next.title}`);
   ctl.say(lines.join('\n'), 5000);
@@ -5632,7 +5659,8 @@ async function playLive(ids, startId) {
   if (!chans.length) return { error: 'failed' };
   const port = await liveRedirector();
   const start = Math.max(0, chans.findIndex((c) => c.id === startId));
-  const sess = { chans, index: start, failed: new Map(), why: new Map(), used: new Map(), direct: new Map(), openStreams: [], lastActivity: Date.now(), asking: false, stopAskedAt: 0, askTimer: null };
+  const sess = { chans, index: start, failed: new Map(), why: new Map(), used: new Map(), direct: new Map(), openStreams: [], lastActivity: Date.now(), asking: false, stopAskedAt: 0, askTimer: null,
+    stall: { armed: false, pos: null, at: Date.now(), paused: false, retunes: [] }, behind: new Map() };
   liveSess = sess;
   stepAside('mpv');
   const ctl = playMpv({
@@ -5646,7 +5674,11 @@ async function playLive(ids, startId) {
         // A proper buffer for live streams, so a slow segment doesn't pause playback every few
         // seconds: start a few segments behind live, and read well ahead.
         '--cache=yes', '--cache-secs=30', '--demuxer-readahead-secs=20', '--demuxer-max-bytes=256MiB',
-        '--cache-pause-wait=3', '--demuxer-lavf-o=live_start_index=-3', '--hls-bitrate=max'];
+        '--cache-pause-wait=3', '--demuxer-lavf-o=live_start_index=-3', '--hls-bitrate=max',
+        // Ad breaks often switch the sound (48 kHz stereo to 44.1 kHz 5.1, say) just as the clock
+        // starts again, and mpv then waits for the old sound forever: a frozen picture. A fixed
+        // sound output rides over the switch. (Speakers set to 5.1 or 7.1 are kept.)
+        '--audio-samplerate=48000', ...(LIVE_FIXED_SOUND.includes(CONFIG.mpvSound) ? [] : ['--audio-channels=stereo'])];
       if (direct && direct.ua) opts.push(`--user-agent=${direct.ua}`);
       if (direct && direct.referrer) opts.push(`--referrer=${direct.referrer}`);
       return { url: `http://127.0.0.1:${port}/live/${encodeURIComponent(c.id)}?t=${liveToken}`, title: `${c.number ? `${c.number} · ` : ''}${c.name}`, opts };
@@ -5654,6 +5686,7 @@ async function playLive(ids, startId) {
     log, logFile: mpvLogFile(how),
     loadingText: (i) => `Tuning in to ${sess.chans[i] ? `${sess.chans[i].number ? `${sess.chans[i].number} · ` : ''}${sess.chans[i].name}` : 'the channel'}…`,
     onPlaying: (i) => {
+      Object.assign(sess.stall, { armed: true, pos: null, at: Date.now() });
       sayOnNow(sess, ctl, i);
       const c = sess.chans[i];
       rememberLiveChannel(findChannel(c.id) || c);
@@ -5665,12 +5698,14 @@ async function playLive(ids, startId) {
     bindings: CONFIG.mpvBindings,
     help: mpvHelp('live'),
     kind: 'live',
+    liveInfo: (i) => liveInfoOf(sess, i),
     ...mpvCommon(),
     keepAwake: true,
     autoplay: true,
     onFileStart: (i) => {
       sess.index = i;
       sess.lastActivity = Date.now();
+      sess.stall.armed = false; // (watched again once it's playing)
     },
     onFileEnd: (i, reason) => {
       const c = sess.chans[i];
@@ -5703,6 +5738,9 @@ async function playLive(ids, startId) {
       }
     },
     onState: (st) => {
+      // (For the frozen-picture check: the clock moved, or it's paused on purpose.)
+      if (st.position !== sess.stall.pos || st.paused) { sess.stall.pos = st.position; sess.stall.at = Date.now(); }
+      sess.stall.paused = st.paused;
       // How sharp this copy really is: next time, the sharpest copy goes first.
       const cur = sess.chans[sess.index];
       const usedKey = cur && sess.used.get(cur.id);
@@ -5726,14 +5764,38 @@ async function playLive(ids, startId) {
       if (args[0] === 'tv-overlay-stop') confirmStop(sess, ctl);
     },
     onExit: (error) => {
+      clearInterval(stallTimer);
       closeStreams(sess);
       if (liveSess === sess) liveSess = null;
       stepBack();
       home.webContents.send('live:played', { error });
     },
   });
+  // A frozen picture (the clock hasn't moved for a while, not paused): tune in to the channel again,
+  // which starts it fresh from where it is now. A channel that keeps freezing is left alone.
+  const stallTimer = setInterval(() => {
+    const w = sess.stall;
+    if (!w.armed || w.paused || Date.now() - w.at < LIVE_STALL_MS) return;
+    w.armed = false;
+    const c = sess.chans[sess.index];
+    const now = Date.now();
+    w.retunes = w.retunes.filter((t) => now - t < 120_000);
+    if (w.retunes.length >= 3) {
+      log.warn(`[live] ${c ? c.name : 'the channel'} keeps freezing: left as it is`);
+      ctl.say({ title: `${c ? c.name : 'This channel'} keeps freezing`, sub: 'Try another channel, or come back to it later.' }, 7000);
+      return;
+    }
+    w.retunes.push(now);
+    log.info(`[live] ${c ? c.name : 'the channel'}: the picture froze (${Math.round((now - w.at) / 1000)} s), tuning in again`);
+    ctl.say({ title: c ? c.name : 'The channel', sub: 'The picture froze. Tuning in again…' }, 4000);
+    ctl.command(['playlist-play-index', String(sess.index)]);
+  }, 2000);
   return { ok: true };
 }
+// How long a live picture may stand still before the channel is tuned in again.
+const LIVE_STALL_MS = Number(process.env.SOFA_LIVE_STALL_MS) || 10_000;
+// Speaker settings live TV keeps as they are (anything else plays live TV in stereo; see playLive).
+const LIVE_FIXED_SOUND = ['5.1', '7.1'];
 
 // ---------------------------------------------------------------- startup
 

@@ -182,8 +182,9 @@ function titleLines(title, kind) {
 
 // The top: title (and its second line) on the left, the time and when it ends on the right.
 function topBar(info, k = 1) {
-  const [big, small] = titleLines(info.title, info.kind);
   const fit = (s, fs, max) => { let out = s; while (out.length > 4 && textWidth(out, fs, 700) > max) out = out.slice(0, -2); return out === s ? s : `${out.trimEnd()}…`; };
+  if (info.live) return liveTop(info.live, fit, k);
+  const [big, small] = titleLines(info.title, info.kind);
   const out = [scrimTop(small ? 220 : 190, k)];
   out.push(text(fit(big, 34, 860), { x: 64, y: 58, an: 4, fs: 34, w: 700, font: DISPLAY, a: alpha(0x00, k) }));
   if (small) out.push(text(fit(small, 20, 860), { x: 65, y: 92, an: 4, fs: 20, w: 500, color: C.dim, a: alpha(0x00, k) }));
@@ -193,6 +194,33 @@ function topBar(info, k = 1) {
   if (left > 0 && info.kind !== 'live' && info.kind !== 'station') {
     out.push(text(`Ends at ${timeOfDay(new Date(now.getTime() + left * 1000))}`, { x: 1216, y: 88, an: 6, fs: 17, w: 500, color: C.dim, a: alpha(0x00, k) }));
   }
+  return out.join('\n');
+}
+
+// Live TV's top: the channel number in a pill of the theme's colour, the channel's name, who
+// provides it (The Roku Channel, Plex…), what's on until when, and what's next.
+// live: { number, name, provider, now: { title, sub, stop }, next: { title, start } } (times in ms).
+function liveTop(live, fit, k) {
+  const a = alpha(0x00, k);
+  const out = [scrimTop(250, k)];
+  let x = 64;
+  if (live.number) {
+    const num = String(live.number);
+    const w = Math.max(56, textWidth(num, 22, 700) + 28);
+    out.push(fill(roundRect(x, 40, w, 38, 10), C.accent, alpha(0x10, k)));
+    // (Dark figures on a light theme colour, white on a dark one.)
+    const [b, g, r] = [0, 2, 4].map((i) => parseInt(C.accent.slice(i, i + 2), 16) || 0);
+    const light = 0.299 * r + 0.587 * g + 0.114 * b > 150;
+    out.push(text(num, { x: x + w / 2, y: 59, an: 5, fs: 22, w: 700, color: light ? C.ink : C.white, a, halo: false }));
+    x += w + 16;
+  }
+  out.push(text(fit(live.name || '', 34, 1000 - x), { x, y: 58, an: 4, fs: 34, w: 700, font: DISPLAY, a }));
+  const lines = [];
+  if (live.provider) lines.push([live.provider, C.white]);
+  if (live.now) lines.push([`Now: ${live.now.title}${live.now.sub ? ` · ${live.now.sub}` : ''}${live.now.stop ? `  ·  until ${timeOfDay(new Date(live.now.stop))}` : ''}`, C.dim]);
+  if (live.next) lines.push([`Next: ${live.next.start ? `${timeOfDay(new Date(live.next.start))}  ` : ''}${live.next.title}`, C.faint]);
+  lines.forEach(([t, color], i) => out.push(text(fit(t, 20, 1100), { x: 65, y: 96 + i * 27, an: 4, fs: i ? 18 : 20, w: i ? 500 : 600, color, a })));
+  out.push(text(timeOfDay(new Date()), { x: 1216, y: 58, an: 6, fs: 24, w: 600, a }));
   return out.join('\n');
 }
 

@@ -16,7 +16,9 @@ The **Live** tab gathers channels from:
 - **Recently watched** (among the categories) lists the channels you've tuned in to lately, newest first. ✕ beside a channel takes it off; *Clear all* (at the top of the list) empties it after asking.
 - Categories from your lists run along the top. **B** in the channel list jumps back up to them. Along the categories, ◀ ▶ stop at either end, and **B** goes back to the first category (B there goes to the tabs).
 - **L2 / R2** jump a screenful of channels up or down.
-- While watching: **L1 / R1** flip channels, **Y** shows what's on now and next, and **B** (twice) stops.
+- **Who provides a channel** shows under its name: *The Roku Channel · via FastChannels*, *Plex · via …*, *Pluto TV · via iptv-org*. It's read from the channel's stream address, so channels only Jellyfin gives show their provider once you've tuned in.
+- While watching: **L1 / R1** flip channels, **Y** shows what's on now and next, and **B** (twice) stops. The menu (▲ or Start) and the trigger panel show the channel at the top: its number, its name, who provides it, what's on until when, and what's next.
+- **Ad breaks that froze the picture:** free channels often switch the sound when an ad starts (stereo to 5.1, a different sample rate) just as the stream's clock starts again, and mpv waited forever. Live TV now plays with a fixed sound output (48 kHz; stereo, unless **Speakers** is set to 5.1 or 7.1), which rides over the switch. And if the picture still stands still for 10 seconds, the channel is tuned in again by itself ("The picture froze. Tuning in again…"). A channel that freezes three times in two minutes is left alone, with a note saying so.
 
 ## Tidying up
 

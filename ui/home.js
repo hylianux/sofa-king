@@ -3490,6 +3490,12 @@ function liveProgress() {
   }
 }
 
+// Under a channel's name: who provides it (The Roku Channel, Plex…) and the list it came through.
+function fromLine(c) {
+  const prov = c.providers || [];
+  return prov.length ? `${prov.join(' · ')} · via ${c.sources.join(' · ')}` : c.sources.join(' · ');
+}
+
 function liveRow(c, shown) {
   const now = Date.now();
   const on = c.programmes.find((p) => p.start <= now && p.stop > now);
@@ -3516,7 +3522,7 @@ function liveRow(c, shown) {
   el('span', { class: 'num', textContent: c.number || '' }),
   logo,
   el('span', {}, el('span', { class: 'ch-name' }, document.createTextNode(c.name), ...(c.quality ? [el('em', { class: 'q', textContent: c.quality === 'Full HD' ? 'FHD' : c.quality })] : [])),
-    el('span', { class: 'ch-from', textContent: c.sources.join(' · ') })),
+    el('span', { class: 'ch-from', textContent: fromLine(c) })),
   nowBox,
   el('span', { class: 'next', textContent: next ? `${timeOf(next.start)}  ${next.title}` : '' }));
   ch.addEventListener('focus', () => liveInfo(c));
@@ -3575,7 +3581,7 @@ function liveInfo(c) {
   }
   parts.push(el('h3', { textContent: `${c.number ? `${c.number} · ` : ''}${c.name}` }));
   // Every copy, in the order they're tried.
-  const copies = (c.copies || []).map((x) => `${x.from}${x.quality ? ` (${x.quality})` : ''}`);
+  const copies = (c.copies || []).map((x) => `${x.provider ? `${x.provider} via ` : ''}${x.from}${x.quality ? ` (${x.quality})` : ''}`);
   parts.push(el('p', { class: 'li-from', textContent: copies.length > 1 ? `${copies.length} copies, tried in this order: ${copies.join(', ')}` : `From ${copies[0] || c.sources[0] || ''}` }));
   if (on) {
     parts.push(el('p', { class: 'li-now', textContent: on.title + (on.sub ? ` · ${on.sub}` : '') }));
