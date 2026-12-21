@@ -6,7 +6,7 @@
 
 Stop on a film or series on Home for a couple of seconds and its trailer plays, streamed from YouTube (nothing is downloaded): inside the selected card in the Netflix-like layout, as Netflix does, and in the big picture at the top in PS5 and PS3 XMB. Moving to another card stops it at once, and so does opening its page, the menu, a website or anything that plays. A title without a trailer, or one YouTube won't play, just keeps its picture.
 
-A title's page plays the whole trailer, with sound, as soon as it opens: in a box at the top of the right-hand side, showing the title's picture until the trailer starts and again once it ends. The left side (the title, description and Watch on) doesn't move. Leaving the page stops it.
+A title's page plays the whole trailer, with sound, as soon as it opens: in a box at the top of the right-hand side, showing the title's picture until the trailer starts and again once it ends. The left side (the title, description and Watch on) doesn't move. The right side scrolls under the trailer as you go down it; going back up to its first button brings the trailer back into view. Leaving the page stops it.
 
 **Settings → Interface → Screen** has a switch for each, **Trailers on Home** and **Trailers on a title's page**, with a **With sound** switch under each (off on Home and on for a title's page to start). Trailers on Home start off if Animations is off.
 

@@ -5513,8 +5513,11 @@ for (const box of glideBoxes()) {
       let top = (sec.height + pad * 2 <= r.height ? sec.top : Math.min(t.top, Math.max(sec.top, t.bottom - r.height + pad * 2))) - r.top + side.scrollTop - pad;
       let bottom = (sec.height + pad * 2 <= r.height ? sec.bottom : t.bottom) - r.top + side.scrollTop + pad;
       let target = side.scrollTop;
-      if (section === shown[0]) target = 0;
-      else if (section === shown[shown.length - 1]) target = max;
+      // (First and last count only sections with something to highlight: the trailer at the top has
+      // nothing, so going back up to the first button shows it again.)
+      const stops = shown.filter((x) => x.querySelector('[data-nav]'));
+      if (section === stops[0]) target = 0;
+      else if (section === stops[stops.length - 1]) target = max;
       else if (top < side.scrollTop) target = top;
       else if (bottom > side.scrollTop + side.clientHeight) target = bottom - side.clientHeight;
       target = Math.max(0, Math.min(max, target));

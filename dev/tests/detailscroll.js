@@ -84,6 +84,20 @@ app.whenReady().then(async () => {
     await wait(500);
     check('Up all the way: back at the top', (await js("document.querySelector('#screen-detail .d-side').scrollTop")) < 2, String(await js("document.querySelector('#screen-detail .d-side').scrollTop")));
 
+    // With the trailer showing at the top (owner, December 20, 2026: down the right side and back up,
+    // the trailer stayed out of sight): back up to the first button shows the trailer whole again.
+    await js("$('d-trailer').hidden = false; document.querySelector('#screen-detail .d-side').scrollTop = 0; 0"); await wait(300);
+    at = await where();
+    for (let i = 0; i < 6 && !at.inSide; i++) { key('Right'); await wait(350); at = await where(); }
+    for (let i = 0; i < 8; i++) { key('Down'); await wait(350); }
+    const down = await js("document.querySelector('#screen-detail .d-side').scrollTop");
+    for (let i = 0; i < 40 && (await where()).inSide; i++) { const before = (await where()).text; key('Up'); await wait(300); if ((await where()).text === before) break; }
+    await wait(600);
+    const tr = await js("(() => { const t = $('d-trailer').getBoundingClientRect(); const s = document.querySelector('#screen-detail .d-side').getBoundingClientRect(); return { top: Math.round(t.top - s.top), scroll: document.querySelector('#screen-detail .d-side').scrollTop }; })()");
+    check('with a trailer: down the right side and back up, the trailer shows again', down > 100 && tr.scroll < 2 && tr.top >= 0, `down ${Math.round(down)}px, back ${JSON.stringify(tr)}`);
+    await wc.capturePage().then((img) => fs.writeFileSync(path.join(__dirname, 'out', 'detailscroll-trailer.png'), img.toPNG()));
+    await js("$('d-trailer').hidden = true; 0");
+
     // Scroll down, leave, open a short title: starts at the top, nothing to scroll.
     await js("document.querySelector('#screen-detail .d-side').scrollTop = 800; 0");
     await js('back(); 0'); await wait(500);
