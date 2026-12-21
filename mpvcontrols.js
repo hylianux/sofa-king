@@ -244,17 +244,19 @@ function createControls(opts) {
   }
   function showInfo(page) {
     if (mode !== 'normal') close();
-    const W = 1060; const x0 = (1280 - W) / 2; const inner = W - 96;
+    // (With a QR code: a column on the right for it, the writing beside it.)
+    const QR = page.qr && page.qr.url ? 210 : 0; const QR_COL = QR ? QR + 44 : 0;
+    const W = 1060 + (QR ? 120 : 0); const x0 = (1280 - W) / 2; const inner = W - 96 - QR_COL;
     let fs = 18; let rows; let h;
     // (Smaller writing until it fits the screen.)
     for (; fs >= 13; fs -= 1) {
       rows = [];
       for (const sec of page.sections || []) {
         if (sec.heading) rows.push({ kind: 'head', text: sec.heading, h: fs + 18 });
-        for (const l of sec.lines || []) wrapText(l, fs, 500, inner - 22).forEach((t, i) => rows.push({ kind: 'line', text: t, first: i === 0, h: fs + 8 }));
+        for (const l of sec.lines || []) wrapText(l, fs, 500, (inner - 22) * (QR ? 0.84 : 1)).forEach((t, i) => rows.push({ kind: 'line', text: t, first: i === 0, h: fs + 8 }));
         rows.push({ kind: 'gap', h: 10 });
       }
-      h = 96 + rows.reduce((n, r) => n + r.h, 0) + 56;
+      h = Math.max(96 + rows.reduce((n, r) => n + r.h, 0) + 56, QR ? QR + 200 : 0);
       if (h <= 680) break;
     }
     const y0 = Math.max(20, Math.round((720 - h) / 2));
@@ -268,6 +270,12 @@ function createControls(opts) {
         out.push(text(r.text, { x: x0 + 70, y: y + r.h / 2, an: 4, fs, w: 500, color: C.soft }));
       }
       y += r.h;
+    }
+    if (QR) {
+      const qx = x0 + W - 48 - QR; const qy = y0 + 88;
+      out.push(qrDrawing(page.qr.url, qx, qy, QR));
+      out.push(text(page.qr.label || 'Scan for more', { x: qx + QR / 2, y: qy + QR + 26, an: 5, fs: 15, w: 600, color: C.soft }));
+      out.push(text('Point your phone\'s camera at it', { x: qx + QR / 2, y: qy + QR + 48, an: 5, fs: 13, w: 400, color: C.dim }));
     }
     out.push(hints([[['B'], 'Close']], 640, y0 + h - 30, 1, 22));
     mode = 'info';

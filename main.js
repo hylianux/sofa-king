@@ -5933,35 +5933,34 @@ async function playLive(ids, startId) {
   }, 2000);
   return { ok: true };
 }
-// "Learn more" on a frozen channel's note: why it happens and what tends to fix it. viaServer:
+// "Learn more" on a frozen channel's note: why it happens and what tends to fix it, short enough to
+// read on the TV, with a QR code to the whole write-up (docs/live-tv-freezes.md on GitHub). viaServer:
 // the channel comes through a Jellyfin server (its own copy, or one it gets from elsewhere).
 // LIVE_FIXES_THAT_WORKED: fixes found on the owner's own setup, shown first for Jellyfin channels.
 const LIVE_FIXES_THAT_WORKED = [
   'Ignore DTS switched off on the M3U tuner (December 2026): with it on, Jellyfin\'s copy of free channels stopped at ad breaks.',
 ];
+const LIVE_FREEZE_DOC = 'https://github.com/hylianux/sofa-king/blob/main/docs/live-tv-freezes.md';
 function liveFreezeHelp(viaServer, serverName) {
   const sections = [];
   if (viaServer && LIVE_FIXES_THAT_WORKED.length) sections.push({ heading: 'What fixed it here', lines: LIVE_FIXES_THAT_WORKED });
   sections.push({ heading: 'Why it happens', lines: [
-    'Free channels (Pluto TV, The Roku Channel, Plex, Samsung TV Plus…) cut to ads with a different picture size or sound, and the stream\'s clock starts again. Some players and servers stop right there.',
-    'SOFA King tunes in again when the picture stands still for 10 seconds, and tries another way to get the channel first when there is one. Three freezes in two minutes and it stops trying: pick another channel, or come back later.',
+    'Free channels splice their ads in on their end: the stream\'s clock jumps and its tracks change. Jellyfin\'s live TV copy can\'t follow either, and some players stop there too.',
+    'SOFA King tunes in again when the picture stands still for 10 seconds (another way first, when there is one). Three freezes in two minutes and it stops trying.',
   ] });
   if (viaServer) {
-    sections.push({ heading: `In Jellyfin${serverName ? ` (${serverName})` : ''}: Dashboard → Live TV → Tuner devices → your M3U tuner`, lines: [
-      'Ignore DTS (decoding timestamp): off. Left on, it can make Jellyfin\'s copy stop when an ad break resets the stream\'s clock.',
-      'Read input at native frame rate: try it on.',
-      'Allow fMP4 transcoding container: try it off (plain TS copes better with a mid-stream switch).',
-      'Allow stream sharing: on, so one copy of a channel serves every player.',
-      'Give the tuner an address this TV can reach too (an IP address rather than a name only the server knows, like "dockerhost"). Then SOFA King plays the channel straight from it, with no Jellyfin copy in between to stop at the ads.',
-      '(Option names vary a little between Jellyfin versions.)',
+    sections.push({ heading: 'What fixes it', lines: [
+      'A relay in front of Jellyfin that turns the stream into one steady stream: Threadfin (with its VLC or FFmpeg buffer), Dispatcharr, or your own.',
+      `In Jellyfin${serverName ? ` (${serverName})` : ''}, Dashboard → Live TV → your M3U tuner: Ignore DTS off.`,
+      'Prefer services that hold up through ads: Tubi, Samsung TV Plus and Local Now did well in testing; Plex, Pluto and Vizio didn\'t.',
     ] });
   } else {
     sections.push({ heading: 'Things to try', lines: [
-      'If the channel list comes from FastChannels or Tunarr, check that this TV can reach it (the same network, an address it knows).',
-      'Another copy of the same channel may behave better: Settings → Setup → TV stations sets which source is tried first.',
+      'Another copy of the channel from a service that holds up through ads: Tubi, Samsung TV Plus and Local Now did well in testing; Plex, Pluto and Vizio didn\'t. Settings → Setup → TV stations sets which source is tried first.',
+      'If the channel list comes from FastChannels or Tunarr, check that this TV can reach it.',
     ] });
   }
-  return { title: 'When a live channel freezes', sections };
+  return { title: 'When a live channel freezes', sections, qr: { url: LIVE_FREEZE_DOC, label: 'The full write-up' } };
 }
 // A note about a frozen channel, with "X Learn more" while it shows.
 function liveFreezeNote(sess, ctl, c, note, ms) {
