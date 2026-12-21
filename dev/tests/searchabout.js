@@ -16,6 +16,8 @@ const asked = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, opts) => {
   const u = new URL(String(url));
+  // (Music search runs alongside: the catalogue answers nothing here.)
+  if (/deezer|musicbrainz|itunes|listenbrainz|last\.fm/.test(u.hostname)) return new Response(JSON.stringify({ data: [] }), { headers: { 'content-type': 'application/json' } });
   if (u.hostname !== 'api.themoviedb.org') return realFetch(url, opts);
   const J = (o) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
   const p = u.pathname.replace('/3', '');

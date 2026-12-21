@@ -801,7 +801,7 @@ document.addEventListener('keydown', (e) => {
 function openSearch(opts) {
   // From the Music tab, the same screen searches music (see music.js).
   const music = Boolean(opts && opts.music);
-  if (music !== search.music) { search.music = music; search.query = ''; search.results = []; renderResults([], 'Type to search'); }
+  if (music !== search.music) { search.music = music; search.query = ''; search.results = []; search.parts = null; renderResults([], 'Type to search'); showParts(); }
   $('screen-search').classList.toggle('music', music);
   document.querySelector('#screen-search .credit').textContent = music
     ? 'Music from Deezer and MusicBrainz.' : 'Uses the TMDB API but is not endorsed or certified by TMDB. Music from Deezer and MusicBrainz.';
@@ -828,7 +828,9 @@ function setQuery(q) {
   if (q.trim().length < 2) {
     search.results = [];
     searchSugg.titles = [];
+    search.parts = null;
     renderResults([], 'Type to search');
+    showParts();
     return;
   }
   search.timer = setTimeout(runSearch, 300);
@@ -849,14 +851,19 @@ $('search-mine').addEventListener('click', async () => {
 });
 
 async function runSearch() {
-  if (search.music) return runMusicSearch();
+  if (search.music) { search.parts = null; showParts(); return runMusicSearch(); }
   const q = search.query.trim();
   const seq = ++search.seq;
   // Films and series from TMDB, and your live channels (by name, and what's on them soon).
   const episodes = tv.episodeSearch(q).catch(() => null); // (slower: shown when it arrives)
+  // Each part says it's still looking until it's back (owner: "I'm never sure if my results
+  // returned nothing or if sofa king is still looking").
+  search.parts = { films: 'looking', ...(q.split(/\s+/).length >= 2 ? { episodes: 'looking' } : {}), music: 'looking' };
+  search.nothing = `Nothing found for “${q}”`;
+  startLooking(q);
   const [res, onLive] = await Promise.all([tv.searchPage(q, 1), tv.liveFind(q).catch(() => null)]);
   if (seq !== search.seq || search.person) return; // a newer search (or a person view) took over
-  if (res.error && !(onLive && (onLive.channels.length || onLive.shows.length))) return showMessage(res.error);
+  if (res.error && !(onLive && (onLive.channels.length || onLive.shows.length))) { search.parts = null; showParts(); return showMessage(res.error); }
   let items = res.ok ? res.ok.items : [];
   const about = (res.ok && res.ok.about) || [];
   search.hidden = (res.ok && res.ok.hidden) || 0;
@@ -876,10 +883,20 @@ async function runSearch() {
   search.onLive = onLive;
   search.loadingMore = false;
   const any = items.length || about.length || (onLive && (onLive.channels.length || onLive.shows.length));
-  renderResults(items, any ? labelFor(q) + hiddenText() : search.hidden ? `Nothing on your services for “${q}” · ${search.hidden} hidden` : `Nothing found for “${q}”`, onLive, { about, q });
-  // (Once the list is drawn: episodes go in above the films, music last.)
-  episodes.then((r) => { if (seq === search.seq && !search.person && r && r.ok) addEpisodeShows(r.ok, seq); });
-  addMusicResults(q, seq).catch(() => {});
+  search.nothing = search.hidden ? `Nothing on your services for “${q}” · ${search.hidden} hidden` : `Nothing found for “${q}”`;
+  renderResults(items, any ? labelFor(q) + hiddenText() : search.nothing, onLive, { about, q });
+  partDone('films', any, seq);
+  // (Once the list is drawn: episodes go in above the films, music last, each with stand-in
+  // cards until it's back.)
+  if (search.parts.episodes === 'looking') placeEpisodes([el('h3', { class: 'results-head ep-found busy', textContent: 'Looking for episodes…' }), ...standIns(2, 'ep-found')]);
+  if (search.parts.music === 'looking') $('results').append(el('h3', { class: 'results-head music music-part music-first busy', textContent: 'Looking for music…' }), ...standIns(4, 'music-part'));
+  episodes.then((r) => {
+    if (seq !== search.seq || search.person) return;
+    const shown = r && r.ok ? addEpisodeShows(r.ok, seq) : 0;
+    if (!shown) $('results').querySelectorAll('.ep-found, .ep-found-films').forEach((n) => n.remove());
+    partDone('episodes', shown, seq);
+  });
+  addMusicResults(q, seq).then((n) => partDone('music', n, seq), () => { if (seq === search.seq) $('results').querySelectorAll('.music-part').forEach((n) => n.remove()); partDone('music', 0, seq); });
   searchSugg.titles = items.map((r) => r.title);
   searchSuggestSoon(0);
 }
@@ -971,6 +988,7 @@ function showMessage(code) {
 
 function renderResults(items, label, onLive, { about = [], q = '' } = {}) {
   $('results-message').hidden = true;
+  $('results').classList.remove('stale');
   $('results-label').textContent = label;
   const list = $('results');
   list.replaceChildren();
@@ -1002,7 +1020,7 @@ function renderResults(items, label, onLive, { about = [], q = '' } = {}) {
 function addEpisodeShows(found, seq) {
   const list = $('results');
   const shows = (found || []).filter((f) => f && f.show && f.episodes && f.episodes.length);
-  if (!shows.length || seq !== search.seq) return;
+  if (!shows.length || seq !== search.seq) return 0;
   list.querySelectorAll('.ep-found').forEach((n) => n.remove());
   const nodes = [el('h3', { class: 'results-head ep-found', textContent: `Episodes about “${shows[0].words}”` })];
   for (const f of shows) {
@@ -1013,10 +1031,60 @@ function addEpisodeShows(found, seq) {
     c.onclick = () => openEpisodeMatches(f);
     nodes.push(c);
   }
-  // (Above the films and series; with none, above the About part or the music.)
-  const at = list.querySelector('.results-head.films') || list.querySelector('.card:not(.live-result):not(.music-part)') || list.querySelector('.results-head.about, .results-head.music');
+  placeEpisodes(nodes);
+  return shows.length;
+}
+
+// (Above the films and series; with none, above the About part or the music.)
+function placeEpisodes(nodes) {
+  const list = $('results');
+  // (Films right under the episodes get their own heading, so the two don't run together.)
+  const film = list.querySelector('.card:not(.live-result):not(.music-part):not(.skeleton):not(.ep-found)');
+  if (film && !list.querySelector('.results-head.films')) list.insertBefore(el('h3', { class: 'results-head films ep-found-films', textContent: 'Films and series' }), film);
+  const at = list.querySelector('.results-head.films') || list.querySelector('.results-head.about, .results-head.music');
   for (const n of nodes) list.insertBefore(n, at || null);
-  if (/^Nothing found/.test($('results-label').textContent)) $('results-label').textContent = labelFor(search.query.trim());
+}
+
+// ------------------------------------------------------------ search: still looking
+//
+// A line under the heading with a pill for each part of the search (films and live TV, episodes,
+// music): a spinner while it's looking, a tick once it found something, dimmed when it found
+// nothing. Shimmering stand-in cards hold each part's place until it's back.
+
+const PARTS = { films: ['Films, series and live TV', 'No films, series or channels'], episodes: ['Episodes', 'No episodes'], music: ['Music', 'No music'] };
+const standIns = (n, cls = '') => Array.from({ length: n }, (_, i) => el('div', { class: `card skeleton ${cls}`, ariaHidden: 'true', style: { 'animation-delay': `${i * 60}ms` } },
+  el('span', { class: 'poster' }), el('span', { class: 'skeleton-line', style: { width: `${60 + ((i * 37) % 30)}%` } }), el('span', { class: 'skeleton-line', style: { width: `${35 + ((i * 23) % 25)}%` } })));
+
+function showParts() {
+  const box = $('results-status');
+  const parts = search.parts;
+  box.hidden = !parts || search.music || Boolean(search.person);
+  if (box.hidden) return box.replaceChildren();
+  const cls = { looking: 'busy', found: 'got', none: 'nil' }; // (class names of their own: .found is taken)
+  box.replaceChildren(...Object.entries(parts).map(([id, st]) => el('span', {
+    class: `rs-part ${cls[st]}`, textContent: st === 'none' ? PARTS[id][1] : PARTS[id][0],
+  })));
+  box.classList.toggle('looking', Object.values(parts).includes('looking'));
+}
+
+// A new search: stand-ins when there's nothing on screen yet, else the old results dimmed.
+function startLooking(q) {
+  const list = $('results');
+  $('results-message').hidden = true;
+  $('results-label').textContent = `Looking for “${q}”…`;
+  if (list.querySelector('.card:not(.skeleton)')) list.classList.add('stale');
+  else { list.replaceChildren(...standIns(8)); list.classList.remove('stale'); }
+  showParts();
+}
+
+function partDone(id, found, seq) {
+  if (seq !== search.seq || !search.parts || !(id in search.parts)) return;
+  search.parts[id] = found ? 'found' : 'none';
+  $('results').classList.remove('stale');
+  const q = search.query.trim();
+  const st = Object.values(search.parts);
+  $('results-label').textContent = st.includes('found') ? labelFor(q) + hiddenText() : st.includes('looking') ? `Still looking for “${q}”…` : search.nothing;
+  showParts();
 }
 
 // The episodes that mention it, newest seasons last; choosing one opens the show's page, and its
@@ -1082,6 +1150,8 @@ function resultCard(item) {
 async function openPerson(item, card) {
   search.person = item.id;
   search.personCard = card;
+  showParts();
+  $('results').classList.remove('stale');
   $('results-label').textContent = `Loading ${item.title}…`;
   const res = await tv.person(item.id);
   if (search.person !== item.id) return;

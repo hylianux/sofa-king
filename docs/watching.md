@@ -14,6 +14,8 @@ A title's page plays the whole trailer, with sound, as soon as it opens: in a bo
 
 Results update as you type: films, shows and people. Pick a person to see what else they're in. More results load as you go down the list.
 
+Under the heading, a pill for each part of the search (**Films, series and live TV**, **Episodes**, **Music**) says how it's going: a spinner while it's still looking, a tick once it found something, and *No music* (and so on) when it found nothing. Grey shimmering cards hold each part's place until it's back, the last search's results stay dimmed while a new one looks, and **Nothing found** only shows once every part has finished.
+
 After the titles named after what you typed comes **About “…”**: films and shows about it, such as documentaries about a person. TMDB can't search descriptions, so these come from its topic tags (a tag must hold every word you typed: *ted bundy*, not just *ted*); those whose description mentions it come first, then the most popular. Titles already found by name aren't repeated.
 
 **Only what's on your services** (beside the heading, on to start) leaves out films and series you can't stream on your services, a free one, or your own server; the heading says how many. See [Your streaming services](getting-started.md#your-streaming-services).

@@ -160,7 +160,7 @@ async function runMusicSearch() {
 // Music home still shows music alone.)
 async function addMusicResults(q, seq) {
   const [res, mine] = await Promise.all([tv.musicSearch(q).catch(() => ({})), tv.musicSearchServers(q).catch(() => ({}))]);
-  if (seq !== search.seq || search.music || search.person) return;
+  if (seq !== search.seq || search.music || search.person) return 0;
   const yours = mine.ok || { artists: [], albums: [], songs: [] };
   const cat = res.ok || { artists: [], albums: [], songs: [] };
   const manyServers = new Set(yours.songs.map((x) => x.serverId)).size > 1;
@@ -178,8 +178,8 @@ async function addMusicResults(q, seq) {
     list.append(el('h3', { class: `results-head music music-part${i ? '' : ' music-first'}`, textContent: title }));
     for (const it of items) { const c = musicCard(it, how); c.classList.add('music-part'); c.style.setProperty('--i', String(i++)); list.append(c); }
   }
-  if (i && /^Nothing found/.test($('results-label').textContent)) $('results-label').textContent = `Results for “${q}”`;
   if (i) $('results-message').hidden = true;
+  return i;
 }
 
 // A song found on your servers: it plays at once.
