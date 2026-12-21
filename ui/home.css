@@ -1087,7 +1087,8 @@ body {
   transition: transform 120ms ease, background 120ms ease, color 120ms ease;
   flex: none;
 }
-.more-live { flex: none; min-width: 0; margin-bottom: 1rem; } /* (min-width: else the row grows as wide as all its cards, past the screen, and never scrolls) */
+.more-live { flex: none; min-width: 0; margin-bottom: 1rem; max-height: 22rem; transition: max-height 320ms var(--tv-ease), opacity 220ms ease, margin 320ms var(--tv-ease); }
+.more-live.away { max-height: 0; opacity: 0; margin-bottom: -1.8rem; overflow: hidden; visibility: hidden; transition: max-height 320ms var(--tv-ease), opacity 220ms ease, margin 320ms var(--tv-ease), visibility 0s linear 320ms; } /* (folded away while you're down the films: -1.8rem takes back the grid's gap) */ /* (min-width: else the row grows as wide as all its cards, past the screen, and never scrolls) */
 .more-live .results-head { margin: 0 0 0.5rem; }
 .more-live-row { display: flex; gap: 1rem; overflow-x: auto; scrollbar-width: none; padding: 0.6rem 1rem; margin: -0.6rem -1rem; scroll-padding: 0 1rem; scroll-behavior: smooth; }
 .more-live-row .card { flex: none; width: 13rem; }
@@ -2119,3 +2120,16 @@ body.less-motion .saver-slide.shown .saver-blur, body.less-motion .saver-slide.s
 .results.stale > * { opacity: 0.4; transition: opacity 200ms ease; }
 .results .results-head.busy { color: var(--text-soft); }
 body.less-motion .rs-part.busy::before { border-right-color: var(--accent); opacity: 0.6; }
+
+/* Search: Everything / Video / Music above the results, and the keyboard's punctuation page. */
+.results-bar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin: 0 0 0.9rem; }
+.search-what { margin: 0; }
+.osk .key.symbols { font-size: 0.95rem; text-transform: none; }
+.osk.symbols .key.letter { text-transform: none; }
+
+/* Search: not on your services, and "Search every service". */
+.results .results-note { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 1.2rem; padding: 0.8rem 1.1rem; border-radius: 14px; background: rgba(var(--ink), 0.05); }
+.results .results-note p { margin: 0; color: var(--text-soft); font-size: 1rem; line-height: 1.4; }
+.results .results-note.big { flex-direction: column; align-items: flex-start; padding: 1.4rem 1.5rem; }
+.results .results-note.big p { color: var(--text); font-size: 1.2rem; }
+.results .results-note .pill { flex: none; }

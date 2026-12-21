@@ -518,7 +518,19 @@ async function showMoreLive(genre) {
   if (more.row !== row || !Array.isArray(chans) || !chans.length) return;
   $('more-live-row').replaceChildren(...chans.map((c) => liveCard(c, c.on ? `On now: ${c.on}` : 'Live channel')));
   box.hidden = false;
+  box.classList.remove('away');
 }
+
+// Going down the films and shows, the Live channels row folds away to give them the room, and
+// comes back once you're at the top of them again (owner: "I don't need it static always on the
+// screen"). (Hysteresis, so the fold itself can't flip it back.)
+$('more-grid').addEventListener('scroll', () => {
+  const box = $('more-live');
+  if (box.hidden) return;
+  const top = $('more-grid').scrollTop;
+  if (top > 40 && !box.classList.contains('away')) box.classList.add('away');
+  else if (top <= 8 && box.classList.contains('away')) box.classList.remove('away');
+}, { passive: true });
 
 for (const b of $('more-kind').children) {
   b.addEventListener('click', async () => {
@@ -708,21 +720,53 @@ async function showLibrary(focus) {
 
 // ------------------------------------------------------------ search
 
-const search = { query: '', results: [], timer: null, seq: 0, person: null, personCard: null, music: false };
+const search = { query: '', results: [], timer: null, seq: 0, person: null, personCard: null, music: false, what: 'all' }; // what: all | video | music
 
 const KEYS = [...'abcdefghijklmnopqrstuvwxyz1234567890'];
+// The second page (the &?é key): punctuation for titles like "Rankin/Bass", "M*A*S*H" or "Ocean's
+// Eleven", and accented letters ("Amélie", "Pokémon").
+const SYMBOLS = [...'&\'-.,:!?/()#@+*";_=$%~éèêàâçñüöäøåßô'];
 
 function buildKeyboard() {
   const osk = $('osk');
-  for (const k of KEYS) osk.append(el('button', { class: 'key', nav: true, textContent: k, onclick: () => type(k) }));
+  // (Each letter key types what it shows, so switching pages only changes the labels.)
+  KEYS.forEach((k) => osk.append(el('button', { class: 'key letter', nav: true, textContent: k, onclick: (e) => type(e.currentTarget.textContent) })));
   // (Space and Delete show the button that does them.)
   const badge = (action) => { const k = el('kbd', { class: 'osk-badge' }); k.dataset.badge = action; return k; };
   osk.append(
-    el('button', { class: 'key wider', nav: true, onclick: () => type(' ') }, el('span', { textContent: 'Space' }), badge('playpause')),
+    el('button', { class: 'key wide', nav: true, onclick: () => type(' ') }, el('span', { textContent: 'Space' }), badge('playpause')),
     el('button', { class: 'key wide', nav: true, onclick: () => erase() }, el('span', { textContent: 'Delete' }), badge('delete')),
     el('button', { class: 'key', nav: true, textContent: 'Clear', style: { 'font-size': '0.95rem', 'text-transform': 'none' }, onclick: () => setQuery('') }),
+    el('button', { class: 'key symbols', id: 'osk-symbols', nav: true, textContent: '&?é', onclick: () => keyPage(!osk.classList.contains('symbols')) }),
   );
 }
+
+// Letters and numbers, or punctuation and accents.
+function keyPage(symbols) {
+  const osk = $('osk');
+  osk.classList.toggle('symbols', symbols);
+  const list = symbols ? SYMBOLS : KEYS;
+  osk.querySelectorAll('.key.letter').forEach((k, i) => { k.textContent = list[i]; });
+  $('osk-symbols').textContent = symbols ? 'abc' : '&?é';
+}
+
+// Everything, video only or music only (the choice above the results). From the Music tab it
+// starts on Music; otherwise on the last of Everything / Video you picked.
+function setSearchWhat(what, { rerun = true } = {}) {
+  search.what = what;
+  if (what !== 'music') search.videoWhat = what;
+  const music = what === 'music';
+  if (music !== search.music) { search.music = music; search.results = []; }
+  for (const b of $('search-what').children) b.classList.toggle('chosen', b.dataset.what === what);
+  $('screen-search').classList.toggle('music', music);
+  document.querySelector('#screen-search .credit').textContent = music
+    ? 'Music from Deezer and MusicBrainz.' : what === 'video' ? 'Uses the TMDB API but is not endorsed or certified by TMDB.' : 'Uses the TMDB API but is not endorsed or certified by TMDB. Music from Deezer and MusicBrainz.';
+  if (!rerun) return;
+  search.person = null;
+  if (search.query.trim().length >= 2) runSearch();
+  else { search.parts = null; renderResults([], 'Type to search'); showParts(); }
+}
+for (const b of $('search-what').children) b.addEventListener('click', () => { if (b.dataset.what !== search.what) setSearchWhat(b.dataset.what); });
 
 // The buttons shown on the search keyboard's Space and Delete keys.
 function oskBadges() {
@@ -771,6 +815,10 @@ document.addEventListener('keydown', (e) => {
 // (of those in view).
 function resultsToEnter(key) {
   const box = $('results');
+  // (From the top of the keyboard, the Everything / Video / Music buttons when they're level.)
+  const k0 = key.getBoundingClientRect();
+  const what = $('search-what').querySelector('.chosen');
+  if (what && what.offsetParent) { const w = what.getBoundingClientRect(); if (k0.top < w.bottom && k0.bottom > w.top) return what; }
   const cards = [...box.querySelectorAll(':scope > [data-nav]')].filter((c) => c.offsetParent);
   if (!cards.length) return null;
   const left = Math.min(...cards.map((c) => c.getBoundingClientRect().left));
@@ -801,10 +849,9 @@ document.addEventListener('keydown', (e) => {
 function openSearch(opts) {
   // From the Music tab, the same screen searches music (see music.js).
   const music = Boolean(opts && opts.music);
-  if (music !== search.music) { search.music = music; search.query = ''; search.results = []; search.parts = null; renderResults([], 'Type to search'); showParts(); }
-  $('screen-search').classList.toggle('music', music);
-  document.querySelector('#screen-search .credit').textContent = music
-    ? 'Music from Deezer and MusicBrainz.' : 'Uses the TMDB API but is not endorsed or certified by TMDB. Music from Deezer and MusicBrainz.';
+  if (music !== search.music) { search.query = ''; search.parts = null; renderResults([], 'Type to search'); showParts(); }
+  setSearchWhat(music ? 'music' : search.what === 'music' ? (search.videoWhat || 'all') : search.what, { rerun: false });
+  keyPage(false);
   go('search');
   updateQueryView();
   $('osk').firstElementChild.focus();
@@ -820,6 +867,7 @@ function updateQueryView() {
 }
 
 function setQuery(q) {
+  if (q.trim() !== search.query.trim()) search.everywhere = false; // ("Search every service" is for one search)
   search.query = q;
   search.person = null;
   updateQueryView();
@@ -838,7 +886,7 @@ function setQuery(q) {
 
 const labelFor = (q) => `Results for “${q.trim()}”`;
 // (With "Only what's on your services" on: how many it's leaving out.)
-const hiddenText = () => (search.mine && search.hidden ? ` · ${search.hidden} not on your services hidden` : '');
+const hiddenText = () => (search.everywhere ? ' · on every service' : search.mine && search.hidden ? ` · ${search.hidden} not on your services hidden` : '');
 
 // Only what's on your services (and free ones, and your own servers): on to start, remembered.
 search.mine = true;
@@ -851,27 +899,29 @@ $('search-mine').addEventListener('click', async () => {
 });
 
 async function runSearch() {
-  if (search.music) { search.parts = null; showParts(); return runMusicSearch(); }
+  if (search.music) return runMusicSearch();
   const q = search.query.trim();
   const seq = ++search.seq;
   // Films and series from TMDB, and your live channels (by name, and what's on them soon).
   const episodes = tv.episodeSearch(q).catch(() => null); // (slower: shown when it arrives)
   // Each part says it's still looking until it's back (owner: "I'm never sure if my results
   // returned nothing or if sofa king is still looking").
-  search.parts = { films: 'looking', ...(q.split(/\s+/).length >= 2 ? { episodes: 'looking' } : {}), music: 'looking' };
+  const withMusic = search.what !== 'video';
+  search.parts = { films: 'looking', ...(q.split(/\s+/).length >= 2 ? { episodes: 'looking' } : {}), ...(withMusic ? { music: 'looking' } : {}) };
   search.nothing = `Nothing found for “${q}”`;
   startLooking(q);
-  const [res, onLive] = await Promise.all([tv.searchPage(q, 1), tv.liveFind(q).catch(() => null)]);
+  const [res, onLive] = await Promise.all([tv.searchPage(q, 1, search.everywhere), tv.liveFind(q).catch(() => null)]);
   if (seq !== search.seq || search.person) return; // a newer search (or a person view) took over
   if (res.error && !(onLive && (onLive.channels.length || onLive.shows.length))) { search.parts = null; showParts(); return showMessage(res.error); }
   let items = res.ok ? res.ok.items : [];
   const about = (res.ok && res.ok.about) || [];
+  const studio = (res.ok && res.ok.studio) || null; // (a studio's titles, when what you typed is one's name)
   search.hidden = (res.ok && res.ok.hidden) || 0;
   search.page = 1;
   search.more = Boolean(res.ok && res.ok.more);
   // Everything on the first pages left out by the filter? Look a few pages further.
-  while (!items.length && !about.length && search.more && search.page < 4) {
-    const r = await tv.searchPage(q, search.page + 1);
+  while (!items.length && !about.length && !studio && search.more && search.page < 4) {
+    const r = await tv.searchPage(q, search.page + 1, search.everywhere);
     if (seq !== search.seq || search.person) return;
     if (!r.ok) break;
     search.page += 1;
@@ -882,21 +932,22 @@ async function runSearch() {
   search.results = items;
   search.onLive = onLive;
   search.loadingMore = false;
-  const any = items.length || about.length || (onLive && (onLive.channels.length || onLive.shows.length));
-  search.nothing = search.hidden ? `Nothing on your services for “${q}” · ${search.hidden} hidden` : `Nothing found for “${q}”`;
-  renderResults(items, any ? labelFor(q) + hiddenText() : search.nothing, onLive, { about, q });
+  const any = items.length || about.length || studio || (onLive && (onLive.channels.length || onLive.shows.length));
+  search.nothing = search.hidden ? `Not on any of your services: “${q}”` : `Nothing found for “${q}”`;
+  renderResults(items, any ? labelFor(q) + hiddenText() : search.nothing, onLive, { about, q, studio });
+  everywhereOffer(q, any);
   partDone('films', any, seq);
   // (Once the list is drawn: episodes go in above the films, music last, each with stand-in
   // cards until it's back.)
   if (search.parts.episodes === 'looking') placeEpisodes([el('h3', { class: 'results-head ep-found busy', textContent: 'Looking for episodes…' }), ...standIns(2, 'ep-found')]);
-  if (search.parts.music === 'looking') $('results').append(el('h3', { class: 'results-head music music-part music-first busy', textContent: 'Looking for music…' }), ...standIns(4, 'music-part'));
+  if (withMusic && search.parts.music === 'looking') $('results').append(el('h3', { class: 'results-head music music-part music-first busy', textContent: 'Looking for music…' }), ...standIns(4, 'music-part'));
   episodes.then((r) => {
     if (seq !== search.seq || search.person) return;
     const shown = r && r.ok ? addEpisodeShows(r.ok, seq) : 0;
     if (!shown) $('results').querySelectorAll('.ep-found, .ep-found-films').forEach((n) => n.remove());
     partDone('episodes', shown, seq);
   });
-  addMusicResults(q, seq).then((n) => partDone('music', n, seq), () => { if (seq === search.seq) $('results').querySelectorAll('.music-part').forEach((n) => n.remove()); partDone('music', 0, seq); });
+  if (withMusic) addMusicResults(q, seq).then((n) => partDone('music', n, seq), () => { if (seq === search.seq) $('results').querySelectorAll('.music-part').forEach((n) => n.remove()); partDone('music', 0, seq); });
   searchSugg.titles = items.map((r) => r.title);
   searchSuggestSoon(0);
 }
@@ -907,7 +958,7 @@ async function searchMore() {
   const q = search.query.trim();
   const seq = search.seq;
   search.loadingMore = true;
-  const res = await tv.searchPage(q, search.page + 1);
+  const res = await tv.searchPage(q, search.page + 1, search.everywhere);
   search.loadingMore = false;
   if (seq !== search.seq || search.person || !res.ok) return;
   search.page += 1;
@@ -919,14 +970,14 @@ async function searchMore() {
   const fresh = res.ok.items.filter((it) => !have.has(cardKey(it)));
   search.results = [...search.results, ...fresh];
   // (Above the "About …" part and the music, which stay last.)
-  const aboutHead = list.querySelector('.results-head.about, .results-head.music');
+  const aboutHead = list.querySelector('.results-head.studio, .results-head.about, .results-head.music');
   fresh.forEach((item, i) => { const c = resultCard(item); c.style.setProperty('--i', String(i)); list.insertBefore(c, aboutHead); });
   // (A page with nothing new: try the next one.)
   if (!fresh.length && search.more) searchMore();
 }
 $('results').addEventListener('focusin', (e) => {
   // (Not while in the "About …" part: new ones would go in above it and push it down.)
-  const aboutHead = $('results').querySelector('.results-head.about, .results-head.music');
+  const aboutHead = $('results').querySelector('.results-head.studio, .results-head.about, .results-head.music');
   if (aboutHead && (aboutHead.compareDocumentPosition(e.target) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
   const cards = [...$('results').querySelectorAll(':scope > .card')].filter((c) => !aboutHead || (c.compareDocumentPosition(aboutHead) & Node.DOCUMENT_POSITION_FOLLOWING));
   if (cards.length - cards.indexOf(e.target) <= 12) searchMore();
@@ -986,7 +1037,7 @@ function showMessage(code) {
   $('results-message').hidden = false;
 }
 
-function renderResults(items, label, onLive, { about = [], q = '' } = {}) {
+function renderResults(items, label, onLive, { about = [], q = '', studio = null } = {}) {
   $('results-message').hidden = true;
   $('results').classList.remove('stale');
   $('results-label').textContent = label;
@@ -1006,8 +1057,13 @@ function renderResults(items, label, onLive, { about = [], q = '' } = {}) {
     list.append(el('h3', { class: 'results-head', textContent: 'On your live channels' }));
     for (const p of shows) { const n = liveCard(p, `${p.name} · ${whenOn(p)}`, p.title); n.style.setProperty('--i', String(i++)); list.append(n); }
   }
-  if ((heads || about.length) && items.length) list.append(el('h3', { class: 'results-head films', textContent: 'Films and series' }));
+  if ((heads || about.length || studio) && items.length) list.append(el('h3', { class: 'results-head films', textContent: 'Films and series' }));
   items.forEach((item) => { const c = resultCard(item); c.style.setProperty('--i', String(i++)); list.append(c); });
+  // A studio by name ("rankin bass"): its films and shows, after those named after what you typed.
+  if (studio && studio.items.length) {
+    list.append(el('h3', { class: 'results-head studio', textContent: `From ${studio.name}` }));
+    studio.items.forEach((item) => { const c = resultCard(item); c.style.setProperty('--i', String(i++)); list.append(c); });
+  }
   // Titles about what you typed (its description or TMDB's keywords), after those named after it.
   if (about.length) {
     list.append(el('h3', { class: 'results-head about', textContent: `About “${q.trim()}”` }));
@@ -1041,8 +1097,33 @@ function placeEpisodes(nodes) {
   // (Films right under the episodes get their own heading, so the two don't run together.)
   const film = list.querySelector('.card:not(.live-result):not(.music-part):not(.skeleton):not(.ep-found)');
   if (film && !list.querySelector('.results-head.films')) list.insertBefore(el('h3', { class: 'results-head films ep-found-films', textContent: 'Films and series' }), film);
-  const at = list.querySelector('.results-head.films') || list.querySelector('.results-head.about, .results-head.music');
+  const at = list.querySelector('.results-head.films') || list.querySelector('.results-head.studio, .results-head.about, .results-head.music');
   for (const n of nodes) list.insertBefore(n, at || null);
+}
+
+// With "Only what's on your services" on: when it left titles out, say so plainly and offer this
+// one search on every service (owner: "say for sure it's not found on my services, and … try again
+// on all services"). Nothing left: a box at the top of the results; some left: a line at the end
+// of the films. Searching everywhere: a way back.
+function everywhereOffer(q, any) {
+  const list = $('results');
+  list.querySelectorAll('.everywhere').forEach((n) => n.remove());
+  const again = (everywhere) => { search.everywhere = everywhere; runSearch().then(() => list.querySelector('.everywhere [data-nav], .card')?.focus()); };
+  if (search.everywhere) {
+    list.prepend(el('div', { class: 'everywhere results-note' },
+      el('p', { textContent: `Searching every service for “${q}”, not just yours.` }),
+      el('button', { class: 'pill', nav: true, textContent: 'Only my services', onclick: () => again(false) })));
+    return;
+  }
+  if (!search.mine || !search.hidden) return;
+  const n = search.hidden;
+  const box = el('div', { class: `everywhere results-note${any ? '' : ' big'}` },
+    el('p', { textContent: any
+      ? `${n} more ${n === 1 ? 'title isn’t' : 'titles aren’t'} on your services.`
+      : `Not on any of your services. TMDB found ${n} ${n === 1 ? 'title' : 'titles'} for “${q}”, but none stream on the services you have, a free one, or your own servers.` }),
+    el('button', { class: 'pill', nav: true, textContent: 'Search every service', onclick: () => again(true) }));
+  if (any) list.insertBefore(box, list.querySelector('.results-head.studio, .results-head.about, .results-head.music, .ep-found'));
+  else list.prepend(box);
 }
 
 // ------------------------------------------------------------ search: still looking
@@ -1051,14 +1132,14 @@ function placeEpisodes(nodes) {
 // music): a spinner while it's looking, a tick once it found something, dimmed when it found
 // nothing. Shimmering stand-in cards hold each part's place until it's back.
 
-const PARTS = { films: ['Films, series and live TV', 'No films, series or channels'], episodes: ['Episodes', 'No episodes'], music: ['Music', 'No music'] };
+const PARTS = { films: ['Films, series and live TV', 'No films, series or channels'], episodes: ['Episodes', 'No episodes'], music: ['Music', 'No music'], servers: ['Your servers', 'Nothing on your servers'], catalogue: ['Music catalogue', 'Nothing in the catalogue'] };
 const standIns = (n, cls = '') => Array.from({ length: n }, (_, i) => el('div', { class: `card skeleton ${cls}`, ariaHidden: 'true', style: { 'animation-delay': `${i * 60}ms` } },
   el('span', { class: 'poster' }), el('span', { class: 'skeleton-line', style: { width: `${60 + ((i * 37) % 30)}%` } }), el('span', { class: 'skeleton-line', style: { width: `${35 + ((i * 23) % 25)}%` } })));
 
 function showParts() {
   const box = $('results-status');
   const parts = search.parts;
-  box.hidden = !parts || search.music || Boolean(search.person);
+  box.hidden = !parts || Boolean(search.person);
   if (box.hidden) return box.replaceChildren();
   const cls = { looking: 'busy', found: 'got', none: 'nil' }; // (class names of their own: .found is taken)
   box.replaceChildren(...Object.entries(parts).map(([id, st]) => el('span', {
@@ -1182,7 +1263,7 @@ document.addEventListener('keydown', async (e) => {
   }
   if (screen !== 'search' || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.key === 'Backspace') { e.preventDefault(); erase(); }
-  else if (e.key.length === 1 && /[\p{L}\p{N} '&:.,!?-]/u.test(e.key)) { e.preventDefault(); type(e.key.toLowerCase()); }
+  else if (e.key.length === 1 && !/\p{C}/u.test(e.key)) { e.preventDefault(); type(e.key.toLowerCase()); }
 });
 
 // ------------------------------------------------------------ detail
@@ -1457,6 +1538,20 @@ function renderNext(item) {
   }, document.createTextNode(`S${item.season}E${item.episode} · ${item.name}`), el('small', { textContent: where })));
 }
 
+// The chosen season kept in view along its row (owner: with L1 / R1 from the episode list, the
+// chosen one went off the side): from where the row was, glided so it sits in the middle when it
+// can. (Rebuilding the buttons puts the row back at the start, hence wasAt.)
+function seasonInView(wasAt = 0) {
+  const box = $('ep-seasons');
+  const chosen = box.querySelector('.chosen');
+  box.scrollLeft = wasAt;
+  if (!chosen) return;
+  const max = box.scrollWidth - box.clientWidth;
+  if (max <= 0) return;
+  const target = Math.max(0, Math.min(max, chosen.offsetLeft - box.offsetLeft - (box.clientWidth - chosen.offsetWidth) / 2));
+  box.scrollTo({ left: target, behavior: lessMotion() ? 'instant' : 'smooth' });
+}
+
 // L1 / R1 on the episodes screen: previous / next season, wherever you are on the screen.
 async function stepSeason(dir) {
   const i = eps.seasons.findIndex((s) => s.id === eps.seasonId);
@@ -1474,10 +1569,12 @@ async function showSeason(seasonId, highlightId) {
   if (!seasonId) { $('ep-list').replaceChildren(); return; }
   eps.seasonId = seasonId;
   const seasonsBox = $('ep-seasons');
+  const wasAt = seasonsBox.scrollLeft;
   seasonsBox.replaceChildren(...eps.seasons.map((s) => el('button', {
     class: `pill${s.id === seasonId ? ' chosen' : ''}`, nav: true, textContent: s.name,
     onclick: () => showSeason(s.id).then(() => seasonsBox.querySelector('.chosen')?.focus()),
   })));
+  seasonInView(wasAt);
   const r = await tv.jfEpisodes(eps.serverId, eps.seriesId, seasonId);
   if (eps.seasonId !== seasonId) return;
   const list = $('ep-list');
@@ -1630,13 +1727,57 @@ function toTop() {
     ($('ef-top').firstElementChild || $('ef-list').firstElementChild)?.focus();
     return true;
   }
-  return false;
+  // Anywhere else with a long list (owner: "Put that everywhere"): Home's rows go back to the
+  // first row; any other scrolled list (a genre's films, the library, search results, Settings, a
+  // title's right side, artist pages…) goes back to its first item. Not while typing.
+  if (!at || at === document.body || typingHere(at)) return false;
+  if (screen === 'home' && view === 'home' && $('rows').contains(at)) {
+    const rows = cardsRows();
+    const cur = at.closest('.row');
+    if (!cur || !rows[0] || cur === rows[0]) return false;
+    switchRow(cur, rows[0]); // (as Down and Up do, so each layout moves its own way)
+    return true;
+  }
+  const box = scrollBoxOf(at);
+  if (!box || box.scrollTop < 4) return false;
+  const first = [...box.querySelectorAll('[data-nav]')].find((n) => !n.hidden && n.offsetParent && !n.disabled);
+  if (!first || first === at) return false;
+  box.scrollTo({ top: 0, ...instant });
+  first.focus({ preventScroll: true });
+  box.scrollTo({ top: 0, ...instant });
+  return true;
+}
+
+// The box that scrolls around a highlighted item (the nearest one that's scrolled or can scroll).
+function scrollBoxOf(n) {
+  for (let x = n.parentElement; x && x !== document.body; x = x.parentElement) {
+    if (x.scrollHeight <= x.clientHeight + 4) continue;
+    if (/(auto|scroll)/.test(getComputedStyle(x).overflowY)) return x;
+  }
+  return null;
+}
+// (Y is a space there.)
+const typingHere = (n) => screen === 'ask' || Boolean(n.closest('#osk, #osk-sugg, input, textarea, [contenteditable="true"], .kb'));
+// Whether Y would take you somewhere from here (for the "Y Back to top" hint on Home).
+function topFrom(n) {
+  if (screen !== 'home' || !n || typingHere(n)) return false;
+  if ($('live-list').contains(n)) return true;
+  if (view === 'home' && $('rows').contains(n)) { const r = n.closest('.row'); return Boolean(r && r !== cardsRows()[0]); }
+  const box = scrollBoxOf(n);
+  return Boolean(box && box.scrollTop >= 4);
 }
 document.addEventListener('keydown', (e) => {
   if (e.key !== ' ' || e.ctrlKey || e.altKey || e.metaKey) return;
   if (toTop()) { e.preventDefault(); e.stopPropagation(); if (window.tvSound) window.tvSound('move'); }
+  // (Already at the top: Y on a title does nothing, rather than "clicking" it open.)
+  else if (document.activeElement && document.activeElement.closest('.card') && !typingHere(document.activeElement)) e.preventDefault();
 }, true);
-document.addEventListener('focusin', (e) => hintWhen($('hint-top'), screen === 'home' && $('live-list').contains(e.target)));
+document.addEventListener('focusin', (e) => hintWhen($('hint-top'), topFrom(e.target)));
+let topHintFrame = 0; // (and once a list has glided, since that's when it counts as scrolled)
+document.addEventListener('scroll', () => {
+  if (topHintFrame || screen !== 'home') return;
+  topHintFrame = requestAnimationFrame(() => { topHintFrame = 0; hintWhen($('hint-top'), topFrom(document.activeElement)); });
+}, { capture: true, passive: true });
 
 async function renderOnAir(title, seq) {
   const found = await tv.liveOnAir(title);

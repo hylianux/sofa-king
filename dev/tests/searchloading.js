@@ -109,9 +109,16 @@ app.whenReady().then(async () => {
     await js("setQuery('cruise'); 0"); await wait(2000);
     s = await state();
     check('one word: no episodes pill', s.pills.length === 2 && !s.pills.some((p) => /Episodes/.test(p)), s.pills.join(', '));
-    await js("back(); openSearch({ music: true }); setQuery('cruise'); 0"); await wait(2000);
+    // The Music side's search: its own two parts, your servers and the catalogue.
+    Object.assign(slow, { music: 3000 });
+    await js("back(); openSearch({ music: true }); setQuery('cruise band'); 0"); await wait(1600);
     s = await state();
-    check('music side\'s search: no pills', !s.shown, JSON.stringify(s.pills));
+    check('Music side: pills for your servers and the catalogue; the slow catalogue still looking', s.shown && /^(looking|none):(Your servers|Nothing on your servers)$/.test(s.pills[0]) && s.pills[1] === 'looking:Music catalogue', s.pills.join(', '));
+    check('…with "Looking in the music catalogue…" holding its place', s.heads.includes('Looking in the music catalogue…') && s.standIns >= 4, s.heads.join(' | '));
+    await shot('6-music');
+    for (let i = 0; i < 30 && (await state()).pills.some((p) => p.startsWith('looking')); i++) await wait(250);
+    await wait(300); s = await state();
+    check('…then the catalogue ticked, its artists shown, no stand-ins left', s.pills[1] === 'found:Music catalogue' && s.heads.includes('Artists') && s.standIns === 0 && /^Results for/.test(s.label), `${s.pills.join(', ')} / ${s.heads.join(' | ')} / ${s.label}`);
   } catch (err) { check('test ran', false, err.stack); }
   app.exit(0);
 });

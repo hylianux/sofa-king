@@ -95,7 +95,7 @@ if (location.protocol === 'file:') {
 
     // search (home page)
     search: (query) => ipcRenderer.invoke('tmdb:search', String(query)),
-    searchPage: (query, page) => ipcRenderer.invoke('tmdb:search-page', String(query), Number(page) || 1),
+    searchPage: (query, page, everywhere) => ipcRenderer.invoke('tmdb:search-page', String(query), Number(page) || 1, everywhere === true),
     episodeSearch: (query) => ipcRenderer.invoke('tmdb:episode-search', String(query)),
     titleQr: (kind, id, imdbId) => ipcRenderer.invoke('tmdb:qr', String(kind), String(id), imdbId ? String(imdbId) : ''),
     person: (id) => ipcRenderer.invoke('tmdb:person', Number(id)),
@@ -148,7 +148,7 @@ if (location.protocol === 'file:') {
     setSelect: (what) => ipcRenderer.invoke('ui:set-select', what === 'side' ? 'side' : 'search'),
     onSelectPressed: (fn) => ipcRenderer.on('select:pressed', (_e, what) => fn(what)),
     setDrawSize: (size) => ipcRenderer.invoke('ui:set-draw-size', size && { w: Number(size.w), h: Number(size.h) }),
-    setSaver: (patch) => ipcRenderer.invoke('ui:set-saver', { ...(patch && 'on' in patch ? { on: Boolean(patch.on) } : {}), ...(patch && 'minutes' in patch ? { minutes: Number(patch.minutes) } : {}) }),
+    setSaver: (patch) => ipcRenderer.invoke('ui:set-saver', { ...(patch && 'on' in patch ? { on: Boolean(patch.on) } : {}), ...(patch && 'minutes' in patch ? { minutes: Number(patch.minutes) } : {}), ...(patch && 'what' in patch ? { what: String(patch.what) } : {}) }),
     saverFront: () => ipcRenderer.invoke('saver:front'),
     saverPictures: () => ipcRenderer.invoke('saver:pictures'),
     onMotion: listen('motion'),

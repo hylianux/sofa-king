@@ -25,6 +25,7 @@ globalThis.fetch = async (url, opts) => {
   // Title pages: 21 is on Hulu, Netflix, Disney+ and free on Tubi; 22 only on Hulu.
   const pv = (list) => list.map((n) => ({ provider_name: n }));
   if (p === '/movie/21') return J({ id: 21, title: 'Everywhere Film', release_date: '2001-01-01', runtime: 90, vote_count: 0, 'watch/providers': { results: { US: { flatrate: pv(['Hulu', 'Netflix', 'Disney Plus']), free: pv(['Tubi TV']) } } } });
+  if (p === '/search/multi' && u.searchParams.get('query') === 'hulu') return J({ page: 1, total_pages: 1, results: [{ media_type: 'movie', id: 22, title: 'Hulu Film', release_date: '2001-01-01', vote_count: 9 }] });
   if (p === '/search/multi') return J({ page: 1, total_pages: 1, results: [{ media_type: 'movie', id: 21, title: 'Everywhere Film', release_date: '2001-01-01', vote_count: 9 }, { media_type: 'movie', id: 22, title: 'Hulu Film', release_date: '2001-01-01', vote_count: 9 }, { media_type: 'person', id: 5, name: 'Film Person', known_for: [] }] });
   if (p === '/movie/21/watch/providers') return J({ results: { US: { flatrate: pv(['Hulu', 'Netflix']) } } });
   if (p === '/movie/22/watch/providers') return J({ results: { US: { flatrate: pv(['Hulu']) } } });
@@ -104,15 +105,30 @@ app.whenReady().then(async () => {
     check('...Hulu-only film left out, Netflix film and the person kept', rs.some((t) => /Everywhere/.test(t)) && rs.some((t) => /Person/.test(t)) && !rs.some((t) => /Hulu Film/.test(t)), rs.join(' | '));
     check('...and it says one is hidden', /1 not on your services hidden/.test(await js("document.getElementById('results-label').textContent")), await js("document.getElementById('results-label').textContent"));
     fs.writeFileSync(path.join(__dirname, 'out', 'myservices-search.png'), (await wc.capturePage()).toPNG());
+    // Some left out: a line saying so, with "Search every service" (owner, December 21).
+    check('some left out: says so, with Search every service', await js("(() => { const n = document.querySelector('#results .everywhere'); return !!n && /1 more title isn’t on your services/.test(n.textContent) && /Search every service/.test(n.textContent); })()"), await js("document.querySelector('#results .everywhere')?.textContent || 'none'"));
+    // Nothing left: says for sure, and the button searches every service just this once.
+    await js("setQuery('hulu'); 0"); await wait(1800);
+    check('nothing on yours: says for sure it isn\'t on any of your services', await js("/Not on any of your services/.test(document.querySelector('#results .everywhere.big')?.textContent || '') && !/Nothing found/.test(document.getElementById('results-label').textContent)"), await js("document.getElementById('results').textContent.slice(0, 200)"));
+    fs.writeFileSync(path.join(__dirname, 'out', 'myservices-notmine.png'), (await wc.capturePage()).toPNG());
+    await js("document.querySelector('#results .everywhere .pill').focus(); 0");
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Return' }); wc.sendInputEvent({ type: 'char', keyCode: '\r' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Return' }); await wait(1800);
+    rs = await results();
+    check('Search every service: the Hulu film shows, the switch still on', rs.some((t) => /Hulu Film/.test(t)) && await js("document.getElementById('search-mine').classList.contains('on')") && /every service/.test(await js("document.getElementById('results-label').textContent")), rs.join(' | '));
+    check('...with a way back to only yours', await js("/Only my services/.test(document.querySelector('#results .everywhere')?.textContent || '')"));
+    await js("setQuery('film'); 0"); await wait(1800);
+    check('a new search: back to only yours', !(await results()).some((t) => /Hulu Film/.test(t)), (await results()).join(' | '));
     await js("document.getElementById('search-mine').click(); 0"); await wait(1500);
     rs = await results();
     check('switched off: the Hulu film shows, nothing hidden', rs.some((t) => /Hulu Film/.test(t)) && !/hidden/.test(await js("document.getElementById('results-label').textContent")), rs.join(' | '));
     check('...remembered', JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8')).searchMine === false);
     await js("document.getElementById('search-mine').click(); 0"); await wait(1500);
-    // The controller reaches it: Up from the first result.
+    // The controller reaches it: Up from the first result to the bar above (Everything / Video /
+    // Music), then Right along it.
     await js("document.querySelector('#results .card').focus(); 0");
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Up' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Up' }); await wait(300);
-    check('Up from the first result reaches the switch', (await js('document.activeElement.id')) === 'search-mine', await js('document.activeElement.id'));
+    for (let i = 0; i < 4 && (await js('document.activeElement.id')) !== 'search-mine'; i++) { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Right' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Right' }); await wait(300); }
+    check('Up from the first result, then Right, reaches the switch', (await js('document.activeElement.id')) === 'search-mine', await js('document.activeElement.id'));
     await js("go('home'); 0"); await wait(300);
     // The wizard: step 2.
     await js('startWizard(); 0'); await wait(800);

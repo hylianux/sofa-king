@@ -46,16 +46,24 @@
 
   async function pictures() {
     if (list.length && Date.now() - listAt < PICTURES_FOR) return list;
-    const r = await tv.saverPictures().catch(() => null);
-    let got = (r && r.ok) || [];
-    if (!got.length) {
-      // No music: what Home's rows show (their wide pictures where there are any).
+    const what = opts.what || 'both';
+    // Album covers from your music servers…
+    const r = what === 'video' ? null : await tv.saverPictures().catch(() => null);
+    const music = ((r && r.ok) || []).sort(() => Math.random() - 0.5);
+    // …and films and shows: what Home's rows show (their wide pictures where there are any).
+    const homePics = () => {
       const seen = new Set();
-      got = [...document.querySelectorAll('#screen-home .card')].map((c) => c.tvItem).filter(Boolean)
+      return [...document.querySelectorAll('#screen-home .card')].map((c) => c.tvItem).filter(Boolean)
         .filter((it) => (it.backdrop || it.image) && it.title && !seen.has(it.title) && seen.add(it.title))
-        .map((it) => ({ picture: it.backdrop ? `${IMG}w1280${it.backdrop}` : `${IMG}w780${it.image}`, title: it.title, sub: it.year ? String(it.year) : '' }));
-    }
-    list = got.sort(() => Math.random() - 0.5);
+        .map((it) => ({ picture: it.backdrop ? `${IMG}w1280${it.backdrop}` : /^(https?|jfimg):/.test(it.image) ? it.image : `${IMG}w780${it.image}`, title: it.title, sub: it.year ? String(it.year) : '' }))
+        .sort(() => Math.random() - 0.5);
+    };
+    const video = what === 'music' ? [] : homePics();
+    // Taken in turn, so neither crowds the other out. (Music only with no music server: Home's
+    // pictures anyway, as before.)
+    const got = [];
+    for (let i = 0; i < Math.max(music.length, video.length); i++) { if (video[i]) got.push(video[i]); if (music[i]) got.push(music[i]); }
+    list = got.length || what !== 'music' ? got : homePics();
     listAt = Date.now();
     at = 0;
     return list;
@@ -137,6 +145,7 @@
     $('s-saver').classList.toggle('on', opts.on);
     $('s-saver-more').hidden = !opts.on;
     for (const b of $('s-saver-wait').children) b.classList.toggle('chosen', Number(b.dataset.minutes) === opts.minutes);
+    for (const b of $('s-saver-what').children) b.classList.toggle('chosen', b.dataset.what === (opts.what || 'both'));
     if (!opts.on) hide();
   }
   tv.settings().then(render);
@@ -144,6 +153,10 @@
   $('s-saver-wait').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-minutes]');
     if (b) render(await tv.setSaver({ minutes: Number(b.dataset.minutes) }));
+  });
+  $('s-saver-what').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-what]');
+    if (b) { list = []; render(await tv.setSaver({ what: b.dataset.what })); }
   });
   $('s-saver-try').addEventListener('click', () => { list = []; show(); });
 

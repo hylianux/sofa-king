@@ -118,41 +118,75 @@ $('open-music-search').addEventListener('click', () => openSearch({ music: true 
 async function runMusicSearch() {
   const q = search.query.trim();
   const seq = ++search.seq;
-  const [res, mine] = await Promise.all([tv.musicSearch(q), tv.musicSearchServers(q)]);
-  if (seq !== search.seq || !search.music) return;
-  $('results-message').hidden = true;
-  const yours = mine.ok || { artists: [], albums: [], songs: [] };
-  const yourTotal = yours.artists.length + yours.albums.length + yours.songs.length;
-  if (res.error && !yourTotal) {
-    $('results').replaceChildren();
-    $('results-label').textContent = 'Search';
-    $('results-message-text').textContent = res.error === 'unreachable' ? 'The music catalogue isn\'t answering. Check your internet connection.' : ERRORS.failed;
-    $('results-setup').hidden = true;
-    $('results-message').hidden = false;
-    return;
-  }
-  const { artists, albums, songs } = res.ok || { artists: [], albums: [], songs: [] };
-  const total = artists.length + albums.length + songs.length + yourTotal;
-  $('results-label').textContent = total ? `Results for “${q}”` : `Nothing found for “${q}”`;
+  // Your servers and the catalogue each draw as they come back, with a pill each saying whether
+  // it's still looking (as on the Video side).
+  search.parts = { servers: 'looking', catalogue: 'looking' };
+  search.hidden = 0; // (the Video side's count of hidden titles doesn't apply)
+  search.nothing = `Nothing found for “${q}”`;
+  startLooking(q);
   const list = $('results');
-  list.replaceChildren();
-  list.scrollTop = 0;
-  let i = 0;
-  const manyServers = new Set(yours.songs.map((x) => x.serverId)).size > 1;
-  const groups = [
-    ['Songs on your servers', yours.songs, { onServers: true, server: manyServers }],
-    ['Albums on your servers', yours.albums, { onServers: true }],
-    ['Artists on your servers', yours.artists, { onServers: true }],
-    ['Artists', artists], ['Albums', albums], ['Songs', songs],
-  ];
-  for (const [title, items, how] of groups) {
-    if (!items.length) continue;
-    list.append(el('h3', { class: 'results-head', textContent: title }));
-    for (const it of items) { const c = musicCard(it, how); c.style.setProperty('--i', String(i++)); list.append(c); }
-  }
-  // Their names for the suggestions above the keys.
-  searchSugg.titles = [...new Set([...yours.songs.map((x) => x.title), ...yours.artists.map((a) => a.name), ...artists.map((a) => a.name), ...albums.map((a) => a.title), ...songs.map((x) => x.title)])];
-  searchSuggestSoon(0);
+  const got = { servers: null, catalogue: null };
+  let cleared = false;
+  const draw = (id, groups) => {
+    if (!cleared) { // (the first part back: stand-ins for the other in its place)
+      cleared = true;
+      list.replaceChildren();
+      list.scrollTop = 0;
+      const other = id === 'servers' ? 'catalogue' : 'servers';
+      if (search.parts[other] === 'looking') {
+        list.append(el('h3', { class: `results-head busy mus-${other}`, textContent: other === 'servers' ? 'Looking on your servers…' : 'Looking in the music catalogue…' }), ...standIns(4, `mus-${other}`));
+      }
+    }
+    list.querySelectorAll(`.mus-${id}`).forEach((n) => n.remove());
+    const nodes = [];
+    let i = 0;
+    for (const [title, items, how] of groups) {
+      if (!items.length) continue;
+      nodes.push(el('h3', { class: `results-head mus-${id}`, textContent: title }));
+      for (const it of items) { const c = musicCard(it, how); c.classList.add(`mus-${id}`); c.style.setProperty('--i', String(i++)); nodes.push(c); }
+    }
+    // (Your servers first, the catalogue after.)
+    const at = id === 'servers' ? list.querySelector('.mus-catalogue') : null;
+    for (const n of nodes) list.insertBefore(n, at);
+    return i;
+  };
+  const finish = () => {
+    if (got.servers === null || got.catalogue === null) return;
+    const yours = got.servers; const cat = got.catalogue.ok || { artists: [], albums: [], songs: [] };
+    if (got.catalogue.error && !(yours.artists.length + yours.albums.length + yours.songs.length)) {
+      search.parts = null; showParts();
+      list.replaceChildren();
+      $('results-label').textContent = 'Search';
+      $('results-message-text').textContent = got.catalogue.error === 'unreachable' ? 'The music catalogue isn\'t answering. Check your internet connection.' : ERRORS.failed;
+      $('results-setup').hidden = true;
+      $('results-message').hidden = false;
+      return;
+    }
+    // Their names for the suggestions above the keys.
+    searchSugg.titles = [...new Set([...yours.songs.map((x) => x.title), ...yours.artists.map((a) => a.name), ...cat.artists.map((a) => a.name), ...cat.albums.map((a) => a.title), ...cat.songs.map((x) => x.title)])];
+    searchSuggestSoon(0);
+  };
+  tv.musicSearchServers(q).catch(() => ({})).then((mine) => {
+    if (seq !== search.seq || !search.music) return;
+    const yours = mine.ok || { artists: [], albums: [], songs: [] };
+    got.servers = yours;
+    const manyServers = new Set(yours.songs.map((x) => x.serverId)).size > 1;
+    const n = draw('servers', [
+      ['Songs on your servers', yours.songs, { onServers: true, server: manyServers }],
+      ['Albums on your servers', yours.albums, { onServers: true }],
+      ['Artists on your servers', yours.artists, { onServers: true }],
+    ]);
+    partDone('servers', n, seq);
+    finish();
+  });
+  tv.musicSearch(q).catch(() => ({ error: 'failed' })).then((res) => {
+    if (seq !== search.seq || !search.music) return;
+    got.catalogue = res || {};
+    const { artists, albums, songs } = res.ok || { artists: [], albums: [], songs: [] };
+    const n = draw('catalogue', [['Artists', artists], ['Albums', albums], ['Songs', songs]]);
+    partDone('catalogue', n, seq);
+    finish();
+  });
 }
 
 // Music in the main search (films, series and live TV): your servers' songs, albums and artists,

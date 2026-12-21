@@ -125,10 +125,28 @@ app.whenReady().then(async () => {
     await key('Down');
     s = await state();
     check('woken, the highlight still on Show it now', !s.shown && s.focus === 's-saver-try', s.focus);
+    // Films and shows too (owner, December 21: "why does the screensaver only show music?").
+    // (A Home card given a picture from the pretend server, so nothing is fetched from TMDB.)
+    await js("(() => { const c = document.querySelector('#rows .card'); c.tvItem = { ...c.tvItem, title: 'A Film With A Picture', year: 2001, backdrop: null, image: 'jfimg://srv-basement/Items/al-2/Images/Primary' }; })(); 0");
+    await js("document.querySelector('#s-saver-what [data-what=\"video\"]').click(); 0"); await wait(500);
+    await wait(600); check('Shows: Films and shows is saved', JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8')).saver.what === 'video', JSON.stringify(JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8')).saver));
+    await js("document.getElementById('s-saver-try').focus(); 0"); await key('Enter'); await wait(1500);
+    s = await state();
+    check('Films and shows: a film\'s picture and name', s.shown && s.title === 'A Film With A Picture' && s.sub === '2001', JSON.stringify(s));
+    await key('Down');
+    await js("document.querySelector('#s-saver-what [data-what=\"both\"]').click(); 0"); await wait(500);
+    await js("document.getElementById('s-saver-try').focus(); 0"); await key('Enter');
+    const both = new Set();
+    for (let i = 0; i < 4; i++) { await wait(3100); both.add((await state()).title); }
+    check('Films, shows and music: both, taken in turn', both.has('A Film With A Picture') && [...both].some((t) => TITLES.includes(t)), [...both].join(', '));
+    await key('Down');
+    const logText = () => { try { return fs.readdirSync(path.join(UD, 'logs')).map((f) => fs.readFileSync(path.join(UD, 'logs', f), 'utf8')).join(''); } catch { return ''; } };
+    check('on SOFA King\'s screens it stands in for the system\'s screen saver', /\[saver\] standing in for the system's screen saver/.test(logText()));
     await js("document.getElementById('s-saver').click(); 0"); await wait(500);
     check('Off: its choices hide', await js("document.getElementById('s-saver-more').hidden"));
     await js('back(); 0'); await js('back(); 0'); await wait(14000);
     check('Off: it doesn\'t come up', !(await state()).shown);
+    check('Off: the system\'s screen saver is back', /\[saver\] the system's screen saver is back/.test(fs.readdirSync(path.join(UD, 'logs')).map((f) => fs.readFileSync(path.join(UD, 'logs', f), 'utf8')).join('')));
     check('Off is saved', JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8')).saver.on === false);
   } catch (err) { check('no error', false, err.stack); }
   app.exit(0);

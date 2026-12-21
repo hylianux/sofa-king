@@ -40,7 +40,7 @@ globalThis.fetch = async (url, opts) => {
     const known = { 'slow tv': 11, fireplace: 12 };
     return J({ results: known[q] ? [{ id: known[q], name: q }] : [{ id: 99, name: `${q} and more` }] });
   }
-  if (p.startsWith('/discover/')) { discovers.push(`${p} ${u.searchParams.get('with_keywords') || u.searchParams.get('with_genres') || ''}`); return J({ page: 1, total_pages: 1, results: [{ id: 500 + discovers.length, title: 'A Calm Film', release_date: '2020-01-01', poster_path: null }] }); }
+  if (p.startsWith('/discover/')) { discovers.push(`${p} ${u.searchParams.get('with_keywords') || u.searchParams.get('with_genres') || ''}`); return J({ page: 1, total_pages: 1, results: Array.from({ length: 20 }, (_, i) => ({ id: 500 + discovers.length * 100 + i, title: `Calm Film ${discovers.length}-${i + 1}`, name: `Calm Show ${i + 1}`, release_date: '2020-01-01', poster_path: null, popularity: 50 - i })) }); }
   return J({ results: [], genres: [], page: 1, total_pages: 1 });
 };
 require('./mockjf').start();
@@ -77,6 +77,20 @@ app.whenReady().then(async () => {
     check('Left comes back to the first', at.name === 'Fireplace 1' && at.scroll < 5, JSON.stringify(at));
     await key('Down');
     check('Down goes to the films', await js("$('more-grid').contains(document.activeElement)"), JSON.stringify(await where()));
+    // Down the films: the Live channels row folds away; back at their top, it's back.
+    const fold = () => js("({ away: $('more-live').classList.contains('away'), h: Math.round($('more-live').getBoundingClientRect().height), gridTop: Math.round($('more-grid').getBoundingClientRect().top), scroll: Math.round($('more-grid').scrollTop) })");
+    const top0 = (await fold()).gridTop;
+    for (let i = 0; i < 4; i++) await key('Down');
+    await wait(600);
+    let f = await fold();
+    check('down the films: the Live channels row folds away and the films get the room', f.away && f.h < 4 && f.gridTop < top0 - 100, `${JSON.stringify(f)} (films started at ${top0})`);
+    await wait(1000); fs.writeFileSync(path.join(__dirname, 'out', 'genrelive-away.png'), (await wc.capturePage()).toPNG());
+    for (let i = 0; i < 4; i++) await key('Up');
+    await wait(600);
+    f = await fold();
+    check('back at the top of the films: the row is back', !f.away && f.h > 100, JSON.stringify(f));
+    await key('Up');
+    check('…and Up goes into it', (await where()).inRow, JSON.stringify(await where()));
   } catch (err) { check('test ran', false, err.stack); }
   app.exit(0);
 });

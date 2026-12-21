@@ -131,6 +131,17 @@ app.whenReady().then(async () => {
     await js("(() => { const r = document.querySelectorAll('#ep-list .ep-row'); r[r.length - 1].focus(); })(); 0"); await wait(200);
     await space();
     check('Y in an episode list: back to the season buttons', await js("document.getElementById('ep-seasons').contains(document.activeElement)"), await js("document.activeElement.className + ' ' + document.activeElement.textContent"));
+    // Many seasons: L1 / R1 from the episode list keep the chosen season in view (owner, December 21).
+    await js("eps.seasons = [...eps.seasons, ...Array.from({ length: 22 }, (_, i) => ({ id: `fake-${i + 3}`, name: `Season ${i + 3}` }))]; showSeason(eps.seasons[0].id); 0"); await wait(800);
+    await js("document.querySelector('#ep-list .ep-row')?.focus(); 0");
+    for (let i = 0; i < 18; i++) { await js('stepSeason(1); 0'); await wait(120); }
+    await wait(900);
+    const sv = await js("(() => { const box = $('ep-seasons'); const c = box.querySelector('.chosen'); const b = box.getBoundingClientRect(); const r = c.getBoundingClientRect(); return { name: c.textContent, left: Math.round(r.left), right: Math.round(r.right), boxL: Math.round(b.left), boxR: Math.round(Math.min(b.right, innerWidth)), scroll: Math.round(box.scrollLeft) }; })()");
+    check('many seasons: R1 from the episode list keeps the chosen season on screen', sv.name === 'Season 19' && sv.left >= sv.boxL - 2 && sv.right <= sv.boxR + 2 && sv.scroll > 0, JSON.stringify(sv));
+    fs.writeFileSync(path.join(__dirname, 'out', 'browse2-seasons.png'), (await wc.capturePage()).toPNG());
+    for (let i = 0; i < 18; i++) { await js('stepSeason(-1); 0'); await wait(120); }
+    await wait(900);
+    check('…and L1 back to the first, the row back at its start', (await js("$('ep-seasons').querySelector('.chosen').textContent")) === 'Season 1' && (await js("$('ep-seasons').scrollLeft")) < 2, String(await js("$('ep-seasons').scrollLeft")));
     await js('back(); 0'); await wait(400);
     await js("episodeHint = { tmdbId: 1, season: 1, episode: 3, name: 'In Perpetuity', at: Date.now() }; openEpisodes({ serverId: 'srv-living-room', serverName: 'Living Room', itemId: 'series-sev', name: 'Severance' }); 0"); await wait(1500);
     check('coming from "Episodes about": opens at that episode', /In Perpetuity/.test(await js('document.activeElement.textContent')), await js('document.activeElement.textContent'));

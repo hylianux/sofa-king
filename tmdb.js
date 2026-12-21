@@ -87,13 +87,48 @@ function createTmdb({ getKey, getRegion, services, stores = [], getMine = () => 
   // One page of results (TMDB gives 20 at a time): { items, more }.
   // The first page also brings `about`: titles about what you typed rather than named after it.
   async function searchPage(query, page = 1) {
-    const [json, about] = await Promise.all([
+    const [json, about, studio] = await Promise.all([
       get('/search/multi', { query, include_adult: 'false', language: 'en-US', page: String(page) }),
       page === 1 ? aboutSearch(query).catch(() => []) : [],
+      page === 1 ? studioSearch(query).catch(() => null) : null,
     ]);
     const items = json.results.map((r) => card(r)).filter(Boolean);
     const named = new Set(items.map((c) => `${c.kind}:${c.id}`));
-    return { items, about: about.filter((c) => !named.has(`${c.kind}:${c.id}`)), more: page < Math.min(json.total_pages || 1, 25) };
+    const fresh = (c) => !named.has(`${c.kind}:${c.id}`);
+    const out = { items, about: about.filter(fresh), more: page < Math.min(json.total_pages || 1, 25) };
+    if (studio) {
+      studio.items = studio.items.filter(fresh);
+      const inStudio = new Set(studio.items.map((c) => `${c.kind}:${c.id}`));
+      out.about = out.about.filter((c) => !inStudio.has(`${c.kind}:${c.id}`));
+      if (studio.items.length) out.studio = studio;
+    }
+    return out;
+  }
+
+  // A studio or company by name ("rankin bass"): TMDB's title search doesn't look at who made
+  // things, so the companies whose name is what you typed (give or take "Productions" and the
+  // like), and their films and shows, most popular first. Only an exact name counts, so ordinary
+  // searches don't pick up some company that happens to share a word.
+  const STUDIO_WORDS = /\b(productions?|pictures|studios?|entertainment|films?|animation|animated|company|co|inc|ltd|llc|television|tv|media|group|corporation|corp|the)\b/g;
+  const studioCore = (s) => plain(s).replace(STUDIO_WORDS, ' ').replace(/\s+/g, ' ').trim();
+  async function studioSearch(query) {
+    const want = studioCore(query);
+    if (want.length < 3) return null;
+    const found = ((await get('/search/company', { query, page: '1' })).results || []).filter((c) => studioCore(c.name) === want).slice(0, 4);
+    if (!found.length) return null;
+    const ids = found.map((c) => c.id).join('|');
+    const pages = await Promise.all(['movie', 'tv'].flatMap((k) => [1, 2].map((p) =>
+      get(`/discover/${k}`, { ...base, with_companies: ids, sort_by: 'popularity.desc', 'vote_count.gte': '3', page: String(p) })
+        .then((j) => (j.results || []).map((r) => ({ ...r, media_type: k }))).catch(() => []))));
+    const seen = new Set();
+    const items = pages.flat().sort((a, b) => (b.popularity || 0) - (a.popularity || 0)).map((r) => card(r)).filter((c) => {
+      if (!c || seen.has(`${c.kind}:${c.id}`)) return false;
+      seen.add(`${c.kind}:${c.id}`);
+      return true;
+    }).slice(0, 60);
+    // (Its short name: "Rankin/Bass Productions" → "Rankin/Bass".)
+    const name = found[0].name.replace(/[,.]?\s+(Productions?|Pictures|Studios?|Entertainment|Films?|Animation|Company|Inc\.?|Ltd\.?|LLC)\b.*$/i, '') || found[0].name;
+    return { name, items };
   }
 
   // Titles about it: TMDB can't search descriptions, but it tags titles with keywords ("ted bundy",

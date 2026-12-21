@@ -279,11 +279,18 @@
     </div>
 
     <div class="results-pane">
-      <div class="results-top">
-        <p class="eyebrow" id="results-label">Type to search</p>
+      <div class="results-bar">
+        <div class="segmented search-what" id="search-what">
+          <button class="pill chosen" data-nav data-what="all">Everything</button>
+          <button class="pill" data-nav data-what="video">Video</button>
+          <button class="pill" data-nav data-what="music">Music</button>
+        </div>
         <button class="pill toggle search-mine on" data-nav id="search-mine">
           <span>Only what's on your services</span><span class="switch" aria-hidden="true"></span>
         </button>
+      </div>
+      <div class="results-top">
+        <p class="eyebrow" id="results-label">Type to search</p>
       </div>
       <div class="results-status" id="results-status" aria-live="polite" hidden></div>
       <div class="results" id="results"></div>
@@ -682,9 +689,15 @@
           <button class="pill" data-nav data-minutes="30">30</button>
           <button class="pill" data-nav data-minutes="60">60</button>
         </div>
+        <p class="sub-label">Shows</p>
+        <div class="segmented" id="s-saver-what">
+          <button class="pill" data-nav data-what="both">Films, shows and music</button>
+          <button class="pill" data-nav data-what="video">Films and shows</button>
+          <button class="pill" data-nav data-what="music">Music</button>
+        </div>
         <div class="actions"><button class="pill" data-nav id="s-saver-try">Show it now</button></div>
       </div>
-      <p class="fine">After a while with nothing pressed on the app's own screens, album covers from your music servers, one after another, with the album and artist along the bottom (with no music server, the pictures from Home's rows). Any button wakes it, and that press does nothing else. Never over a website, a film or music.</p>
+      <p class="fine">After a while with nothing pressed on the app's own screens: pictures of films and shows (from Home's rows and your servers' Jump back in) and album covers from your music servers, one after another, with the name along the bottom. Any button wakes it, and that press does nothing else. Never over a website, a film or music. While it's on, it stands in for Steam's dimming and screen saver on SOFA King's own screens (in Steam's Game Mode, with the Decky plugin or Settings → Advanced → Dimming fixes).</p>
 
       <p class="sub-label" data-group="Updates">New versions of SOFA King, from its page on GitHub.</p>
       <div class="status" id="up-status"></div>

@@ -18,11 +18,17 @@ Under the heading, a pill for each part of the search (**Films, series and live 
 
 After the titles named after what you typed comes **About “…”**: films and shows about it, such as documentaries about a person. TMDB can't search descriptions, so these come from its topic tags (a tag must hold every word you typed: *ted bundy*, not just *ted*); those whose description mentions it come first, then the most popular. Titles already found by name aren't repeated.
 
-**Only what's on your services** (beside the heading, on to start) leaves out films and series you can't stream on your services, a free one, or your own server; the heading says how many. See [Your streaming services](getting-started.md#your-streaming-services).
+**Only what's on your services** (top right, beside Everything / Video / Music; on to start) leaves out films and series you can't stream on your services, a free one, or your own server; the heading says how many. See [Your streaming services](getting-started.md#your-streaming-services). When it left titles out, the results say so plainly: with nothing left, **Not on any of your services** and how many titles TMDB found; with some left, a line after the films. Either way, **Search every service** shows that one search without the filter (the switch stays on for your next search), and **Only my services** goes back.
 
 **Episodes about …:** type a show and something that happens in it (*simpsons cruise*) and the show comes up first, saying how many of its episodes are about the rest; choose it for those episodes (ones with the word in their title first), and an episode for the show's page, which says which episode it was. If the show's on your server, its episode list opens at that episode. It needs at least two words, one naming the show.
 
-**Music** comes last in the same results: songs, albums and artists on your servers, then a few from the music catalogue. (Search from the Music side shows music only.)
+**Music** comes last in the same results: songs, albums and artists on your servers, then a few from the music catalogue.
+
+**Everything / Video / Music**, above the results, narrows the search: Video leaves the music out, Music searches music alone (with its own pills: *Your servers* and *Music catalogue*). From the Music tab it starts on Music; otherwise on whichever of Everything and Video you used last.
+
+**A studio by name** (*rankin bass*, *rankin/bass*): its films and shows come under **From Rankin/Bass**, most popular first, after the titles named after what you typed. TMDB's title search doesn't look at who made things, so this is how the classics show up; it needs the studio's whole name (*rankin* alone isn't enough). With **Only what's on your services** on, its titles you can't stream are left out like the rest.
+
+**Punctuation and accents:** the **&?é** key at the bottom right of the keyboard swaps the letters for punctuation (& ' - . , : ! ? / ( ) # @ + * and more) and accented letters (é è à ç ñ ü ø…); **abc** goes back. A keyboard types any of them straight away.
 
 **Select** opens this search from anywhere.
 

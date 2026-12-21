@@ -746,7 +746,10 @@ function cleanTrailers(m) {
 const SAVER_MINUTES = [2, 5, 10, 15, 30, 60];
 function cleanSaver(v) {
   const s = v && typeof v === 'object' ? v : {};
-  return { on: s.on !== false, minutes: SAVER_MINUTES.includes(s.minutes) ? s.minutes : 10 };
+  return {
+    on: s.on !== false, minutes: SAVER_MINUTES.includes(s.minutes) ? s.minutes : 10,
+    what: ['both', 'music', 'video'].includes(s.what) ? s.what : 'both', // album covers, film and show pictures, or both
+  };
 }
 const DRAW_LIMITS = { w: [640, 7680], h: [360, 4320] };
 function cleanDrawSize(v) {
@@ -1701,7 +1704,11 @@ async function titleQrs(kind, id, imdbId) {
 tmdbHandler('tmdb:qr', (kind, id, imdbId) => titleQrs(String(kind), String(id), imdbId ? String(imdbId) : null));
 // Episodes about it ("simpsons cruise"): the show, with its episodes that mention the rest.
 tmdbHandler('tmdb:episode-search', async (query) => tmdb.episodeSearch(String(query).slice(0, 100)));
-tmdbHandler('tmdb:search-page', async (query, page) => searchMineBoth(await tmdb.searchPage(String(query).slice(0, 100), Math.max(1, Math.min(25, Number(page) || 1)))));
+// (everywhere: this one search on every service, from "Search every service" when nothing was on yours.)
+tmdbHandler('tmdb:search-page', async (query, page, everywhere) => {
+  const res = await tmdb.searchPage(String(query).slice(0, 100), Math.max(1, Math.min(25, Number(page) || 1)));
+  return everywhere === true ? res : searchMineBoth(res);
+});
 tmdbHandler('tmdb:person', (id) => tmdb.person(Number(id)));
 tmdbHandler('tmdb:more-like', (kind, id) => tmdb.moreLike(String(kind), Number(id)));
 tmdbHandler('tmdb:details', async (kind, id) => {
@@ -2227,11 +2234,16 @@ async function searchMine(res) {
 }
 // (Search's two lists, by name and about it, filtered together.)
 async function searchMineBoth(res) {
-  if (!res || !Array.isArray(res.about) || !res.about.length) return searchMine(res);
-  const n = res.items.length;
-  const all = await searchMine({ ...res, items: [...res.items.map((it) => ({ ...it, part: 'named' })), ...res.about.map((it) => ({ ...it, part: 'about' }))] });
-  if (!all.hidden && all.items.length === n + res.about.length) return res;
-  return { ...res, items: all.items.filter((it) => it.part === 'named'), about: all.items.filter((it) => it.part === 'about'), hidden: all.hidden };
+  const studio = (res && res.studio && res.studio.items) || [];
+  if (!res || ((!Array.isArray(res.about) || !res.about.length) && !studio.length)) return searchMine(res);
+  const about = res.about || [];
+  const n = res.items.length + about.length + studio.length;
+  const all = await searchMine({ ...res, items: [...res.items.map((it) => ({ ...it, part: 'named' })), ...about.map((it) => ({ ...it, part: 'about' })), ...studio.map((it) => ({ ...it, part: 'studio' }))] });
+  if (!all.hidden && all.items.length === n) return res;
+  const out = { ...res, items: all.items.filter((it) => it.part === 'named'), about: all.items.filter((it) => it.part === 'about'), hidden: all.hidden };
+  const kept = all.items.filter((it) => it.part === 'studio');
+  if (kept.length) out.studio = { ...res.studio, items: kept }; else delete out.studio;
+  return out;
 }
 ipcMain.handle('ui:set-select', (event, what) => {
   if (!fromHome(event)) return null;
@@ -3342,10 +3354,25 @@ let padlessMpv = null;
 // "don't dim" request desktops honour (mpv sends its own there too). Steam's Game Mode has nothing
 // that listens for it, unless the DeckyInhibitScreenSaver plugin is installed. Lifted while paused.
 let awakeId = null;
-function keepAwake(on) {
+// The screen stays awake for any of a few reasons: a picture playing in mpv, or the screen saver
+// standing in for Steam's (see below).
+const awakeWhy = new Set();
+function awakeFor(why, on) {
+  if (on) awakeWhy.add(why); else awakeWhy.delete(why);
+  on = awakeWhy.size > 0;
   if (on && awakeId == null) { awakeId = powerSaveBlocker.start('prevent-display-sleep'); gamescopeWatching(true); }
   else if (!on && awakeId != null) { powerSaveBlocker.stop(awakeId); awakeId = null; gamescopeWatching(false); }
 }
+const keepAwake = (on) => awakeFor('playing', on);
+// With SOFA King's screen saver on, it takes the place of Steam's dimming and screen saver while
+// SOFA King's own screens are in front (owner: Steam's came up instead of ours in Game Mode):
+// the screen is kept awake as for a film, so Steam's idle timer doesn't run out first. In Game Mode
+// that's heard through the Decky plugin, or Settings → Advanced's dimming fix. Over a website or
+// another app, Steam's own timers apply as before.
+setInterval(() => {
+  const ours = Boolean(CONFIG.saver && CONFIG.saver.on && home && activeView() === home && !externalApp);
+  if (ours !== awakeWhy.has('saver')) { awakeFor('saver', ours); log.info(`[saver] ${ours ? 'standing in for the system\'s screen saver' : 'the system\'s screen saver is back'}`); }
+}, 5000);
 // ---- Settings → Advanced → Steam's Game Mode (only in Steam's Game Mode, only while a picture plays)
 const WEB_SIZES = [0, 720, 900, 1080];
 function cleanGamescope(saved) {
