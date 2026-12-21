@@ -172,6 +172,6 @@ app.whenReady().then(async () => {
     check('the server\'s copy freezing: tried the other way', /NBC: the picture froze \(\d+ s\), trying it the other way/.test(lt3), (lt3.match(/\[live\] NBC[^\n]*/g) || []).slice(-3).join(' / '));
     await ask(['quit']); await wait(1500);
   } catch (err) { check('no error', false, err.stack); }
-  try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* none */ }
+  require('./quiet').killMpv();
   app.exit(0);
 });

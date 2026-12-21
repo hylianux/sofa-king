@@ -69,6 +69,6 @@ app.whenReady().then(async () => {
     await tap(B); await wait(2500);
     check('B: stopped', !sock() || (await ask(['get_property', 'pause'])) === null, await js('screen'));
   } catch (err) { check('no error', false, err.stack); }
-  try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* none */ }
+  require('./quiet').killMpv();
   app.exit(0);
 });

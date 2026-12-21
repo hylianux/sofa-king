@@ -70,7 +70,7 @@ const nd1 = pretend(asked1, streamed1); const nd2 = pretend(asked2, streamed2);
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 30000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await wait(200); } return false; };
-const stopMpv = async () => { try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* already gone */ } await wait(1500); };
+const stopMpv = async () => { require('./quiet').killMpv(); await wait(1500); };
 
 require(path.join(__dirname, '..', '..', 'main.js'));
 app.whenReady().then(async () => {

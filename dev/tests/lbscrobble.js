@@ -69,7 +69,7 @@ require(path.join(__dirname, '..', '..', 'main.js'));
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, ms = 30000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await fn()) return true; await wait(300); } return false; };
 const sent = (type) => lb.filter((c) => c.path === '/1/submit-listens' && c.body.listen_type === type);
-const stopMpv = async () => { try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* already gone */ } await wait(1500); };
+const stopMpv = async () => { require('./quiet').killMpv(); await wait(1500); };
 
 app.whenReady().then(async () => {
   try {
@@ -149,6 +149,6 @@ app.whenReady().then(async () => {
     check('the token never in the log', !log.toLowerCase().includes(TOKEN));
     check('the log says what happened', /\[listenbrainz\] connected/.test(log) && /\[listenbrainz\] \/submit-listens -> 200/.test(log));
   } catch (err) { check('no error', false, err.stack); }
-  try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* none */ }
+  require('./quiet').killMpv();
   app.exit(0);
 });

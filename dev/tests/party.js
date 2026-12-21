@@ -70,7 +70,7 @@ const ask = (cmd) => new Promise((resolve) => {
   s.on('data', (d) => { buf += d; for (const l of buf.split('\n')) { try { const m = JSON.parse(l); if (m.request_id === 7) { s.end(); resolve(m.data); } } catch { /* partial */ } } });
   s.on('error', () => resolve(null)); setTimeout(() => { s.destroy(); resolve(null); }, 3000);
 });
-const stopMpv = async () => { try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* already gone */ } await wait(1000); };
+const stopMpv = async () => { require('./quiet').killMpv(); await wait(1000); };
 
 require(path.join(__dirname, '..', '..', 'main.js'));
 app.whenReady().then(async () => {

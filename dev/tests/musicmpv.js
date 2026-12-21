@@ -62,7 +62,7 @@ const ask = (cmd) => new Promise((resolve) => {
   s.on('error', () => resolve(null)); setTimeout(() => { s.destroy(); resolve(null); }, 3000);
 });
 const A = 0; const B = 1; const UP = 12; const DOWN = 13; const LEFT = 14; const RIGHT = 15;
-const stopMpv = async () => { try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* already gone */ } await wait(1500); };
+const stopMpv = async () => { require('./quiet').killMpv(); await wait(1500); };
 const cfg = () => JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8'));
 
 app.whenReady().then(async () => {

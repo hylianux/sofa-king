@@ -65,6 +65,6 @@ app.whenReady().then(async () => {
     const p3 = await pos(); await tap(Y); await wait(800); const p4 = await pos();
     check('after the intro: Y alone doesn\'t jump', p4 - p3 < 3, `${p3.toFixed(1)} → ${p4.toFixed(1)}`);
   } catch (err) { check('no error', false, err.stack); }
-  try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* none */ }
+  require('./quiet').killMpv();
   app.exit(0);
 });

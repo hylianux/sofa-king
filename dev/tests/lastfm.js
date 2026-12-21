@@ -147,7 +147,7 @@ app.whenReady().then(async () => {
     say('scrobbled:', sc.map((c) => `${c.p.artist} – ${c.p.track} (${c.p.duration}s) signed ${c.signed} ${c.how}, started ${Number(c.p.timestamp) - t0 >= 9 ? 'after the first song' : `${Number(c.p.timestamp) - t0}s in (wrong?)`}`).join(' / '));
     await until(() => js("screen !== 'player'"), 10000);
     await wait(2000);
-    try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* already gone */ }
+    require('./quiet').killMpv();
     await wait(1500);
 
     // An older-style server (only reads the address).
@@ -165,13 +165,13 @@ app.whenReady().then(async () => {
     let n = lf.length;
     await js(`tv.musicPlay('${sid}', 'al-1', 0)`); await wait(5000);
     say('playing from the switched-off server, sent:', lf.length - n);
-    try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* already gone */ }
+    require('./quiet').killMpv();
     await wait(1500);
     n = lf.length;
     say('play from the older server:', JSON.stringify(await js(`tv.musicPlay('${sid2}', 'al-9', 0)`)));
     await until(() => lf.length > n, 15000);
     say('sent for it:', lf.slice(n).map((c) => `${c.method} ${c.p.artist} – ${c.p.track}`).join(' / '), '| it streamed:', oldSeen.includes('GET stream'));
-    try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* already gone */ }
+    require('./quiet').killMpv();
     await wait(1500);
 
     // Scrobbling off: nothing is sent.
@@ -180,7 +180,7 @@ app.whenReady().then(async () => {
     await js(`tv.musicPlay('${sid}', 'al-1', 0)`);
     await wait(5000);
     say('scrobbling off, sent while playing:', lf.length - before);
-    try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* already gone */ }
+    require('./quiet').killMpv();
     await wait(1500);
 
     // Signing out.
@@ -211,7 +211,7 @@ app.whenReady().then(async () => {
     say('secret in the log:', log.includes(SECRET) ? 'YES (bad)' : 'no', '| session in the log:', log.includes(SK) ? 'YES (bad)' : 'no', '| key in the log:', log.includes(KEY) ? 'YES (bad)' : 'no');
     say('log lines:', log.split('\n').filter((l) => /\[lastfm\]/.test(l)).map((l) => l.replace(/^\S+\s+\w+\s+/, '')).slice(-6).join('\n  '));
   } catch (err) { say('ERROR', err.stack); }
-  try { execFileSync('pkill', ['-f', '[t]v-overlay-input.conf']); } catch { /* none */ }
+  require('./quiet').killMpv();
   app.exit(0);
 });
 app.on('web-contents-created', (e, w) => w.on('console-message', (event) => { const m = event.message || ''; if (/error|refused|Uncaught/i.test(m)) say('page says:', m.slice(0, 300), `(${String(event.sourceId || '').split('/').pop()}:${event.lineNumber})`); }));

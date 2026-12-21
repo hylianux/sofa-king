@@ -176,7 +176,7 @@ app.whenReady().then(async () => {
     await wait(3000);
     const mpv2 = fs.readFileSync(path.join(UD, 'logs', 'sofa-king.log'), 'utf8').split('\n').filter((l) => /\[mpv\] starting/.test(l)).pop() || '';
     say('mpv got for radio:', mpv2.split(' ').filter((a) => /^https?:/.test(a)).join(' ').slice(0, 200), '| header option:', /http-header-fields/.test(mpv2) ? 'yes (bad)' : 'none');
-    require('child_process').execSync('pkill -f "[t]v-overlay-input.conf" || true');
+    require("./quiet").killMpv();
     await wait(1500);
     await js("go('home'); musicState.loaded = false; setView('music')"); await wait(400);
     await until(() => js("Boolean(document.querySelector('[data-shelf=\"radio\"] .station'))"), 20000);
@@ -201,7 +201,7 @@ app.whenReady().then(async () => {
     await wait(2500);
     const mpv3 = fs.readFileSync(path.join(UD, 'logs', 'sofa-king.log'), 'utf8').split('\n').filter((l) => /\[mpv\] starting/.test(l)).pop() || '';
     say('mpv got for the playlist:', mpv3.split(' ').filter((a) => /^https?:/.test(a)).join(' ').replace(/\/[0-9a-f]{32}\//g, '/<secret>/'));
-    require('child_process').execSync('pkill -f "[t]v-overlay-input.conf" || true');
+    require("./quiet").killMpv();
     await wait(1500);
     say('songs from a page are refused:', JSON.stringify(await js("tv.musicPlaySongs([{ serverId: 'sub-x', id: 'made-up' }], 0)")));
     say('wrong last.fm key:', JSON.stringify(await js("tv.setAnyKey('lastfm', '0123456789abcdef0123456789abcdef')")), '| not a key:', JSON.stringify(await js("tv.setAnyKey('lastfm', 'hello')")));

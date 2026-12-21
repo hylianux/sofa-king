@@ -27,3 +27,13 @@ if (process.env.SOFA_TEST_SOUND !== '1') {
   fs.writeFileSync(path.join(dir, 'mpv.conf'), 'ao=null\n');
   process.env.MPV_HOME = dir;
 }
+
+// Tests keep mpv's files to themselves (owner, December 20, 2026: a test closed the mpv they were
+// watching). mpv's control file, socket, log and covers go in out/runtime instead of the shared
+// folder your own SOFA King uses, and killMpv() closes only an mpv started from there. (A short
+// folder of its own for each run, in the temp folder: mpv's socket can't have a long path.)
+const runtime = fs.mkdtempSync(path.join(require('os').tmpdir(), 'sofa-test-'));
+process.env.XDG_RUNTIME_DIR = runtime;
+process.on('exit', () => { try { fs.rmSync(runtime, { recursive: true, force: true }); } catch { /* fine */ } });
+const MPV_MARK = path.join(runtime, 'tv-overlay-input.conf').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+module.exports.killMpv = () => { try { require('child_process').execFileSync('pkill', ['-f', MPV_MARK]); } catch { /* none running */ } };
