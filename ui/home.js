@@ -43,7 +43,7 @@ const ERRORS = {
 const screens = {
   home: $('screen-home'), search: $('screen-search'), detail: $('screen-detail'),
   settings: $('screen-settings'), ask: $('screen-ask'),
-  qr: $('screen-qr'), sure: $('screen-sure'), episodes: $('screen-episodes'), choose: $('screen-choose'), update: $('screen-update'), slots: $('screen-slots'), more: $('screen-more'), setup: $('screen-setup'), allgenres: $('screen-allgenres'), iptv: $('screen-iptv'),
+  qr: $('screen-qr'), sure: $('screen-sure'), episodes: $('screen-episodes'), epfound: $('screen-epfound'), choose: $('screen-choose'), update: $('screen-update'), slots: $('screen-slots'), more: $('screen-more'), setup: $('screen-setup'), allgenres: $('screen-allgenres'), iptv: $('screen-iptv'),
 };
 let screen = 'home';
 const trail = []; // { screen, focus } to step back through
@@ -499,10 +499,25 @@ async function openMore(row, { eyebrow = 'More like this' } = {}) {
   $('more-hide').hidden = !(w && w.sources);
   moreFeed.reset();
   moreFeed.onLoaded();
+  showMoreLive(genre ? row.spec.genre : null);
   await moreFeed.load();
   // Movies / Shows filter, when the genre has both (K-dramas, say, are only shows).
   $('more-kind').hidden = !genre || (moreFeed.kinds && moreFeed.kinds.length < 2);
   if (screen === 'more' && more.row === row) ($('more-grid').querySelector('.card') || $('more-kind').querySelector('.chosen'))?.focus();
+}
+
+// A genre's live channels: ones that fit its vibe by name or category, in a row of their own
+// above the films and shows (none for genres without words to go by, or with no channels).
+async function showMoreLive(genre) {
+  const box = $('more-live');
+  box.hidden = true;
+  $('more-live-row').replaceChildren();
+  if (!genre) return;
+  const row = more.row;
+  const chans = await tv.liveForGenre(genre).catch(() => []);
+  if (more.row !== row || !Array.isArray(chans) || !chans.length) return;
+  $('more-live-row').replaceChildren(...chans.map((c) => liveCard(c, c.on ? `On now: ${c.on}` : 'Live channel')));
+  box.hidden = false;
 }
 
 for (const b of $('more-kind').children) {
@@ -534,7 +549,7 @@ const GENRE_THEME = {
   scifi: ['#0891b2', '#1e1b4b'], horror: ['#450a0a', '#000000'], mystery: ['#312e81', '#0f172a'],
   romance: ['#e11d48', '#831843'], thriller: ['#1f2937', '#7f1d1d'], history: ['#92400e', '#451a03'],
   war: ['#4d5b2a', '#1c1917'], western: ['#c2410c', '#78350f'], kids: ['#f59e0b', '#ec4899'],
-  reality: ['#d946ef', '#f97316'], holiday: ['#b91c1c', '#166534'],
+  reality: ['#d946ef', '#f97316'], holiday: ['#b91c1c', '#166534'], ambient: ['#0e7490', '#312e81'],
   halloween: ['#ea580c', '#1c1917'], thanksgiving: ['#b45309', '#7c2d12'], valentines: ['#ec4899', '#9f1239'],
   summer: ['#f59e0b', '#0284c7'], superhero: ['#1d4ed8', '#b91c1c'], timetravel: ['#0e7490', '#4c1d95'],
   heist: ['#166534', '#0f172a'], space: ['#1e1b4b', '#000000'], dystopia: ['#57534e', '#1c1917'],
@@ -722,7 +737,8 @@ tv.onBindings(() => setTimeout(oskBadges, 0));
 // name on screen follows.
 function showInputNow() {
   const k = window.tvButtons.kind();
-  $('input-now').textContent = k === 'keyboard' ? 'Using: the keyboard' : `Using: ${window.padNames.FAMILY_NAMES[window.tvButtons.family()] || 'a controller'}`;
+  const m = window.padNames.MODELS[window.tvButtons.model()];
+  $('input-now').textContent = k === 'keyboard' ? 'Using: the keyboard' : `Using: ${m ? m.name : window.padNames.FAMILY_NAMES[window.tvButtons.family()] || 'a controller'}`;
 }
 document.addEventListener('tvinput', () => {
   showInputNow();
@@ -788,7 +804,7 @@ function openSearch(opts) {
   if (music !== search.music) { search.music = music; search.query = ''; search.results = []; renderResults([], 'Type to search'); }
   $('screen-search').classList.toggle('music', music);
   document.querySelector('#screen-search .credit').textContent = music
-    ? 'Music from Deezer and MusicBrainz.' : 'Uses the TMDB API but is not endorsed or certified by TMDB.';
+    ? 'Music from Deezer and MusicBrainz.' : 'Uses the TMDB API but is not endorsed or certified by TMDB. Music from Deezer and MusicBrainz.';
   go('search');
   updateQueryView();
   $('osk').firstElementChild.focus();
@@ -837,6 +853,7 @@ async function runSearch() {
   const q = search.query.trim();
   const seq = ++search.seq;
   // Films and series from TMDB, and your live channels (by name, and what's on them soon).
+  const episodes = tv.episodeSearch(q).catch(() => null); // (slower: shown when it arrives)
   const [res, onLive] = await Promise.all([tv.searchPage(q, 1), tv.liveFind(q).catch(() => null)]);
   if (seq !== search.seq || search.person) return; // a newer search (or a person view) took over
   if (res.error && !(onLive && (onLive.channels.length || onLive.shows.length))) return showMessage(res.error);
@@ -860,6 +877,9 @@ async function runSearch() {
   search.loadingMore = false;
   const any = items.length || about.length || (onLive && (onLive.channels.length || onLive.shows.length));
   renderResults(items, any ? labelFor(q) + hiddenText() : search.hidden ? `Nothing on your services for “${q}” · ${search.hidden} hidden` : `Nothing found for “${q}”`, onLive, { about, q });
+  // (Once the list is drawn: episodes go in above the films, music last.)
+  episodes.then((r) => { if (seq === search.seq && !search.person && r && r.ok) addEpisodeShows(r.ok, seq); });
+  addMusicResults(q, seq).catch(() => {});
   searchSugg.titles = items.map((r) => r.title);
   searchSuggestSoon(0);
 }
@@ -881,15 +901,15 @@ async function searchMore() {
   const have = new Set([...list.querySelectorAll('.card')].map((c) => c.dataset.key));
   const fresh = res.ok.items.filter((it) => !have.has(cardKey(it)));
   search.results = [...search.results, ...fresh];
-  // (Above the "About …" part, which stays last.)
-  const aboutHead = list.querySelector('.results-head.about');
+  // (Above the "About …" part and the music, which stay last.)
+  const aboutHead = list.querySelector('.results-head.about, .results-head.music');
   fresh.forEach((item, i) => { const c = resultCard(item); c.style.setProperty('--i', String(i)); list.insertBefore(c, aboutHead); });
   // (A page with nothing new: try the next one.)
   if (!fresh.length && search.more) searchMore();
 }
 $('results').addEventListener('focusin', (e) => {
   // (Not while in the "About …" part: new ones would go in above it and push it down.)
-  const aboutHead = $('results').querySelector('.results-head.about');
+  const aboutHead = $('results').querySelector('.results-head.about, .results-head.music');
   if (aboutHead && (aboutHead.compareDocumentPosition(e.target) & Node.DOCUMENT_POSITION_FOLLOWING)) return;
   const cards = [...$('results').querySelectorAll(':scope > .card')].filter((c) => !aboutHead || (c.compareDocumentPosition(aboutHead) & Node.DOCUMENT_POSITION_FOLLOWING));
   if (cards.length - cards.indexOf(e.target) <= 12) searchMore();
@@ -968,13 +988,55 @@ function renderResults(items, label, onLive, { about = [], q = '' } = {}) {
     list.append(el('h3', { class: 'results-head', textContent: 'On your live channels' }));
     for (const p of shows) { const n = liveCard(p, `${p.name} · ${whenOn(p)}`, p.title); n.style.setProperty('--i', String(i++)); list.append(n); }
   }
-  if ((heads || about.length) && items.length) list.append(el('h3', { class: 'results-head', textContent: 'Films and series' }));
+  if ((heads || about.length) && items.length) list.append(el('h3', { class: 'results-head films', textContent: 'Films and series' }));
   items.forEach((item) => { const c = resultCard(item); c.style.setProperty('--i', String(i++)); list.append(c); });
   // Titles about what you typed (its description or TMDB's keywords), after those named after it.
   if (about.length) {
     list.append(el('h3', { class: 'results-head about', textContent: `About “${q.trim()}”` }));
     about.forEach((item) => { const c = resultCard(item); c.style.setProperty('--i', String(i++)); list.append(c); });
   }
+}
+
+// Episodes about what you typed ("simpsons cruise"): the show first, with how many of its episodes
+// mention the rest; choosing it lists those episodes. Goes above the films and series.
+function addEpisodeShows(found, seq) {
+  const list = $('results');
+  const shows = (found || []).filter((f) => f && f.show && f.episodes && f.episodes.length);
+  if (!shows.length || seq !== search.seq) return;
+  list.querySelectorAll('.ep-found').forEach((n) => n.remove());
+  const nodes = [el('h3', { class: 'results-head ep-found', textContent: `Episodes about “${shows[0].words}”` })];
+  for (const f of shows) {
+    const c = resultCard(f.show);
+    c.classList.add('ep-found');
+    const n = f.episodes.length;
+    c.querySelector('.sub').textContent = `${n}${n >= 30 ? '+' : ''} episode${n === 1 ? '' : 's'} about “${f.words}”`;
+    c.onclick = () => openEpisodeMatches(f);
+    nodes.push(c);
+  }
+  // (Above the films and series; with none, above the About part or the music.)
+  const at = list.querySelector('.results-head.films') || list.querySelector('.card:not(.live-result):not(.music-part)') || list.querySelector('.results-head.about, .results-head.music');
+  for (const n of nodes) list.insertBefore(n, at || null);
+  if (/^Nothing found/.test($('results-label').textContent)) $('results-label').textContent = labelFor(search.query.trim());
+}
+
+// The episodes that mention it, newest seasons last; choosing one opens the show's page, and its
+// episode list from your server (if you have it) opens at that episode.
+let episodeHint = null; // { tmdbId, season, episode, name, at }
+function openEpisodeMatches(f) {
+  go('epfound');
+  $('ef-eyebrow').textContent = `Episodes about “${f.words}”`;
+  $('ef-title').textContent = f.show.title;
+  const open = (e) => {
+    episodeHint = e ? { tmdbId: f.show.id, season: e.season, episode: e.episode, name: e.name, at: Date.now() } : null;
+    openDetail(f.show).then(() => { if (e) status(`Season ${e.season}, episode ${e.episode}: ${e.name}`); });
+  };
+  $('ef-top').replaceChildren(el('button', { class: 'watch-btn', nav: true, onclick: () => open(null) }, document.createTextNode(`Open ${f.show.title}${/s$/i.test(f.show.title) ? '’' : '’s'} page`)));
+  $('ef-list').replaceChildren(...f.episodes.map((e) => el('button', { class: 'ep-row', nav: true, onclick: () => open(e) },
+    el('span', { class: 'num', textContent: `S${e.season} E${e.episode}` }),
+    el('span', {}, el('span', { class: 'ep-name', textContent: e.name, style: { display: 'block' } }), el('span', { class: 'ep-desc', textContent: e.overview, style: { display: 'block' } })),
+    el('span', { class: 'ep-side', textContent: e.air ? e.air.slice(0, 4) : '' }))));
+  $('ef-list').scrollTop = 0;
+  ($('ef-list').firstElementChild || $('ef-top').firstElementChild)?.focus();
 }
 
 // A live channel (or a programme on one) among the search results: its logo, its name, and what's
@@ -1303,6 +1365,14 @@ async function openEpisodes(m) {
   eps.seasons = seasons.ok;
   renderNext(next.ok || null);
   const nextSeason = next.ok && eps.seasons.find((s) => s.index === next.ok.season);
+  // Came from "Episodes about …": open at that episode instead.
+  const hint = episodeHint && Date.now() - episodeHint.at < 30 * 60_000 ? episodeHint : null;
+  const hintSeason = hint && eps.seasons.find((s) => s.index === hint.season);
+  if (hintSeason) {
+    await showSeason(hintSeason.id);
+    const row = $('ep-list').querySelector(`[data-ep="${hint.episode}"]`);
+    if (row) { row.scrollIntoView({ block: 'center' }); row.focus(); return; }
+  }
   await showSeason((nextSeason || eps.seasons[0] || {}).id, next.ok ? next.ok.id : null);
   ($('ep-next').firstElementChild || $('ep-list').firstElementChild || $('ep-seasons').firstElementChild)?.focus();
 }
@@ -1356,6 +1426,7 @@ async function showSeason(seasonId, highlightId) {
       row.append(el('span', { class: 'bar', style: { width: `${Math.min(100, (e.position / e.runtime) * 100)}%` } }));
     }
     row.dataset.id = e.id;
+    if (e.episode != null) row.dataset.ep = String(e.episode);
     list.append(row);
   }
   if (highlightId) list.querySelector(`[data-id="${CSS.escape(highlightId)}"]`)?.scrollIntoView({ block: 'center' });
@@ -1464,7 +1535,38 @@ async function removeFromJump(card) {
   loadRows();
 }
 // The X Remove prompt at the bottom shows while a Jump back in card is selected.
-document.addEventListener('focusin', (e) => { const h = $('hint-jump'); if (h) h.hidden = !inJump(e.target); });
+// (data-off too, so relabelling the buttons doesn't bring a hidden hint back.)
+const hintWhen = (h, on) => { if (!h) return; h.dataset.off = on ? '0' : '1'; h.hidden = !on || !h.querySelector('kbd')?.textContent && !h.querySelector('kbd svg'); };
+document.addEventListener('focusin', (e) => hintWhen($('hint-jump'), inJump(e.target)));
+
+// Y (a space on our screens) in a long list: back to the top. The Live channel list goes to the
+// categories, an episode list to its season buttons (or the button above it), scrolled to the top.
+function toTop() {
+  const at = document.activeElement;
+  const instant = { behavior: 'instant' };
+  if (screen === 'home' && $('live-list').contains(at)) {
+    $('live-list').scrollTo({ top: 0, ...instant });
+    live.lastId = null; // (Down from the categories: the first channel, not the one you were on)
+    ($('live-groups').querySelector('.chosen') || $('live-groups').querySelector('[data-nav], button'))?.focus();
+    return true;
+  }
+  if (screen === 'episodes' && $('ep-list').contains(at)) {
+    $('ep-list').scrollTo({ top: 0, ...instant });
+    ($('ep-seasons').querySelector('.chosen') || $('ep-next').firstElementChild || $('ep-list').firstElementChild)?.focus();
+    return true;
+  }
+  if (screen === 'epfound' && $('ef-list').contains(at)) {
+    $('ef-list').scrollTo({ top: 0, ...instant });
+    ($('ef-top').firstElementChild || $('ef-list').firstElementChild)?.focus();
+    return true;
+  }
+  return false;
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key !== ' ' || e.ctrlKey || e.altKey || e.metaKey) return;
+  if (toTop()) { e.preventDefault(); e.stopPropagation(); if (window.tvSound) window.tvSound('move'); }
+}, true);
+document.addEventListener('focusin', (e) => hintWhen($('hint-top'), screen === 'home' && $('live-list').contains(e.target)));
 
 async function renderOnAir(title, seq) {
   const found = await tv.liveOnAir(title);
@@ -1849,6 +1951,7 @@ function renderStatus(s) {
   $('s-hints').classList.toggle('on', s.showHints);
   $('s-hints').setAttribute('aria-pressed', String(s.showHints));
   $('s-pause').classList.toggle('on', Boolean(s.pauseOnMenu));
+  renderSelect(s);
   $('s-sounds').classList.toggle('on', s.soundEffects !== false);
   applyLayout(s.layout); applyLook(s.look);
   settings.kbConfirm = s.kbConfirm !== false;
@@ -1975,6 +2078,26 @@ $('trakt-rows').addEventListener('click', async () => {
 $('trakt-scrobble').addEventListener('click', async () => {
   renderStatus(await tv.traktOptions({ scrobble: !$('trakt-scrobble').classList.contains('on') }));
 });
+// Select on our screens: Search, or switch between the Video and Music homes.
+for (const b of $('s-select').children) b.addEventListener('click', async () => { renderSelect(await tv.setSelect(b.dataset.select)); });
+function renderSelect(s) {
+  if (!s) return;
+  for (const b of $('s-select').children) b.classList.toggle('chosen', b.dataset.select === (s.selectDoes || 'search'));
+  $('hint-select-text').textContent = s.selectDoes === 'side' ? 'Video / Music' : 'Search';
+}
+tv.settings().then(renderSelect);
+tv.onSelectPressed((what) => {
+  if (['ask', 'sure', 'choose', 'update', 'slots', 'qr'].includes(screen)) return; // (questions answer with A or B)
+  if (window.tvSound) window.tvSound('select');
+  if (what === 'side') {
+    if (screen !== 'home') { trail.length = 0; show('home'); }
+    setSide(side === 'music' ? 'video' : 'music');
+    return;
+  }
+  if (screen === 'search' && !search.music) return;
+  openSearch();
+});
+
 $('s-pause').addEventListener('click', async () => {
   renderStatus(await tv.setPauseOnMenu(!$('s-pause').classList.contains('on')));
 });
@@ -2507,7 +2630,7 @@ document.addEventListener('focusin', (e) => {
 // ------------------------------------------------------------ settings: controller buttons
 
 const ACTIONS = [
-  ['ok', 'Select'], ['back', 'Back'], ['menu', 'Open the menu'], ['esc', 'Esc (video full screen on / off)'],
+  ['ok', 'Select'], ['back', 'Back'], ['menu', 'Open the menu'], ['esc', 'Search, or Video / Music (full screen on websites)'],
   ['keyboard', 'Keyboard on websites'], ['playpause', 'Play / pause · type a space'], ['delete', 'Delete a letter'],
   ['lclick', 'Click'], ['rclick', 'Right-click'], ['scrollup', 'Scroll up · previous view'], ['scrolldown', 'Scroll down · next view'],
 ];
@@ -2545,8 +2668,8 @@ async function rebind(action, row) {
   const after = await tv.setBinding(action, index);
   renderBindings(after);
   const moved = ACTIONS.find(([a]) => a !== action && before[a] === index);
-  bindNote(`${actionName[action]} is now ${tvButtons.nameOf(index)}.` +
-    (moved ? ` ${moved[1]} moved to ${tvButtons.nameOf(after[moved[0]])}.` : ''), true);
+  bindNote(`${actionName[action]} is now ${tvButtons.wordOf(index)}.` +
+    (moved ? ` ${moved[1]} moved to ${tvButtons.wordOf(after[moved[0]])}.` : ''), true);
 }
 
 $('bind-reset').addEventListener('click', async () => {
@@ -2747,8 +2870,8 @@ async function rebindMpv(action, row) {
   const after = await tv.setMpvBinding(action, index);
   renderMpvBindings(after);
   const moved = MPV_ACTIONS.find(([a]) => a !== action && before[a] === index);
-  mpvNote(`${mpvName[action]} is now ${tvButtons.nameOf(index)} in mpv.` +
-    (moved ? ` ${moved[1]} moved to ${tvButtons.nameOf(after[moved[0]])}.` : ''), true);
+  mpvNote(`${mpvName[action]} is now ${tvButtons.wordOf(index)} in mpv.` +
+    (moved ? ` ${moved[1]} moved to ${tvButtons.wordOf(after[moved[0]])}.` : ''), true);
 }
 
 $('mpvb-reset').addEventListener('click', async () => {
@@ -3215,6 +3338,7 @@ function liveGroups(st) {
   if (st.favorites > 0 || st.channels.some((c) => c.favorite)) groups.push({ id: 'fav', name: '★ Favourites' });
   groups.push({ id: 'all', name: `All (${st.total != null ? st.total : st.channels.length})` });
   if (st.recentChannels && st.recentChannels.length) groups.push({ id: 'recent', name: 'Recently watched' });
+  if (st.ambient > 0 || st.channels.some((c) => c.ambient)) groups.push({ id: 'ambient', name: 'Ambient' });
   const counts = new Map(st.groupCounts || []);
   if (!st.groupCounts) for (const c of st.channels) if (c.group) counts.set(c.group, (counts.get(c.group) || 0) + 1);
   for (const [g] of [...counts].sort((a, b) => b[1] - a[1]).slice(0, 30)) groups.push({ id: `g:${g}`, name: g });
@@ -3226,7 +3350,7 @@ function recentLive(st) {
   const byId = new Map(st.channels.map((c) => [c.id, c]));
   return (st.recentChannels || []).map((id) => byId.get(id)).filter(Boolean);
 }
-const inGroup = (c, g) => (g === 'fav' ? c.favorite : g === 'all' ? true : c.group === g.slice(2));
+const inGroup = (c, g) => (g === 'fav' ? c.favorite : g === 'all' ? true : g === 'ambient' ? Boolean(c.ambient) : c.group === g.slice(2));
 
 function renderLive(st, { focus = false, keep = false } = {}) {
   if (!st) return;

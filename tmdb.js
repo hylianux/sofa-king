@@ -113,6 +113,59 @@ function createTmdb({ getKey, getRegion, services, stores = [], getMine = () => 
     return [...all.filter(said), ...all.filter((r) => !said(r))].map((r) => card(r)).filter(Boolean).slice(0, 40);
   }
 
+  // Episodes about it ("simpsons cruise"): part of what you typed names a show, the rest is looked
+  // for in that show's episode titles and descriptions. Each show found comes back with its
+  // matching episodes, so the results show the series first and you drill into the episodes.
+  // A show's episodes are kept for a day (a long series is one ask per season).
+  const showEpisodes = new Map(); // tvId -> { at, list }
+  async function episodesOf(tvId) {
+    const hit = showEpisodes.get(tvId);
+    if (hit && Date.now() - hit.at < 86_400_000) return hit.list;
+    const d = await get(`/tv/${tvId}`, { language: 'en-US' });
+    const seasons = (d.seasons || []).map((x) => x.season_number).filter((n) => n > 0).slice(0, 60);
+    const list = [];
+    for (let i = 0; i < seasons.length; i += 6) {
+      const got = await Promise.all(seasons.slice(i, i + 6).map((n) => get(`/tv/${tvId}/season/${n}`, { language: 'en-US' }).catch(() => null)));
+      for (const r of got) for (const e of (r && r.episodes) || []) {
+        list.push({ season: e.season_number, episode: e.episode_number, name: e.name || '', overview: e.overview || '', still: e.still_path || null, air: e.air_date || '' });
+      }
+    }
+    showEpisodes.delete(tvId);
+    showEpisodes.set(tvId, { at: Date.now(), list });
+    if (showEpisodes.size > 20) showEpisodes.delete(showEpisodes.keys().next().value);
+    return list;
+  }
+  async function episodeSearch(query) {
+    const words = plain(query).split(' ').filter((w) => w.length > 1);
+    if (words.length < 2) return [];
+    const starts = (text, ws) => { const t = ` ${plain(text)} `; return ws.every((w) => t.includes(` ${w}`)); };
+    // Which words name the show: the longest run at the start, else at the end.
+    const splits = [];
+    for (let k = words.length - 1; k >= 1; k--) {
+      splits.push({ show: words.slice(0, k), rest: words.slice(k) });
+      splits.push({ show: words.slice(words.length - k), rest: words.slice(0, words.length - k) });
+    }
+    const out = [];
+    const seen = new Set();
+    for (const sp of splits) {
+      if (out.length >= 3) break;
+      const r = await get('/search/tv', { query: sp.show.join(' '), include_adult: 'false', language: 'en-US', page: '1' }).catch(() => null);
+      const shows = ((r && r.results) || []).filter((x) => starts(x.name, sp.show) && !seen.has(x.id)).slice(0, 2);
+      for (const show of shows) {
+        seen.add(show.id);
+        const eps = await episodesOf(show.id).catch(() => []);
+        const found = eps.filter((e) => starts(`${e.name} ${e.overview}`, sp.rest));
+        if (!found.length) continue;
+        // Named in the episode's title first, then in order.
+        found.sort((a, b) => (starts(b.name, sp.rest) - starts(a.name, sp.rest)) || (a.season - b.season) || (a.episode - b.episode));
+        const c = card({ ...show, media_type: 'tv' });
+        if (c) out.push({ show: c, words: sp.rest.join(' '), episodes: found.slice(0, 30) });
+      }
+      if (out.length) break; // (the longest name that found something wins)
+    }
+    return out;
+  }
+
   // Can you stream it on your services (or a free one)? From TMDB's where-to-watch for your region.
   async function onYours(kind, id) {
     const r = await get(`/${kind}/${Number(id)}/watch/providers`, {});
@@ -178,6 +231,8 @@ function createTmdb({ getKey, getRegion, services, stores = [], getMine = () => 
     kids: { name: 'Kids', movie: null, tv: 10762 },
     reality: { name: 'Reality', movie: null, tv: 10764 },
     holiday: { name: 'Holiday classics', keyword: 'christmas' },
+    // Calm things to have on: slow TV, fireplaces, aquariums, scenery, relaxation (any of these tags).
+    ambient: { name: 'Ambient', keywords: ['slow tv', 'relaxation', 'meditation', 'ambient', 'fireplace', 'aquarium', 'asmr', 'nature footage', 'scenic'], minVotes: 0 },
   };
 
   // Many more ways to browse, behind "See all genres". Each is a TMDB "discover" search:
@@ -252,11 +307,12 @@ function createTmdb({ getKey, getRegion, services, stores = [], getMine = () => 
 
   // TMDB keyword ids, looked up by name once (e.g. "christmas" for Holiday classics).
   const keywordIds = new Map();
-  async function keywordId(name) {
-    if (keywordIds.has(name)) return keywordIds.get(name);
+  async function keywordId(name, exact = false) {
+    const key = `${exact ? '=' : ''}${name}`;
+    if (keywordIds.has(key)) return keywordIds.get(key);
     const r = await get('/search/keyword', { query: name, page: '1' });
-    const hit = (r.results || []).find((k) => k.name.toLowerCase() === name) || (r.results || [])[0];
-    keywordIds.set(name, hit ? hit.id : null);
+    const hit = (r.results || []).find((k) => k.name.toLowerCase() === name) || (exact ? null : (r.results || [])[0]);
+    keywordIds.set(key, hit ? hit.id : null);
     return hit ? hit.id : null;
   }
 
@@ -294,6 +350,11 @@ function createTmdb({ getKey, getRegion, services, stores = [], getMine = () => 
       const kw = await keywordId(g.keyword);
       if (!kw) return { items: [], more: false };
       params.with_keywords = String(kw);
+    }
+    if (g.keywords) { // (any of them; only tags TMDB has by exactly that name)
+      const ids = (await Promise.all(g.keywords.map((k) => keywordId(k, true).catch(() => null)))).filter(Boolean);
+      if (!ids.length) return { items: [], more: false };
+      params.with_keywords = ids.join('|');
     }
     if (g.keyword === 'christmas') params.sort_by = SORTS.votes; // classics: the well-loved ones first
     // Only what's on your services (and free ones): to stream, not to rent or buy.
@@ -608,7 +669,7 @@ function createTmdb({ getKey, getRegion, services, stores = [], getMine = () => 
     return out.slice(0, 24);
   }
 
-  return { search, searchPage, onYours, person, details, certification, moreLike, home, page, genreList, genreArt, genreDefs, tasteOf, seasonEpisodes, cards, validate, reset: () => cache.clear() };
+  return { search, searchPage, episodeSearch, onYours, person, details, certification, moreLike, home, page, genreList, genreArt, genreDefs, tasteOf, seasonEpisodes, cards, validate, reset: () => cache.clear() };
 }
 
 module.exports = { createTmdb };

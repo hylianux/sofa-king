@@ -28,6 +28,7 @@ const visuals = require('./visuals');
 const crypto = require('crypto');
 const http = require('http');
 const livetv = require('./livetv');
+const PAD_NAMES = require('./ui/padnames'); // (button names and pictures, per controller)
 const { createLogger } = require('./logger');
 const { createThemes } = require('./themes');
 const { createPlex } = require('./plex');
@@ -260,6 +261,7 @@ function loadConfig() {
     jumpHidden: cleanJumpHidden(merged.jumpHidden),
     inputKind: ['keyboard', 'xbox', 'playstation', 'nintendo', 'steam', 'generic'].includes(merged.inputKind) ? merged.inputKind : 'generic',
     padFamily: ['xbox', 'playstation', 'nintendo', 'steam', 'generic'].includes(merged.padFamily) ? merged.padFamily : 'generic',
+    padModel: PAD_NAMES.MODELS[merged.padModel] ? merged.padModel : null, // the exact controller, when known (padModel())
     tasteRows: merged.tasteRows !== false, // "… for you" rows on Home, from what you watch (taste.js)
     hideWatched: merged.hideWatched === true, // a genre's list leaves out what you watched in the past month
     // The paid streaming services you have (Settings → Setup → Your services); null: not picked yet,
@@ -267,6 +269,7 @@ function loadConfig() {
     myServices: Array.isArray(merged.myServices) ? merged.myServices.filter((id) => SERVICES.some((s) => s.id === id && !s.free)) : null,
     onlyMine: merged.onlyMine !== false, // a genre's list shows only what's on your services (and free ones)
     searchMine: merged.searchMine !== false, // search, the same
+    selectDoes: merged.selectDoes === 'side' ? 'side' : 'search', // Select on our screens: open Search, or switch Video / Music
     // Films you said you'd watched (the title's page, or "Did you watch it?" when you come back): the
     // app's own record, so hiding what you've watched works without Trakt or a server too.
     marked: Array.isArray(merged.marked)
@@ -586,7 +589,7 @@ const settingsState = () => ({
   motion: CONFIG.motion,
   trailers: CONFIG.trailers,
   tasteRows: CONFIG.tasteRows,
-  myServices: CONFIG.myServices, onlyMine: CONFIG.onlyMine, searchMine: CONFIG.searchMine,
+  myServices: CONFIG.myServices, onlyMine: CONFIG.onlyMine, searchMine: CONFIG.searchMine, selectDoes: CONFIG.selectDoes,
   drawSize: CONFIG.drawSize,
   // (SOFA_SAVER_MS / SOFA_SAVER_SLIDE_MS: tests only, to wait seconds instead of minutes)
   saver: { ...CONFIG.saver, waitMs: Number(process.env.SOFA_SAVER_MS) || undefined, slideMs: Number(process.env.SOFA_SAVER_SLIDE_MS) || undefined },
@@ -1490,7 +1493,10 @@ function handleAction(wc, action) {
       }, () => pressKey(wc, 'Escape'));
       return;
     }
-    return handleAction(wc, 'back');
+    // On our own screens Select isn't Back: it opens Search (films, shows, live TV and music), or
+    // switches between the Video and Music homes (Settings → Controller).
+    if (wc === home.webContents) home.webContents.send('select:pressed', CONFIG.selectDoes);
+    return;
   }
 
   if (onService) {
@@ -1568,16 +1574,56 @@ function cleanBindings(saved) {
 // Keyboard or controller (and which kind), for the button hints: whichever was used last. The
 // controller's kind is kept, so hints are right from the start next time.
 const INPUT_KINDS = ['keyboard', 'xbox', 'playstation', 'nintendo', 'steam', 'generic'];
-const inputState = () => ({ kind: CONFIG.inputKind, family: CONFIG.padFamily });
+const inputState = () => ({ kind: CONFIG.inputKind, family: CONFIG.padFamily, model: CONFIG.padModel || null });
 ipcMain.handle('input:get', () => inputState());
-ipcMain.on('input-kind', (event, kind) => {
-  if (!INPUT_KINDS.includes(kind) || kind === CONFIG.inputKind) return;
+ipcMain.on('input-kind', (event, kind, id) => {
+  if (!INPUT_KINDS.includes(kind)) return;
+  const model = kind === 'keyboard' ? CONFIG.padModel : padModel(id, kind);
+  if (kind === CONFIG.inputKind && model === CONFIG.padModel) return;
   CONFIG.inputKind = kind;
-  if (kind !== 'keyboard') CONFIG.padFamily = kind;
-  saveUserConfig({ inputKind: CONFIG.inputKind, padFamily: CONFIG.padFamily });
-  log.debug(`[input] now ${kind}`);
+  if (kind !== 'keyboard') { CONFIG.padFamily = PAD_NAMES.familyOf(model || kind); CONFIG.padModel = model; }
+  saveUserConfig({ inputKind: CONFIG.inputKind, padFamily: CONFIG.padFamily, padModel: CONFIG.padModel });
+  log.debug(`[input] now ${kind}${kind !== 'keyboard' ? ` (${model || 'model unknown'})` : ''}`);
   for (const v of [home, overlay, hints, service]) if (v && !v.webContents.isDestroyed()) v.webContents.send('input:kind', inputState());
 });
+
+// The exact controller, for its own button pictures: from the USB ids in the name the controller
+// gives ("… (Vendor: 054c Product: 0ce6)"). Through Steam, every controller is Steam's own virtual
+// pad (28de:11ff), so then it's the controller plugged in, read from the system's device list (the
+// last one connected, when there are several). null: only the family is known.
+const PAD_MODELS = [
+  [/^28de:1205$/, 'deck'], [/^28de:130[2-5]$/, 'steam2026'], [/^28de:11(0[26]|42)$/, 'steam2015'],
+  [/^054c:(0ce6|0df2)$/, 'ps5'], [/^054c:(05c4|09cc|0ba0)$/, 'ps4'],
+  [/^045e:(028e|028f|0291|0719)$/, 'xbox360'], [/^045e:/, 'xbox'], [/^057e:/, 'switch'],
+];
+const modelOfIds = (ids) => { const hit = PAD_MODELS.find(([re]) => re.test(ids)); return hit ? hit[1] : null; };
+function pluggedInPads() {
+  if (process.platform !== 'linux') return [];
+  let text = '';
+  try { text = fs.readFileSync('/proc/bus/input/devices', 'utf8'); } catch { return []; }
+  const out = [];
+  for (const block of text.split(/\n\s*\n/)) {
+    const v = /Vendor=([0-9a-f]{4})/i.exec(block); const p = /Product=([0-9a-f]{4})/i.exec(block);
+    const name = (/N: Name="([^"]*)"/.exec(block) || [])[1] || '';
+    if (!v || !p || /virtual/i.test(name)) continue;
+    const ids = `${v[1]}:${p[1]}`.toLowerCase();
+    if (ids === '28de:11ff') continue; // (Steam's stand-in)
+    const model = modelOfIds(ids);
+    if (model) out.push({ ids, model, name });
+  }
+  return out;
+}
+function padModel(id, kind) {
+  const s = String(id || '');
+  const v = (/vendor:\s*([0-9a-f]{4})/i.exec(s) || /^([0-9a-f]{4})-/i.exec(s) || [])[1];
+  const p = (/product:\s*([0-9a-f]{4})/i.exec(s) || /^[0-9a-f]{4}-([0-9a-f]{4})-/i.exec(s) || [])[1];
+  const ids = v && p ? `${v}:${p}`.toLowerCase() : '';
+  const direct = ids && ids !== '28de:11ff' ? modelOfIds(ids) : null;
+  if (direct) return direct;
+  const pads = pluggedInPads();
+  if (pads.length) return pads[pads.length - 1].model;
+  return null;
+}
 
 function broadcastBindings() {
   for (const v of [home, overlay, hints, service]) if (v && !v.webContents.isDestroyed()) v.webContents.send('bindings:changed', CONFIG.bindings);
@@ -1653,6 +1699,8 @@ async function titleQrs(kind, id, imdbId) {
   return out;
 }
 tmdbHandler('tmdb:qr', (kind, id, imdbId) => titleQrs(String(kind), String(id), imdbId ? String(imdbId) : null));
+// Episodes about it ("simpsons cruise"): the show, with its episodes that mention the rest.
+tmdbHandler('tmdb:episode-search', async (query) => tmdb.episodeSearch(String(query).slice(0, 100)));
 tmdbHandler('tmdb:search-page', async (query, page) => searchMineBoth(await tmdb.searchPage(String(query).slice(0, 100), Math.max(1, Math.min(25, Number(page) || 1)))));
 tmdbHandler('tmdb:person', (id) => tmdb.person(Number(id)));
 tmdbHandler('tmdb:more-like', (kind, id) => tmdb.moreLike(String(kind), Number(id)));
@@ -2185,6 +2233,12 @@ async function searchMineBoth(res) {
   if (!all.hidden && all.items.length === n + res.about.length) return res;
   return { ...res, items: all.items.filter((it) => it.part === 'named'), about: all.items.filter((it) => it.part === 'about'), hidden: all.hidden };
 }
+ipcMain.handle('ui:set-select', (event, what) => {
+  if (!fromHome(event)) return null;
+  CONFIG.selectDoes = what === 'side' ? 'side' : 'search';
+  saveUserConfig({ selectDoes: CONFIG.selectDoes });
+  return settingsState();
+});
 ipcMain.handle('ui:set-search-mine', (event, on) => {
   if (!fromHome(event)) return null;
   CONFIG.searchMine = on === true;
@@ -3071,8 +3125,7 @@ function cleanMpvBindings(saved) {
 
 // Button names as printed on each kind of controller (by position: the bottom face button is A
 // on Xbox, ✕ on PlayStation, B on Nintendo). mpv's panels use the last controller you used.
-const PAD_NAMES = require('./ui/padnames');
-const buttonName = (i) => PAD_NAMES.nameOf(CONFIG.padFamily, i);
+const buttonName = (i) => PAD_NAMES.nameOf(CONFIG.padModel || CONFIG.padFamily, i);
 
 // The panel of buttons mpv shows, for what's playing: 'video' (films and shows), 'song', 'station'
 // or 'live'. When the app reads the controller, that's the trigger menu (while L2 or R2 is held);
@@ -3113,7 +3166,7 @@ function mpvHelpFooter() {
     return t.length === 2 ? `Let go to hide · press ${t[0]} + ${t[1]} together to lock the buttons on` : 'Let go to hide';
   }
   const t = CONFIG.mpvBindings.time;
-  return t == null ? 'Pause to see these again' : `Pause, or press ${buttonName(t)}, to see these again`;
+  return t == null ? 'Pause to see these again' : `Pause, or press ${PAD_NAMES.wordOf(CONFIG.padModel || CONFIG.padFamily, t)}, to see these again`;
 }
 // What every mpv start shares: the panel's footer, the speakers, and whether panels fade.
 // (The volume carries over: the next thing plays as loud as the last was left.)
@@ -3131,7 +3184,7 @@ const mpvCommon = () => ({
   // (Shown once when something starts, when the app reads the controller.)
   padHint: (() => {
     const b = CONFIG.mpvBindings;
-    const menu = [b.menu2, b.menu].filter((x) => x != null).map(buttonName).join(' or ');
+    const menu = [b.menu2, b.menu].filter((x) => x != null).map((i) => PAD_NAMES.wordOf(CONFIG.padModel || CONFIG.padFamily, i)).join(' or ');
     const plain = [0, 1, 14, 15].filter((btn) => Object.keys(b).some((a) => b[a] === btn && !['menu', 'menu2'].includes(a))).map(buttonName).join(' ');
     return [menu ? `${menu} for the menu${plain ? ` · ${plain} work as usual` : ''}` : `${plain} work as usual`,
       ...(triggerNames().length ? [`Hold ${triggerNames().join(' or ')} for every control`] : [])];
@@ -3801,10 +3854,28 @@ musicHandler('music:library', async (spec) => {
 });
 
 musicHandler('music:search', (q) => music.search(String(q || '').slice(0, 100)));
+// Ambient on your servers: albums in any genre with "ambient" in its name (Ambient, Dark Ambient…).
+async function ambientAlbums() {
+  const out = [];
+  const seen = new Set();
+  await Promise.all(musicServers().map(async (s) => {
+    try {
+      const be = musicBe(s);
+      if (!be.library) return;
+      const genres = (await be.library('genres', null)).map((g) => g.name || g.title || '').filter((n) => /ambient/i.test(n)).slice(0, 4);
+      for (const g of genres) for (const a of await be.library('albums', g)) {
+        const k = `${s.id}|${a.itemId}`;
+        if (a.kind === 'album' && !seen.has(k)) { seen.add(k); out.push(a); }
+      }
+    } catch { /* that server: nothing */ }
+  }));
+  return out.sort(() => Math.random() - 0.5).slice(0, 40); // (a different handful each time)
+}
 musicHandler('music:charts', async () => {
-  const [charts, recent] = await Promise.allSettled([music.charts(), fromEachServer((b) => b.recent())]);
+  const [charts, recent, ambient] = await Promise.allSettled([music.charts(), fromEachServer((b) => b.recent()), ambientAlbums()]);
   const rows = [];
   if (recent.status === 'fulfilled' && recent.value.length) rows.push({ id: 'yours', title: 'New on your servers', items: recent.value.slice(0, 40) });
+  if (ambient.status === 'fulfilled' && ambient.value.length) rows.push({ id: 'ambient', title: 'Ambient on your servers', items: ambient.value });
   if (charts.status === 'fulfilled') rows.push(...charts.value);
   if (!rows.length) throw (charts.reason || Object.assign(new Error('unreachable'), { code: 'unreachable' }));
   return rows;
@@ -4627,6 +4698,12 @@ musicHandler('radio:list', async (kind, arg) => {
   if (kind === 'somafm') return markFav(await radio.somafm());
   if (kind === 'search') return markFav(await radio.search(String(arg || '')));
   if (kind === 'tag') return markFav(await radio.byTag(String(arg || '')));
+  if (kind === 'ambient') { // SomaFM's calm channels (when it's on), then Radio Browser's "ambient" stations
+    const soma = CONFIG.radio.somafm ? (await radio.somafm().catch(() => [])).filter((s) => /ambient|drone|chill|downtempo|space/i.test(s.about)) : [];
+    const rb = await radio.byTag('ambient').catch(() => []);
+    if (!soma.length && !rb.length) throw Object.assign(new Error('unreachable'), { code: 'unreachable' });
+    return markFav([...soma, ...rb]);
+  }
   return markFav(await radio.popular(arg ? String(arg) : radioCountry()));
 });
 musicHandler('radio:countries', () => radio.countries());
@@ -4947,6 +5024,7 @@ function liveSummary(opts) {
     preferQuality: CONFIG.live.preferQuality,
     channels: (opts && opts.lite) ? undefined : visible.map((c) => ({
       id: c.id, name: c.name, number: c.number, logo: c.logo, group: c.group, quality: c.quality,
+      ambient: livetv.fitsVibe('ambient', c) || undefined, // (Live → Ambient: fireplaces, aquariums, scenery…)
       copies: c.sources.map((s) => ({ from: liveSourceName(s.sourceId), quality: livetv.qualityLabel(s.height), provider: s.play && s.play.type === 'url' ? livetv.providerOf(s.play.url) : '' })),
       providers: channelProviders(c),
       favorite: c.sources.some((s) => fav.has(s.key)),
@@ -5001,6 +5079,7 @@ ipcMain.handle('live:state', (event, paged) => {
     channels: full.channels.slice(0, 80),
     total: full.channels.length,
     favorites: full.channels.filter((c) => c.favorite).length,
+    ambient: full.channels.filter((c) => c.ambient).length,
     groupCounts: [...groups],
     version: livePaged.version,
   };
@@ -5110,6 +5189,18 @@ ipcMain.handle('live:find', (event, query) => {
   }
   shows.sort((a, b) => a.start - b.start);
   return { channels, shows: shows.slice(0, 30) };
+});
+// A genre's list: live channels that fit its vibe (by name and category), with what's on now.
+ipcMain.handle('live:for-genre', (event, genre) => {
+  if (!fromHome(event)) return [];
+  const g = String(genre || '');
+  if (!livetv.vibeOf(g)) return [];
+  const now = Date.now();
+  const visible = CONFIG.live.hideBroken ? live.channels.filter((c) => !liveBroken(c)) : live.channels;
+  return visible.filter((c) => livetv.fitsVibe(g, c)).slice(0, 40).map((c) => {
+    const on = c.programmes.find((p) => p.start <= now && p.stop > now);
+    return { ...liveCard(c), on: on ? on.title : '' };
+  });
 });
 // A title's page: is it on a live channel now or soon (the same title, in the next two days)?
 ipcMain.handle('live:on-air', (event, title) => {
@@ -5817,18 +5908,20 @@ async function playLive(ids, startId) {
 }
 // "Learn more" on a frozen channel's note: why it happens and what tends to fix it. viaServer:
 // the channel comes through a Jellyfin server (its own copy, or one it gets from elsewhere).
-// LIVE_FIXES_THAT_WORKED: fixes found on the owner's own setup, shown first once there are any.
-const LIVE_FIXES_THAT_WORKED = [];
+// LIVE_FIXES_THAT_WORKED: fixes found on the owner's own setup, shown first for Jellyfin channels.
+const LIVE_FIXES_THAT_WORKED = [
+  'Ignore DTS switched off on the M3U tuner (December 2026): with it on, Jellyfin\'s copy of free channels stopped at ad breaks.',
+];
 function liveFreezeHelp(viaServer, serverName) {
   const sections = [];
-  if (LIVE_FIXES_THAT_WORKED.length) sections.push({ heading: 'What fixed it here', lines: LIVE_FIXES_THAT_WORKED });
+  if (viaServer && LIVE_FIXES_THAT_WORKED.length) sections.push({ heading: 'What fixed it here', lines: LIVE_FIXES_THAT_WORKED });
   sections.push({ heading: 'Why it happens', lines: [
     'Free channels (Pluto TV, The Roku Channel, Plex, Samsung TV Plus…) cut to ads with a different picture size or sound, and the stream\'s clock starts again. Some players and servers stop right there.',
     'SOFA King tunes in again when the picture stands still for 10 seconds, and tries another way to get the channel first when there is one. Three freezes in two minutes and it stops trying: pick another channel, or come back later.',
   ] });
   if (viaServer) {
     sections.push({ heading: `In Jellyfin${serverName ? ` (${serverName})` : ''}: Dashboard → Live TV → Tuner devices → your M3U tuner`, lines: [
-      'Ignore DTS (decoding timestamp): on. It\'s meant for streams whose clock jumps, which is what ad breaks do.',
+      'Ignore DTS (decoding timestamp): off. Left on, it can make Jellyfin\'s copy stop when an ad break resets the stream\'s clock.',
       'Read input at native frame rate: try it on.',
       'Allow fMP4 transcoding container: try it off (plain TS copes better with a mid-stream switch).',
       'Allow stream sharing: on, so one copy of a channel serves every player.',

@@ -185,8 +185,10 @@
 
     <footer class="hints">
       <span><kbd data-bind="ok"></kbd>Open</span>
-      <span id="hint-jump" hidden><kbd data-bind="delete"></kbd>Remove</span>
+      <span id="hint-jump" data-off="1" hidden><kbd data-bind="delete"></kbd>Remove</span>
+      <span id="hint-top" data-off="1" hidden><kbd data-bind="playpause"></kbd>Back to top</span>
       <span><kbd data-bind="scrollup"></kbd><kbd data-bind="scrolldown"></kbd>Switch view</span>
+      <span id="hint-select"><kbd data-bind="esc"></kbd><span id="hint-select-text">Search</span></span>
       <span><kbd data-bind="menu"></kbd>Menu</span>
     </footer>
   </section>
@@ -255,6 +257,10 @@
           </button>
         </div>
       </header>
+      <div class="more-live" id="more-live" hidden>
+        <h3 class="results-head">Live channels</h3>
+        <div class="more-live-row" id="more-live-row"></div>
+      </div>
       <div class="grid more-grid" id="more-grid"></div>
     </div>
   </section>
@@ -973,6 +979,11 @@
         <span>Pause the video while the menu is open</span>
         <span class="switch" aria-hidden="true"></span>
       </button>
+      <div class="segmented" id="s-select" role="group">
+        <button class="pill" data-nav data-select="search"><kbd data-bind="esc"></kbd> opens Search</button>
+        <button class="pill" data-nav data-select="side"><kbd data-bind="esc"></kbd> switches Video / Music</button>
+      </div>
+      <p class="fine">On SOFA King's own screens. Search finds films, shows, episodes, live TV and music in one go. Over a website, it turns a video's full screen on and off.</p>
 
       <p class="sub-label" data-group="On-screen keyboard">Typing with the controller.</p>
       <p class="fine">L2 or R2 on its own works like holding Shift: while you hold it you type capitals and the second character on each key (! instead of 1), and letting go goes back. Pressing L2 and R2 together turns caps lock on, and pressing both again turns it off; with caps lock on, holding L2 or R2 types small letters. Start is Done. Each key that has a button of its own shows it.</p>
@@ -1123,6 +1134,20 @@
   </section>
 
   <!-- A show on a Jellyfin server: continue, seasons, episodes -->
+  <section class="screen" id="screen-epfound" hidden>
+    <div class="eps">
+      <p class="eyebrow" id="ef-eyebrow"></p>
+      <h1 id="ef-title"></h1>
+      <div class="ep-next" id="ef-top"></div>
+      <div class="ep-list ef-list" id="ef-list"></div>
+      <footer class="hints ep-hints">
+        <span><kbd data-bind="ok"></kbd>Open</span>
+        <span><kbd data-bind="playpause"></kbd>Back to top</span>
+        <span><kbd data-bind="back"></kbd>Back</span>
+      </footer>
+    </div>
+  </section>
+
   <section class="screen" id="screen-episodes" hidden>
     <div class="eps">
       <p class="eyebrow" id="ep-server"></p>
@@ -1134,6 +1159,7 @@
       <footer class="hints ep-hints">
         <span><kbd data-bind="ok"></kbd>Play</span>
         <span><kbd data-bind="scrollup"></kbd><kbd data-bind="scrolldown"></kbd>Previous / next season</span>
+        <span><kbd data-bind="playpause"></kbd>Back to top</span>
         <span><kbd data-bind="back"></kbd>Back</span>
         <span><kbd data-bind="menu"></kbd>Menu</span>
       </footer>

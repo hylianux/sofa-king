@@ -6,7 +6,7 @@
 
 Music works the way films do: find an artist, album or song, then see where you can play it.
 
-- **The tab:** a search bar, then *New on your servers*, *Radio*, *Made for you* and what's popular.
+- **The tab:** a search bar, then *New on your servers*, *Radio*, *Ambient on your servers* (albums in any genre with "ambient" in its name: Ambient, Dark Ambient…; a different handful each time), *Made for you* and what's popular.
 - **The Music Library tab** (next to Video Library) browses everything on one of your servers instead: artists, album artists, albums, albums by year, or genres, with A to Z (or the decades) down the left. Navidrome servers come first. On Plex, Artists and Album artists are the same list (Plex only keeps album artists); on Navidrome, Artists may also only show album artists, depending on the server's version and settings. Explicit albums are left out while parental controls are on.
 - **Search:** artists, albums and songs, from Deezer and MusicBrainz. MusicBrainz also knows bootlegs, promos and tributes.
 - **Search your servers too:** what your own Navidrome, Jellyfin and Plex servers have comes first, under *Songs on your servers*, *Albums on your servers* and *Artists on your servers*. You can type a song and its artist together (*Marigold Nirvana*): every copy of that song is listed, one card for each album it's on and each server (named when you have more than one), then songs with the same name by other artists. A song there plays straight away.
@@ -80,7 +80,7 @@ A song counts once you've heard half of it or four minutes of it, whichever come
 
 ## Radio
 
-*All stations* on the Music tab's Radio shelf opens the Radio screen: *Favourites*, *Your stations*, *Recently played* (newest first; ✕ takes a station off, *Clear all* empties it after asking), *Popular* in your country, *SomaFM*, *Search* and *Country*. ☆ beside a station makes it a favourite. **L1 / R1** switch between the tabs (passing over Search, which asks you to type).
+*All stations* on the Music tab's Radio shelf opens the Radio screen: *Favourites*, *Your stations*, *Recently played* (newest first; ✕ takes a station off, *Clear all* empties it after asking), *Popular* in your country, *Ambient* (SomaFM's calm channels, when SomaFM is on, then ambient stations from Radio Browser), *SomaFM*, *Search* and *Country*. ☆ beside a station makes it a favourite. **L1 / R1** switch between the tabs (passing over Search, which asks you to type).
 
 Stations play in mpv. Previous and next move between stations, and the screen shows the song playing if the station sends it. Press B twice to stop.
 

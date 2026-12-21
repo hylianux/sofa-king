@@ -124,6 +124,11 @@ const ICONS = {
   down: () => tri(5, 8, 19, 8, 12, 18),
   left: () => tri(16, 5, 16, 19, 6, 12),
   right: () => tri(8, 5, 18, 12, 8, 19),
+  // Controller buttons marked with a picture: ☰ Menu, ⧉ View, the first Steam Controller's ◁ ▷.
+  menu: () => `${roundRect(4, 5.5, 16, 2.6, 1.3)} ${roundRect(4, 10.7, 16, 2.6, 1.3)} ${roundRect(4, 15.9, 16, 2.6, 1.3)}`,
+  view: () => `${ring(3, 3, 11.5, 11.5, 2, 2.2)} ${ring(9.5, 9.5, 11.5, 11.5, 2, 2.2)}`,
+  tleft: () => tri(17, 5, 17, 19, 6, 12),
+  tright: () => tri(7, 5, 18, 12, 7, 19),
 };
 // The icon at x, y (its top left), size pixels square.
 function icon(name, x, y, color, a = '&H00&', size = 24) {
@@ -137,7 +142,7 @@ function icon(name, x, y, color, a = '&H00&', size = 24) {
 // ---- a controller button, as a small badge: round for A, B, X, Y and the D-pad, a pill for the
 // rest (L1, Select…). Light, with dark lettering, like the prompts in console menus. Returns
 // { ass, w } with (x, cy) its left edge and middle.
-const ARROWS = { '▲': 'up', '▼': 'down', '◀': 'left', '▶': 'right' };
+const ARROWS = { '▲': 'up', '▼': 'down', '◀': 'left', '▶': 'right', '☰': 'menu', '⧉': 'view', '◁': 'tleft', '▷': 'tright' };
 function badge(key, x, cy, k = 1, size = 26) {
   const a = alpha(0x00, k);
   const round = /^[ABXY]$/.test(key) || ARROWS[key];

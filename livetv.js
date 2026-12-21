@@ -382,4 +382,83 @@ function providerOf(url) {
   return hit ? PROVIDERS[hit[1]] : '';
 }
 
-module.exports = { providerOf, parseM3u, parseXmltv, xmltvTime, fetchText, resolveList, mergeChannels, tidyName, qualityFromName, qualityLabel };
+// Which channels fit a genre's vibe, by the channel's name and its list's category ("Comedy",
+// "Fireplace 4K", "True Crime Now"): words for each genre, matched at the start of a word
+// (a trailing "s" or more letters where the word ends in *). Genres with no words get no channels.
+const VIBES = {
+  ambient: 'ambient, ambience, ambiance, fireplace*, yule log, aquarium*, relax*, calm*, chill*, lofi, lo-fi, slow tv, scenic*, scenery, nature, meditat*, sleep*, zen, rain*, ocean*, waves, aerial*, drone*, serenity, tranquil*, cozy, cosy, soothing, lounge, spa, views',
+  action: 'action',
+  adventure: 'adventure*, explor*, outdoor*, travel*',
+  animation: 'cartoon*, animat*, toon*, anime',
+  anime: 'anime, manga',
+  comedy: 'comedy, comedies, comedic, laugh*, funny, sitcom*, stand-up, standup, jokes, humor, humour',
+  standup: 'stand-up, standup, comedy, comedies, laugh*',
+  crime: 'crime*, cops, police, detective*, forensic*, investigat*, justice, court*, murder*',
+  truecrime: 'true crime, crime*, forensic*, investigat*, unsolved, murder*, cold case*, detective*, justice',
+  serialkiller: 'true crime, forensic*, murder*, killer*',
+  courtroom: 'court*, judge*, justice',
+  documentary: 'documentar*, docs, docu*, history, nature, wildlife, discover*, science, curiosity',
+  history: 'history, historic*',
+  drama: 'drama*',
+  family: 'family, kids, children',
+  kids: 'kids, kid, children, cartoon*, toon*, junior, baby, preschool, teen*',
+  fantasy: 'fantasy',
+  scifi: 'sci-fi, scifi, sci fi, science fiction, space, syfy, star trek, doctor who',
+  space: 'space, nasa, astronom*, cosmos',
+  horror: 'horror*, scary, scream*, fright*, chiller*, terror*, haunt*, monster*',
+  halloween: 'halloween, horror*, haunt*, spooky',
+  mystery: 'myster*, whodunit*, detective*, sleuth*',
+  thriller: 'thriller*, suspense',
+  romance: 'romance, romantic, love',
+  valentines: 'romance, romantic, love',
+  holiday: 'christmas, xmas, holiday*, yule*, festive',
+  war: 'war, military, warfare, ww2, wwii',
+  western: 'western*, cowboy*, frontier',
+  reality: 'reality',
+  news: 'news',
+  sports: 'sport*, football, soccer, basketball, baseball, hockey, golf, racing, fight*, wrestling, boxing, tennis, nfl, nba, mlb, nhl, ufc',
+  music: 'music*, hits, concert*, rock, pop, jazz, country, hip hop, hip-hop, r&b, karaoke',
+  musicals: 'musical*, broadway',
+  soap: 'soap*, novela*, telenovela*',
+  talk: 'talk',
+  martialarts: 'martial arts, kung fu, karate, kungfu',
+  cult: 'cult, b-movie*, grindhouse',
+  classics: 'classic*, retro, vintage, golden age, black and white',
+  greats: 'classic*',
+  seventies: '70s, seventies',
+  eighties: '80s, eighties',
+  nineties: '90s, nineties',
+  british: 'british, bbc, uk',
+  bollywood: 'bollywood, hindi',
+  kdrama: 'k-drama, kdrama, korean',
+  korean: 'korean, k-drama, kdrama',
+  spanish: 'spanish, español, espanol, latino*, en español',
+  french: 'french, français, francais',
+  japanese: 'japan*',
+  dinosaurs: 'dinosaur*, jurassic',
+  zombies: 'zombie*, walking dead',
+  superhero: 'superhero*, comic*, marvel, dc',
+  disaster: 'disaster*, survival',
+  cyberpunk: 'cyberpunk',
+  roadtrip: 'road trip*, travel*',
+};
+const vibeCache = new Map();
+function vibeOf(genre) {
+  if (vibeCache.has(genre)) return vibeCache.get(genre);
+  const words = VIBES[genre];
+  let re = null;
+  if (words) {
+    const alt = words.split(',').map((w) => w.trim()).filter(Boolean).map((w) => {
+      const open = w.endsWith('*');
+      const body = (open ? w.slice(0, -1) : w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[\\s_-]*');
+      return open ? `${body}[\\p{L}\\d]*` : `${body}s?`;
+    });
+    re = new RegExp(`(?:^|[^\\p{L}\\d])(?:${alt.join('|')})(?![\\p{L}\\d])`, 'iu');
+  }
+  vibeCache.set(genre, re);
+  return re;
+}
+// Does this channel fit that genre? (Its name and category; Ambient also by what it shows, "Fireplace".)
+const fitsVibe = (genre, c) => { const re = vibeOf(genre); return Boolean(re && re.test(`${c.name || ''} | ${c.group || ''}`)); };
+
+module.exports = { VIBES, vibeOf, fitsVibe, providerOf, parseM3u, parseXmltv, xmltvTime, fetchText, resolveList, mergeChannels, tidyName, qualityFromName, qualityLabel };

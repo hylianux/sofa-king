@@ -18,6 +18,12 @@ After the titles named after what you typed comes **About “…”**: films and
 
 **Only what's on your services** (beside the heading, on to start) leaves out films and series you can't stream on your services, a free one, or your own server; the heading says how many. See [Your streaming services](getting-started.md#your-streaming-services).
 
+**Episodes about …:** type a show and something that happens in it (*simpsons cruise*) and the show comes up first, saying how many of its episodes are about the rest; choose it for those episodes (ones with the word in their title first), and an episode for the show's page, which says which episode it was. If the show's on your server, its episode list opens at that episode. It needs at least two words, one naming the show.
+
+**Music** comes last in the same results: songs, albums and artists on your servers, then a few from the music catalogue. (Search from the Music side shows music only.)
+
+**Select** opens this search from anywhere.
+
 Your live TV channels are searched too: **Live channels** whose names match, and **On your live channels** for programmes in the next two days whose titles match. Choosing one tunes in (a programme that hasn't started yet says when it does).
 
 A title's page shows where you can watch it:

@@ -180,3 +180,17 @@ body.less-motion *, body.less-motion *::before, body.less-motion *::after {
 .tvkb .kb-dialog { animation: tv-pop var(--tv-in) var(--tv-ease); }
 .tvkb .k { transition: background-color 120ms ease, color 120ms ease, transform 120ms ease, box-shadow 120ms ease; }
 .tvkb .k.sel { transform: translateY(-1px); }
+
+/* Button pictures (☰ Menu, ⧉ View, the first Steam Controller's ◁ ▷) and face-button colours,
+   as on the controller you're using (bindings.js). */
+kbd[data-glyph] { padding: 0 0.3em; }
+kbd[data-glyph] svg { width: 1.05em; height: 1.05em; fill: currentColor; display: block; }
+kbd[data-face] { font-weight: 800; }
+kbd[data-face="xbox-g"] { color: #2a9d3a; }
+kbd[data-face="xbox-r"] { color: #d93a2b; }
+kbd[data-face="xbox-b"] { color: #2b6fd9; }
+kbd[data-face="xbox-y"] { color: #c99400; }
+kbd[data-face="playstation-b"] { color: #4a7fe0; }
+kbd[data-face="playstation-r"] { color: #e0475a; }
+kbd[data-face="playstation-p"] { color: #d36bc2; }
+kbd[data-face="playstation-g"] { color: #2fb38a; }

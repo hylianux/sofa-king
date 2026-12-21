@@ -30,7 +30,7 @@ app.whenReady().then(async () => {
     const js = (c) => wc.executeJavaScript(c);
     await wc.executeJavaScriptInIsolatedWorld(999, [{ code: PAD }]);
     const pad = async (id, b = 13) => { await wc.executeJavaScriptInIsolatedWorld(999, [{ code: `window.__pad(${JSON.stringify(id)}); window.__press(${b}); 1` }]); await wait(700); };
-    const hint = (a) => js(`(() => { const k = document.querySelector('#screen-home [data-bind="${a}"]'); return k ? k.textContent : '(none)'; })()`);
+    const hint = (a) => js(`(() => { const k = document.querySelector('#screen-home [data-bind="${a}"]'); return k ? (k.querySelector('svg') ? k.dataset.glyph : k.textContent) : '(none)'; })()`); // (a picture: its token, ☰ for Menu)
     const tabKey = () => js(`document.querySelector('#tabs [data-bind="scrollup"]').textContent`);
 
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Down' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Down' }); await wait(600);
@@ -45,9 +45,9 @@ app.whenReady().then(async () => {
     await pad('Pro Controller (STANDARD GAMEPAD Vendor: 057e Product: 2009)');
     check('Nintendo controller: the bottom button is B, + for the menu', (await hint('ok')) === 'B' && (await hint('menu')) === '+', `${await hint('ok')} ${await hint('menu')}`);
     await pad('Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)');
-    check('Xbox controller: A, Menu, LB', (await hint('ok')) === 'A' && (await hint('menu')) === 'Menu' && (await tabKey()) === 'LB', `${await hint('ok')} ${await hint('menu')} ${await tabKey()}`);
+    check('Xbox controller: A, Menu, LB', (await hint('ok')) === 'A' && (await hint('menu')) === '☰' && (await tabKey()) === 'LB', `${await hint('ok')} ${await hint('menu')} ${await tabKey()}`);
     await pad('Steam Virtual Gamepad (STANDARD GAMEPAD Vendor: 28de Product: 11ff)');
-    check('Steam controller: A, Menu, L1', (await hint('ok')) === 'A' && (await hint('menu')) === 'Menu' && (await tabKey()) === 'L1');
+    check('Steam controller: A, Menu, L1', (await hint('ok')) === 'A' && (await hint('menu')) === '☰' && (await tabKey()) === 'L1');
     await pad('8BitDo Something (STANDARD GAMEPAD Vendor: 2dc8 Product: 6001)');
     check('any other controller: A, Start, L1', (await hint('ok')) === 'A' && (await hint('menu')) === 'Start');
 
@@ -60,7 +60,7 @@ app.whenReady().then(async () => {
     await js("openSettings({ focus: 'input-now' }); setSettingsTab('controller'); 0"); await wait(600);
     check('Settings → Controller says the keyboard is in use', /keyboard/.test(await js("document.getElementById('input-now').textContent")), await js("document.getElementById('input-now').textContent"));
     await pad('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)', 12);
-    check('...then the PlayStation controller, and the button list uses its names', /PlayStation/.test(await js("document.getElementById('input-now').textContent")) && /✕/.test(await js("document.getElementById('bindings').textContent")));
+    check('...then the PlayStation controller, and the button list uses its names', /DualSense|PlayStation/.test(await js("document.getElementById('input-now').textContent")) && /✕/.test(await js("document.getElementById('bindings').textContent")));
   } catch (err) { check('test ran', false, err.stack); }
   app.exit(0);
 });

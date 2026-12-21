@@ -96,6 +96,7 @@ if (location.protocol === 'file:') {
     // search (home page)
     search: (query) => ipcRenderer.invoke('tmdb:search', String(query)),
     searchPage: (query, page) => ipcRenderer.invoke('tmdb:search-page', String(query), Number(page) || 1),
+    episodeSearch: (query) => ipcRenderer.invoke('tmdb:episode-search', String(query)),
     titleQr: (kind, id, imdbId) => ipcRenderer.invoke('tmdb:qr', String(kind), String(id), imdbId ? String(imdbId) : ''),
     person: (id) => ipcRenderer.invoke('tmdb:person', Number(id)),
     details: (kind, id) => ipcRenderer.invoke('tmdb:details', String(kind), Number(id)),
@@ -144,6 +145,8 @@ if (location.protocol === 'file:') {
     setMyServices: (ids) => ipcRenderer.invoke('ui:set-my-services', Array.isArray(ids) ? ids.map(String) : []),
     setOnlyMine: (on) => ipcRenderer.invoke('ui:set-only-mine', on === true),
     setSearchMine: (on) => ipcRenderer.invoke('ui:set-search-mine', on === true),
+    setSelect: (what) => ipcRenderer.invoke('ui:set-select', what === 'side' ? 'side' : 'search'),
+    onSelectPressed: (fn) => ipcRenderer.on('select:pressed', (_e, what) => fn(what)),
     setDrawSize: (size) => ipcRenderer.invoke('ui:set-draw-size', size && { w: Number(size.w), h: Number(size.h) }),
     setSaver: (patch) => ipcRenderer.invoke('ui:set-saver', { ...(patch && 'on' in patch ? { on: Boolean(patch.on) } : {}), ...(patch && 'minutes' in patch ? { minutes: Number(patch.minutes) } : {}) }),
     saverFront: () => ipcRenderer.invoke('saver:front'),
@@ -174,6 +177,7 @@ if (location.protocol === 'file:') {
     livePair: (a, b, same) => ipcRenderer.invoke('live:pair', String(a), String(b), Boolean(same)),
     livePlay: (ids, startId) => ipcRenderer.invoke('live:play', ids.map(String), String(startId)),
     liveFind: (query) => ipcRenderer.invoke('live:find', String(query || '')),
+    liveForGenre: (genre) => ipcRenderer.invoke('live:for-genre', String(genre || '')),
     liveOnAir: (title) => ipcRenderer.invoke('live:on-air', String(title || '')),
     onLiveChanged: listen('live:changed'),
     iptvMeta: () => ipcRenderer.invoke('iptv:meta'),
@@ -380,11 +384,14 @@ function padFamily(id) {
   return 'generic';
 }
 let inputKind = null;
+let inputId = null;
 let lastPadAt = -1e9;
-function noteInput(kind) {
-  if (kind === inputKind) return;
+// (The controller's name goes along too: it holds its USB ids, which say the exact model.)
+function noteInput(kind, id = null) {
+  if (kind === inputKind && (kind === 'keyboard' || id === inputId)) return;
   inputKind = kind;
-  ipcRenderer.send('input-kind', kind);
+  if (kind !== 'keyboard') inputId = id;
+  ipcRenderer.send('input-kind', kind, kind === 'keyboard' ? null : String(id || '').slice(0, 200));
 }
 // A real key press (not one the app sends for a controller button, which follows a press).
 window.addEventListener('keydown', (e) => { if (e.isTrusted && performance.now() - lastPadAt > 600) noteInput('keyboard'); }, true);
@@ -403,7 +410,7 @@ function readPads() {
     if (!pad) continue;
     const before = raw.size;
     pad.buttons.forEach((b, i) => { if (b && (b.pressed || b.value > 0.5)) raw.add(i); });
-    if (raw.size > before || pad.axes.some((v) => Math.abs(v) > STICK)) { lastPadAt = performance.now(); noteInput(padFamily(pad.id)); }
+    if (raw.size > before || pad.axes.some((v) => Math.abs(v) > STICK)) { lastPadAt = performance.now(); noteInput(padFamily(pad.id), pad.id); }
     for (const [index, action] of Object.entries(BUTTONS)) {
       if (raw.has(Number(index))) active.add(action);
     }

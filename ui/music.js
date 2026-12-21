@@ -155,6 +155,33 @@ async function runMusicSearch() {
   searchSuggestSoon(0);
 }
 
+// Music in the main search (films, series and live TV): your servers' songs, albums and artists,
+// then a few from the catalogue, last in the list under their own headings. (Search from the
+// Music home still shows music alone.)
+async function addMusicResults(q, seq) {
+  const [res, mine] = await Promise.all([tv.musicSearch(q).catch(() => ({})), tv.musicSearchServers(q).catch(() => ({}))]);
+  if (seq !== search.seq || search.music || search.person) return;
+  const yours = mine.ok || { artists: [], albums: [], songs: [] };
+  const cat = res.ok || { artists: [], albums: [], songs: [] };
+  const manyServers = new Set(yours.songs.map((x) => x.serverId)).size > 1;
+  const groups = [
+    ['Music · songs on your servers', yours.songs.slice(0, 12), { onServers: true, server: manyServers }],
+    ['Music · albums on your servers', yours.albums.slice(0, 12), { onServers: true }],
+    ['Music · artists on your servers', yours.artists.slice(0, 8), { onServers: true }],
+    ['Music · artists', cat.artists.slice(0, 6)], ['Music · albums', cat.albums.slice(0, 8)],
+  ];
+  const list = $('results');
+  list.querySelectorAll('.music-part').forEach((n) => n.remove());
+  let i = 0;
+  for (const [title, items, how] of groups) {
+    if (!items.length) continue;
+    list.append(el('h3', { class: `results-head music music-part${i ? '' : ' music-first'}`, textContent: title }));
+    for (const it of items) { const c = musicCard(it, how); c.classList.add('music-part'); c.style.setProperty('--i', String(i++)); list.append(c); }
+  }
+  if (i && /^Nothing found/.test($('results-label').textContent)) $('results-label').textContent = `Results for “${q}”`;
+  if (i) $('results-message').hidden = true;
+}
+
 // A song found on your servers: it plays at once.
 function playServerSong(item) {
   toast(`Playing ${item.title}…`, 3000);
@@ -930,6 +957,7 @@ const RADIO_TABS = [
   { id: 'mine', name: 'Your stations' },
   { id: 'recent', name: 'Recently played' },
   { id: 'popular', name: 'Popular' },
+  { id: 'ambient', name: 'Ambient' },
   { id: 'somafm', name: 'SomaFM' },
   { id: 'search', name: 'Search' },
   { id: 'countries', name: 'Country' },
@@ -990,7 +1018,7 @@ async function showRadioTab(tab, { focusList = false } = {}) {
   if (seq !== radio.seq) return;
   if (r.error) { note.textContent = 'The station list isn\'t answering. Check your internet connection.'; return; }
   radio.list = r.ok;
-  note.textContent = r.ok.length ? ({ favorites: 'Your favourite stations. ☆ beside any station adds it here.', mine: 'Stations you added (Settings → Setup → Radio stations).', recent: 'The stations you\'ve listened to lately, newest first.', popular: `The most played stations in ${(radio.state && radio.state.country) || 'your country'}.`, somafm: 'Listener-supported, ad-free channels from San Francisco.', search: `Stations matching “${radio.search}”.` }[tab] || '')
+  note.textContent = r.ok.length ? ({ favorites: 'Your favourite stations. ☆ beside any station adds it here.', mine: 'Stations you added (Settings → Setup → Radio stations).', recent: 'The stations you\'ve listened to lately, newest first.', popular: `The most played stations in ${(radio.state && radio.state.country) || 'your country'}.`, somafm: 'Listener-supported, ad-free channels from San Francisco.', ambient: 'Calm stations: ambient, drone and chill.', search: `Stations matching “${radio.search}”.` }[tab] || '')
     : ({ favorites: 'No favourites yet. Press ☆ beside a station to add it.', mine: 'Add your own in Settings → Setup → Radio stations.', recent: 'Nothing yet: stations you listen to show up here.', search: `Nothing found for “${radio.search}”.` }[tab] || 'Nothing here.');
   listBox.replaceChildren(...r.ok.map((st, i) => radioRow(st, i, { removable: tab === 'recent' })));
   // Recently played: a way to clear the lot (after asking).
