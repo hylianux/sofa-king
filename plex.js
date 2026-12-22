@@ -12,6 +12,7 @@
 // address), and the account's token only to plex.tv.
 
 const os = require('os');
+const { seasonOfPath, fileSort } = require('./extraseason');
 
 const PLEX_TV = 'https://plex.tv';
 const TIMEOUT = 10_000;
@@ -374,16 +375,54 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
     const versions = [it, ...others].filter(Boolean).flatMap(versionsOf);
     // Two with the same name ("Toy Story" twice): their picture size tells them apart.
     for (const v of versions) if (v.res && versions.some((w) => w !== v && w.name === v.name)) v.name = `${v.name} · ${v.res}`;
-    const list = (mc(ex).Metadata || [])
-      .filter((x) => x.ratingKey && x.Media && x.Media[0] && x.Media[0].Part && x.Media[0].Part[0] && /^\/library\/parts\//.test(x.Media[0].Part[0].key || ''))
-      .map((x) => ({
-        itemId: String(x.ratingKey),
-        name: x.title || 'Extra',
-        kind: EXTRA_KINDS[x.subtype] || 'Extra',
-        minutes: x.duration ? Math.max(1, Math.round(x.duration / MS / 60)) : null,
-        picture: x.thumb ? `jfimg://${server.id}/Items/${x.ratingKey}/Images/Primary` : null,
-      }));
-    return { versions, extras: list };
+    let list = localExtras(server, ex);
+    // A show's page: only the extras for the whole show (each season's are with its episodes).
+    let inSeasons = 0;
+    if (it && it.type === 'show') {
+      const g = await seriesExtras(server, itemId).catch(() => null);
+      if (g) { list = g.series; inSeasons = Object.values(g.seasons).reduce((n, l) => n + l.length, 0); }
+    }
+    return { versions, extras: list, inSeasons };
+  }
+  // Plex's list of a title's extras, the local ones (files of your own) only.
+  const localExtras = (server, ex) => (mc(ex).Metadata || [])
+    .filter((x) => x.ratingKey && x.Media && x.Media[0] && x.Media[0].Part && x.Media[0].Part[0] && /^\/library\/parts\//.test(x.Media[0].Part[0].key || ''))
+    .map((x) => ({
+      itemId: String(x.ratingKey),
+      name: x.title || 'Extra',
+      kind: EXTRA_KINDS[x.subtype] || 'Extra',
+      trailer: x.subtype === 'trailer',
+      minutes: x.duration ? Math.max(1, Math.round(x.duration / MS / 60)) : null,
+      seconds: x.duration ? Math.round(x.duration / MS) : null,
+      picture: x.thumb ? `jfimg://${server.id}/Items/${x.ratingKey}/Images/Primary` : null,
+      file: x.Media[0].Part[0].file || '',
+      partKey: x.Media[0].Part[0].key,
+    }));
+  // A show's extras by season, as in jellyfin.js: each season's own list, plus the show's that sit
+  // in a season's folder or are named "S02 …".
+  async function seriesExtras(server, seriesId) {
+    const extrasOf = (id) => get(server, `/library/metadata/${encodeURIComponent(id)}/extras`).catch(() => null);
+    const [ex, seasonList] = await Promise.all([extrasOf(seriesId), seasons(server, seriesId).catch(() => [])]);
+    const out = { series: [], seasons: {} };
+    const seen = new Set();
+    const put = (e, season) => {
+      if (seen.has(e.itemId)) return;
+      seen.add(e.itemId);
+      e.season = season;
+      if (season == null) out.series.push(e); else (out.seasons[season] = out.seasons[season] || []).push(e);
+    };
+    const numbers = new Set(seasonList.map((s) => s.index).filter((n) => n != null));
+    for (let i = 0; i < seasonList.length; i += 6) {
+      const got = await Promise.all(seasonList.slice(i, i + 6).map((s) => extrasOf(s.id)));
+      got.forEach((r, j) => { const n = seasonList[i + j].index; for (const e of localExtras(server, r)) put(e, n ?? null); });
+    }
+    for (const e of localExtras(server, ex)) {
+      const n = seasonOfPath(e.file);
+      put(e, n != null && numbers.has(n) ? n : null);
+    }
+    out.series.sort(fileSort);
+    for (const l of Object.values(out.seasons)) l.sort(fileSort);
+    return out;
   }
 
   async function details(server, itemId) {
@@ -562,7 +601,7 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
 
   return {
     pinStart, pinCheck, account, servers, reconnect, find, hasTmdb, getItem, seasons, episodes, allEpisodes, nextUp, seriesTmdbId,
-    musicRandom, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras,
+    musicRandom, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras, seriesExtras,
     headers, musicAlbums, musicAlbum, musicRecent, musicSongs, musicFind, musicLibrary,
   };
 }

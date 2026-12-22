@@ -27,6 +27,7 @@ When your server's copy of a film gives you a choice, its page shows it under th
 - **Version:** other copies filed with the film, such as a RiffTrax or commentary cut. On Jellyfin, put the file beside the film with a dash and a name: `Toy Story (1995) - RiffTrax.mkv` next to `Toy Story (1995).mkv` shows as *RiffTrax*. Plex works the same way, and its editions (`Toy Story (1995) {edition-RiffTrax}`) show too.
 - **Sound:** when the version you picked has more than one sound track in its file (a commentary track, say), pick one before pressing play. Without a pick, the file's own default plays. You can still change track while watching: ▲ or Start, then Audio.
 - **Extras:** featurettes, deleted scenes, interviews and the film's own trailers from your server, in a row on the right. A plays one. Put them in an `extras`, `featurettes`, `behind the scenes` or `deleted scenes` folder beside the film, or name them with an ending like `-featurette`; your server's own guide has the full list. Theme songs and Plex's online trailers aren't shown.
+- **A show's extras, by season:** a show's page lists the extras for the whole show. Each season's are on the Episodes screen, under that season's episodes. An extra counts as a season's when it's in an extras folder inside that season's folder (`Pretend Show/Season 02/extras/Gag reel.mkv`, or `Season 02/Featurettes/…`), when your server files it under the season itself, or when its name starts like `S02 …` or `S02E05 …`. Anything else belongs to the whole show.
 
 If more than one of your servers has the film, Version and Sound are for the first one that offers a choice, and say which.
 
@@ -34,7 +35,7 @@ If more than one of your servers has the film, Version and Sound are for the fir
 
 With **mpv** installed, titles play straight from your server: the original file, no transcoding, with surround sound, HDR and every subtitle format. Where you stopped and what you've watched stay in step with your other Jellyfin and Plex apps.
 
-A show plays as a playlist, so the next episode follows on.
+A show plays as a playlist, so the next episode follows on. Each season's extras play after its last episode, and the whole show's after the very last one. Trailers are left out. To turn this off, use Settings → Playback → Playing → *Play a season's extras after its last episode*.
 
 How to control it:
 
@@ -68,7 +69,7 @@ Everything the app draws over mpv uses the Inter typeface (it comes with the app
 
 Change any of these in **Settings → Controller → Buttons in mpv**. The app reads the controller and tells mpv what to do, so this works the same with every mpv (Flathub's can't read a controller itself). If you'd rather mpv read it itself, switch off *The app's menus in mpv* there: the buttons in the table then work straight away (no trigger needed), but there's no menu; they show along the bottom when something starts and while it's paused.
 
-**Playback options** (Settings → Playback → Playing): play the next episode automatically, skip intros and credits automatically (your server needs to have them marked, e.g. with Jellyfin's Intro Skipper plugin), ask before stopping, and ask "Are you still watching?" after a while. These show as small cards in the bottom-right corner with the button to press ("Y Skip the intro"); "Are you still watching?" sits in the middle of the dimmed picture. Changing the volume, subtitles or audio track shows a short note at the top.
+**Playback options** (Settings → Playback → Playing): play the next episode automatically, play a season's extras after its last episode, skip intros and credits automatically (your server needs to have them marked, e.g. with Jellyfin's Intro Skipper plugin), ask before stopping, and ask "Are you still watching?" after a while. These show as small cards in the bottom-right corner with the button to press ("Y Skip the intro"); "Are you still watching?" sits in the middle of the dimmed picture. Changing the volume, subtitles or audio track shows a short note at the top.
 
 **Skipping** (Settings → Playback → Skipping): how far each skip button goes, anywhere from 5 seconds to 10 minutes, back and ahead set separately. *After a pause, carry on from a second earlier* (off to start with) backs up a second whenever you carry on after pausing, so you don't miss the line you paused on.
 

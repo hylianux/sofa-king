@@ -3061,6 +3061,18 @@ jfHandler('jf:extras', (serverId, itemId, editions) => {
   return be(s).extras(s, String(itemId), (Array.isArray(editions) ? editions : []).map(String));
 });
 jfHandler('jf:item', (serverId, itemId) => { const s = serverFor(serverId); return be(s).getItem(s, String(itemId)); });
+// A show's extras by season (jellyfin.js / plex.js seriesExtras()), kept 10 minutes.
+const seriesExtrasKept = new Map(); // server id + show id -> { at, p }
+function seriesExtrasOf(server, seriesId) {
+  const key = `${server.id}:${seriesId}`;
+  const got = seriesExtrasKept.get(key);
+  if (got && Date.now() - got.at < 10 * 60_000) return got.p;
+  const p = be(server).seriesExtras(server, String(seriesId));
+  seriesExtrasKept.set(key, { at: Date.now(), p });
+  p.catch(() => seriesExtrasKept.delete(key));
+  return p;
+}
+jfHandler('jf:season-extras', (serverId, seriesId) => seriesExtrasOf(serverFor(serverId), seriesId));
 jfHandler('jf:seasons', (serverId, seriesId) => { const s = serverFor(serverId); return be(s).seasons(s, String(seriesId)); });
 jfHandler('jf:episodes', async (serverId, seriesId, seasonId) => {
   const server = serverFor(serverId);
@@ -3088,12 +3100,13 @@ const DEFAULT_PLAYBACK = {
   seek: { ...player.SEEK_DEFAULTS }, // how far each skip button goes, in seconds
   rewindOnResume: false, // after a pause, carry on from a second earlier
   appPad: true, // the app reads the controller in mpv (the menu, the hold buttons); off: mpv reads it itself
+  seasonExtras: true, // a show's extras play after their season's last episode (the whole show's after the last one)
 };
 
 function cleanPlayback(saved) {
   const p = { ...DEFAULT_PLAYBACK, stillWatching: { ...DEFAULT_PLAYBACK.stillWatching }, seek: { ...DEFAULT_PLAYBACK.seek } };
   if (!saved || typeof saved !== 'object') return p;
-  for (const k of ['autoplay', 'skipIntro', 'skipCredits', 'confirmStop', 'rewindOnResume', 'appPad']) if (typeof saved[k] === 'boolean') p[k] = saved[k];
+  for (const k of ['autoplay', 'skipIntro', 'skipCredits', 'confirmStop', 'rewindOnResume', 'appPad', 'seasonExtras']) if (typeof saved[k] === 'boolean') p[k] = saved[k];
   for (const k of Object.keys(p.seek)) if (saved.seek && player.SEEK_STEPS.includes(saved.seek[k])) p.seek[k] = saved.seek[k];
   const sw = saved.stillWatching || {};
   if (['off', 'episodes', 'time'].includes(sw.mode)) p.stillWatching.mode = sw.mode;
@@ -3287,7 +3300,32 @@ async function forgetCovers() {
   coverFiles.clear();
 }
 
-const titleOf = (e) => (e.series ? `${e.series} · S${e.season ?? '?'}E${e.episode ?? '?'} · ${e.name}` : e.name);
+const titleOf = (e) => (e.type === 'Extra' ? `${e.series || ''} · ${e.season != null ? `Season ${e.season} extra` : 'Extra'} · ${e.name}`
+  : e.series ? `${e.series} · S${e.season ?? '?'}E${e.episode ?? '?'} · ${e.name}` : e.name);
+
+// Settings → Playback → Play a season's extras after it: each season's extras go in the list after
+// its last episode, and the whole show's after the very last one (trailers left out). Whatever the
+// server has in a few seconds; otherwise just the episodes.
+async function withSeasonExtras(server, seriesId, all) {
+  if (!CONFIG.playback.seasonExtras) return all;
+  const g = await Promise.race([seriesExtrasOf(server, seriesId).catch(() => null), new Promise((r) => setTimeout(() => r(null), 5000))]);
+  if (!g) return all;
+  const asItem = (e, season) => ({
+    id: e.itemId, type: 'Extra', name: e.name, kind: e.kind, series: all[0] && all[0].series, seriesId, season,
+    runtime: e.seconds || (e.minutes ? e.minutes * 60 : null), position: 0, played: false, partKey: e.partKey || null, parts: {},
+  });
+  const keep = (l) => (l || []).filter((e) => !e.trailer);
+  const out = [];
+  let added = 0;
+  all.forEach((e, i) => {
+    out.push(e);
+    const next = all[i + 1];
+    if (e.season != null && (!next || next.season !== e.season)) for (const x of keep(g.seasons[e.season])) { out.push(asItem(x, e.season)); added += 1; }
+    if (!next) for (const x of keep(g.series)) { out.push(asItem(x, null)); added += 1; }
+  });
+  if (added) log.debug(`[mpv] ${added} extra${added === 1 ? '' : 's'} put after their seasons`);
+  return out;
+}
 
 // choice: { sourceId, aid } (a version and a sound track picked on the title's page; first file only).
 async function playInMpv(server, itemId, resume, how, choice = null) {
@@ -3299,7 +3337,7 @@ async function playInMpv(server, itemId, resume, how, choice = null) {
     try {
       const all = await enrichEpisodes(server, await be(server).allEpisodes(server, first.seriesId), { plots: false });
       const i = all.findIndex((e) => e.id === first.id);
-      if (i >= 0) { list = all; index = i; }
+      if (i >= 0) { list = await withSeasonExtras(server, first.seriesId, all); index = list.indexOf(all[i]); }
     } catch { /* play just this one */ }
   }
   const entries = list.map((e, i) => ({
@@ -3603,8 +3641,8 @@ async function startEpisode(sess, ctl, i) {
   if (!item) return;
   const cur = { index: i, item, ids: null, segments: [], inSegment: null, lastPos: null, lastProgress: 0 };
   sess.current = cur;
-  sess.started += 1;
-  if (sess.started > 1 && stillWatchingDue(sess)) askStillWatching(sess, ctl);
+  if (item.type !== 'Extra') sess.started += 1; // ("still watching?" counts episodes, not their extras)
+  if (sess.started > 1 && item.type !== 'Extra' && stillWatchingDue(sess)) askStillWatching(sess, ctl);
   try {
     const api = be(sess.server);
     const sourceId = sess.choice && sess.choice.index === i ? sess.choice.sourceId : undefined;

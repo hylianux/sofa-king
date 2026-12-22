@@ -1367,6 +1367,10 @@ async function renderServerExtras(seq, matches) {
   // (The same extra on two servers shows once.)
   const seen = new Set();
   const cards = [];
+  // (A show: its seasons' own extras are with their episodes.)
+  const inSeasons = Math.max(0, ...found.map(({ x }) => (x && x.inSeasons) || 0));
+  $('d-extras-seasons').textContent = inSeasons ? `${inSeasons === 1 ? 'One more is' : `${inSeasons} more are`} with ${inSeasons === 1 ? 'its season' : 'their seasons'}, under Episodes.` : '';
+  $('d-extras-seasons').hidden = !inSeasons;
   for (const { m, x } of found) {
     for (const e of (x && x.extras) || []) {
       const key = `${e.name.toLowerCase().trim()}|${e.minutes}`;
@@ -1377,7 +1381,7 @@ async function renderServerExtras(seq, matches) {
   }
   $('d-extras').replaceChildren(...cards);
   $('d-extras').dataset.row = '';
-  $('d-extras-box').hidden = !cards.length;
+  $('d-extras-box').hidden = !cards.length && !inSeasons;
   const inMpv = (serverId) => appsState.mpv && (String(serverId).startsWith('plex-') || playerChoice === 'mpv');
   const hit = found.find(({ m, x }) => m.itemType === 'Movie' && x && inMpv(m.serverId) &&
     (x.versions.length > 1 || x.versions.some((v) => v.audio.length > 1)));
@@ -1597,6 +1601,21 @@ async function showSeason(seasonId, highlightId) {
     list.append(row);
   }
   if (highlightId) list.querySelector(`[data-id="${CSS.escape(highlightId)}"]`)?.scrollIntoView({ block: 'center' });
+  seasonExtras(seasonId);
+}
+
+// This season's extras, under its episodes (from an extras folder inside the season's folder, or
+// named "S02 …"; the whole show's are on its page).
+async function seasonExtras(seasonId) {
+  const season = eps.seasons.find((s) => s.id === seasonId);
+  if (!season || season.index == null) return;
+  const r = await tv.jfSeasonExtras(eps.serverId, eps.seriesId).catch(() => null);
+  const list = (r && r.ok && r.ok.seasons[season.index]) || [];
+  if (eps.seasonId !== seasonId || !list.length || $('ep-list').querySelector('.ep-extras')) return;
+  const m = { serverId: eps.serverId };
+  const row = el('div', { class: 'people-row extras-row ep-extras' }, ...list.map((e) => extraCard(m, e)));
+  row.dataset.row = '';
+  $('ep-list').append(el('h3', { class: 'ep-extras-head', textContent: `Extras for ${season.name}` }), row);
 }
 
 // Back from mpv: refresh what's watched and what's next.
@@ -2904,6 +2923,7 @@ function renderPlayback(p) {
   if (!p) return;
   playback = p;
   $('pb-autoplay').classList.toggle('on', p.autoplay);
+  $('pb-extras').classList.toggle('on', p.seasonExtras);
   $('pb-intro').classList.toggle('on', p.skipIntro);
   $('pb-credits').classList.toggle('on', p.skipCredits);
   $('pb-stop').classList.toggle('on', p.confirmStop);
@@ -2925,6 +2945,7 @@ async function setPlayback(patch) {
 }
 
 $('pb-autoplay').addEventListener('click', () => setPlayback({ autoplay: !playback.autoplay }));
+$('pb-extras').addEventListener('click', () => setPlayback({ seasonExtras: !playback.seasonExtras }));
 $('pb-intro').addEventListener('click', () => setPlayback({ skipIntro: !playback.skipIntro }));
 $('pb-credits').addEventListener('click', () => setPlayback({ skipCredits: !playback.skipCredits }));
 $('pb-stop').addEventListener('click', () => setPlayback({ confirmStop: !playback.confirmStop }));

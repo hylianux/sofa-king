@@ -7,6 +7,7 @@
 const dgram = require('dgram');
 const os = require('os');
 const { tidy } = require('./lyrics');
+const { seasonOfPath, fileSort } = require('./extraseason');
 
 const CLIENT = 'SOFA King';
 const TIMEOUT = 8000;
@@ -612,16 +613,61 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
       audio: soundTracks(src.MediaStreams),
     }));
     const seen = new Set();
-    const list = [...(Array.isArray(special) ? special : []), ...(Array.isArray(trailers) ? trailers : [])]
+    let list = [...(Array.isArray(special) ? special : []), ...(Array.isArray(trailers) ? trailers : [])]
       .filter((x) => x && x.Id && !NOT_EXTRAS.has(x.ExtraType) && !seen.has(x.Id) && seen.add(x.Id))
-      .map((x) => ({
-        itemId: x.Id,
-        name: x.Name || 'Extra',
-        kind: EXTRA_KINDS[x.ExtraType] || (x.Type === 'Trailer' ? 'Trailer' : 'Extra'),
-        minutes: x.RunTimeTicks ? Math.max(1, Math.round(x.RunTimeTicks / TICKS / 60)) : null,
-        picture: x.ImageTags && x.ImageTags.Primary ? `jfimg://${server.id}/Items/${x.Id}/Images/Primary` : null,
-      }));
-    return { versions, extras: list };
+      .map((x) => extraOf(server, x));
+    // A show's page: only the extras for the whole show (each season's are with its episodes).
+    let inSeasons = 0;
+    if (it && it.Type === 'Series') {
+      const g = await seriesExtras(server, itemId).catch(() => null);
+      if (g) { list = g.series; inSeasons = Object.values(g.seasons).reduce((n, l) => n + l.length, 0); }
+    }
+    return { versions, extras: list, inSeasons };
+  }
+  function extraOf(server, x) {
+    return {
+      itemId: x.Id,
+      name: x.Name || 'Extra',
+      kind: EXTRA_KINDS[x.ExtraType] || (x.Type === 'Trailer' ? 'Trailer' : 'Extra'),
+      trailer: x.ExtraType === 'Trailer' || x.Type === 'Trailer',
+      minutes: x.RunTimeTicks ? Math.max(1, Math.round(x.RunTimeTicks / TICKS / 60)) : null,
+      seconds: x.RunTimeTicks ? Math.round(x.RunTimeTicks / TICKS) : null,
+      picture: x.ImageTags && x.ImageTags.Primary ? `jfimg://${server.id}/Items/${x.Id}/Images/Primary` : null,
+      file: typeof x.Path === 'string' ? x.Path : '',
+    };
+  }
+
+  // A show's extras by season: { series: [...], seasons: { <number>: [...] } }. A season's own
+  // extras (an extras folder inside its folder, when the server files them under the season), plus
+  // the show's that sit in a season's folder or are named "S02 …" (extraseason.js).
+  async function seriesExtras(server, seriesId) {
+    const id = encodeURIComponent(seriesId);
+    const [special, trailers, seasonList] = await Promise.all([
+      userGet(server, `${id}/SpecialFeatures`).catch(() => []),
+      userGet(server, `${id}/LocalTrailers`).catch(() => []),
+      seasons(server, seriesId).catch(() => []),
+    ]);
+    const out = { series: [], seasons: {} };
+    const seen = new Set();
+    const put = (x, season) => {
+      if (!x || !x.Id || NOT_EXTRAS.has(x.ExtraType) || seen.has(x.Id)) return;
+      seen.add(x.Id);
+      const e = { ...extraOf(server, x), season };
+      if (season == null) out.series.push(e); else (out.seasons[season] = out.seasons[season] || []).push(e);
+    };
+    const numbers = new Set(seasonList.map((s) => s.index).filter((n) => n != null));
+    // (Each season asked for its own, a few at a time.)
+    for (let i = 0; i < seasonList.length; i += 6) {
+      const got = await Promise.all(seasonList.slice(i, i + 6).map((s) => userGet(server, `${encodeURIComponent(s.id)}/SpecialFeatures`).catch(() => [])));
+      got.forEach((list, j) => { const n = seasonList[i + j].index; for (const x of Array.isArray(list) ? list : []) put(x, n ?? null); });
+    }
+    for (const x of [...(Array.isArray(special) ? special : []), ...(Array.isArray(trailers) ? trailers : [])]) {
+      const n = seasonOfPath(x && x.Path);
+      put(x, n != null && numbers.has(n) ? n : null);
+    }
+    out.series.sort(fileSort);
+    for (const l of Object.values(out.seasons)) l.sort(fileSort);
+    return out;
   }
 
   // Playback reports keep Jellyfin's "continue watching" and watched marks in step.
@@ -749,7 +795,7 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
   return {
     musicAlbums, musicAlbum, musicRecent, musicRandom, musicSongs, musicFind, musicLyrics, musicLibrary,
     normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find, hasTmdb,
-    showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report, extras,
+    showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report, extras, seriesExtras,
     allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,
   };
 }

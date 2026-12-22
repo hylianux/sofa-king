@@ -374,6 +374,7 @@
       <div class="people extras" id="d-extras-box" hidden>
         <p class="eyebrow">Extras</p>
         <div class="people-row extras-row" id="d-extras"></div>
+        <p class="fine" id="d-extras-seasons" hidden></p>
       </div>
       <div class="people" id="d-people-box" hidden>
         <p class="eyebrow">Cast &amp; crew</p>
@@ -786,6 +787,9 @@
       <button class="pill toggle" data-nav id="pb-autoplay">
         <span>Play the next episode automatically</span><span class="switch" aria-hidden="true"></span>
       </button>
+      <button class="pill toggle" data-nav id="pb-extras">
+        <span>Play a season's extras after its last episode</span><span class="switch" aria-hidden="true"></span>
+      </button>
       <button class="pill toggle" data-nav id="pb-intro">
         <span>Skip intros automatically</span><span class="switch" aria-hidden="true"></span>
       </button>
@@ -795,6 +799,7 @@
       <button class="pill toggle" data-nav id="pb-stop">
         <span>Ask "are you sure?" before stopping</span><span class="switch" aria-hidden="true"></span>
       </button>
+      <p class="fine">A season's extras are the ones in an extras folder inside its folder (like Season 02/extras or Season 02/Featurettes), or named like "S02 …". The whole show's extras play after its last episode. Trailers are left out.</p>
       <p class="fine">Intros and credits can be skipped when your server has marked them (Jellyfin 10.10 or newer, usually with the Intro Skipper plugin).</p>
 
       <p class="sub-label" data-group="Skipping">How far the skip buttons go in mpv</p>
