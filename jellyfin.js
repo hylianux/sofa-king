@@ -384,12 +384,32 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
     return seeds.filter((x) => !seen.has(x.kind + x.id) && seen.add(x.kind + x.id)).slice(0, limit);
   }
 
+  // The libraries this account can see, as the server names them ("Movies", "TV Shows", "Clips"…).
+  // Music, live TV, playlists, books, photos and collections are left out: Library is for videos.
+  const LIBRARY_KINDS = { movies: 'movie', tvshows: 'tv', homevideos: 'video', musicvideos: 'musicvideo', '': 'mixed', mixed: 'mixed' };
+  async function libraries(server) {
+    let r;
+    try {
+      r = await req(server.url, '/UserViews', { token: server.token, query: { userId: server.userId } });
+    } catch (err) {
+      if (err.status !== 404 && err.status !== 400) throw err;
+      r = await req(server.url, `/Users/${server.userId}/Views`, { token: server.token }); // older servers
+    }
+    return ((r && r.Items) || [])
+      .map((v) => ({ id: String(v.Id), name: v.Name || '', type: LIBRARY_KINDS[String(v.CollectionType || '').toLowerCase()] }))
+      .filter((v) => v.id && v.type);
+  }
+  // What to list in each kind of library (folders themselves aren't listed: their videos are).
+  const LIBRARY_ITEMS = { movie: 'Movie', tv: 'Series', video: 'Video,Movie', musicvideo: 'MusicVideo', mixed: 'Movie,Series,Video,MusicVideo' };
+
   // Your whole library, alphabetically, a page at a time. letter jumps to that letter and carries on from there.
-  async function library(server, { type, start = 0, limit = 60, letter = null }) {
+  // With libraryId, just that library (type is then its kind from libraries()).
+  async function library(server, { type, libraryId = null, start = 0, limit = 60, letter = null }) {
     const query = {
-      recursive: 'true', includeItemTypes: type === 'tv' ? 'Series' : 'Movie',
+      recursive: 'true', includeItemTypes: libraryId ? (LIBRARY_ITEMS[type] || LIBRARY_ITEMS.mixed) : type === 'tv' ? 'Series' : 'Movie',
       sortBy: 'SortName', sortOrder: 'Ascending', startIndex: String(start), limit: String(limit), fields: ROW_FIELDS,
     };
+    if (libraryId) query.parentId = libraryId;
     if (letter && /^[A-Z]$/.test(letter)) query.nameStartsWithOrGreater = letter;
     const r = await itemsQuery(server, query);
     const items = ((r && r.Items) || []).map(playable);
@@ -796,7 +816,7 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
     musicAlbums, musicAlbum, musicRecent, musicRandom, musicSongs, musicFind, musicLyrics, musicLibrary,
     normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find, hasTmdb,
     showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report, extras, seriesExtras,
-    allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,
+    allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, libraries, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,
   };
 }
 

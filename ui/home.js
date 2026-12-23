@@ -652,12 +652,16 @@ function openAllGenres() {
   body.querySelector('.genre')?.focus();
 }
 
-// ------------------------------------------------------------ Library: everything on a Jellyfin server
+// ------------------------------------------------------------ Library: everything on your servers
+//
+// Each server's own libraries, by the names given on the server ("Movies", "TV Shows", "Clips",
+// "Shorts"…), one pill each. A server that won't list them gets plain Movies and Shows instead.
 
-const lib = { serverId: null, type: 'movie', letter: null, servers: [] };
+const lib = { serverId: null, libId: null, type: 'movie', letter: null, servers: [], libs: [], picked: {} };
 const LETTERS = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+const PLAIN_LIBS = [{ id: null, name: 'Movies', type: 'movie' }, { id: null, name: 'Shows', type: 'tv' }];
 const libFeed = makeFeed($('lib-grid'), (n) => tv.browsePage({
-  source: 'jf-library', serverId: lib.serverId, type: lib.type, letter: lib.letter,
+  source: 'jf-library', serverId: lib.serverId, libraryId: lib.libId, type: lib.type, letter: lib.letter,
 }, n), {
   letters: true,
   onLetter: (l) => { for (const b of $('letters').children) b.classList.toggle('here', b.dataset.letter === l); },
@@ -669,12 +673,29 @@ $('letters').replaceChildren(...LETTERS.map((l) => {
   return b;
 }));
 
-for (const b of $('lib-type').children) {
-  b.addEventListener('click', () => {
-    lib.type = b.dataset.type;
-    for (const x of $('lib-type').children) x.classList.toggle('chosen', x === b);
-    reloadLibrary(false);
-  });
+const libKey = (x) => `${x.id}|${x.type}`;
+function pickLib(x) {
+  lib.libId = x.id;
+  lib.type = x.type;
+  lib.picked[lib.serverId] = libKey(x);
+  for (const b of $('lib-type').children) b.classList.toggle('chosen', b.dataset.key === libKey(x));
+}
+
+// The chosen server's libraries as pills (the one picked last time on that server stays picked).
+async function loadLibraries() {
+  const serverId = lib.serverId;
+  const res = await tv.mediaLibraries(serverId);
+  if (serverId !== lib.serverId) return false;
+  const libs = (res && res.ok && res.ok.length) ? res.ok : PLAIN_LIBS;
+  lib.libs = libs;
+  $('lib-type').replaceChildren(...libs.map((x) => {
+    const b = el('button', { class: 'pill', nav: true, textContent: x.name });
+    b.dataset.key = libKey(x);
+    b.addEventListener('click', () => { pickLib(x); reloadLibrary(false); });
+    return b;
+  }));
+  pickLib(libs.find((x) => libKey(x) === lib.picked[serverId]) || libs[0]);
+  return true;
 }
 
 async function jumpTo(letter) {
@@ -705,14 +726,14 @@ async function showLibrary(focus) {
   if (changed) {
     $('lib-servers').replaceChildren(...servers.map((x) => {
       const b = el('button', { class: `pill${x.id === lib.serverId ? ' chosen' : ''}`, nav: true, textContent: x.name });
-      b.addEventListener('click', () => {
+      b.addEventListener('click', async () => {
         lib.serverId = x.id;
         for (const y of $('lib-servers').children) y.classList.toggle('chosen', y === b);
-        reloadLibrary(false);
+        if (await loadLibraries()) reloadLibrary(false);
       });
       return b;
     }));
-    await reloadLibrary(focus);
+    if (await loadLibraries()) await reloadLibrary(focus);
   } else if (focus) {
     ($('lib-grid').querySelector('.card') || $('lib-type').querySelector('.chosen')).focus();
   }

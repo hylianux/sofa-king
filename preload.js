@@ -30,6 +30,7 @@ if (location.protocol === 'file:') {
     plexSignOut: () => ipcRenderer.invoke('plex:signout'),
     onPlexChanged: listen('plex:changed'),
     mediaServers: () => ipcRenderer.invoke('media:servers'),
+    mediaLibraries: (serverId) => ipcRenderer.invoke('media:libraries', serverId),
     findOnYouTube: (query) => ipcRenderer.send('ui:find-youtube', String(query || '').slice(0, 200)),
     open: (id, query) => ipcRenderer.send('ui:open', String(id), query == null ? null : String(query)),
     action: (name, arg) => ipcRenderer.send('ui:action', String(name), arg == null ? null : String(arg)),

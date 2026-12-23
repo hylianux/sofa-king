@@ -2137,3 +2137,4 @@ body.less-motion .rs-part.busy::before { border-right-color: var(--accent); opac
 /* A season's extras, under its episodes. */
 .ep-extras-head { flex: none; margin: 1rem 0 0; font-size: 1.05rem; font-weight: 600; color: var(--muted); }
 .ep-extras { flex: none; }
+.lib-libs .pill { max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

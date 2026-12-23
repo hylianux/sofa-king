@@ -143,10 +143,7 @@
     <main class="view library" id="view-library" hidden>
       <div class="lib-bar">
         <div class="lib-servers segmented" id="lib-servers"></div>
-        <div class="segmented" id="lib-type">
-          <button class="pill chosen" data-nav data-type="movie">Movies</button>
-          <button class="pill" data-nav data-type="tv">Shows</button>
-        </div>
+        <div class="segmented lib-libs" id="lib-type"></div>
       </div>
       <div class="lib-body">
         <div class="letters" id="letters"></div>
@@ -154,7 +151,7 @@
       </div>
       <div class="home-empty" id="lib-empty" hidden>
         <h2>Your video library</h2>
-        <p>Add a Jellyfin or Plex server to browse every movie and show on it.</p>
+        <p>Add a Jellyfin or Plex server to browse every library on it.</p>
         <button class="pill primary" data-nav id="lib-setup">Add a server</button>
       </div>
     </main>

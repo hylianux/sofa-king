@@ -298,9 +298,10 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
 
   // Your whole library, alphabetically, a page at a time, across every library of that kind.
   // letter jumps to that letter (in the first library) and carries on from there.
-  async function library(server, { type, start = 0, limit = 60, letter = null }) {
-    const ptype = type === 'tv' ? 'show' : 'movie';
-    const libs = await sections(server, ptype);
+  // With libraryId, just that library (one of libraries() below).
+  async function library(server, { type, libraryId = null, start = 0, limit = 60, letter = null }) {
+    const libs = libraryId ? (await sections(server)).filter((d) => String(d.key) === String(libraryId)) : await sections(server, type === 'tv' ? 'show' : 'movie');
+    const ptype = libraryId && libs[0] ? libs[0].type : type === 'tv' ? 'show' : 'movie';
     let skip = start;
     const items = [];
     let total = 0;
@@ -321,6 +322,13 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
       skip = Math.max(0, skip - size);
     }
     return { items, more: start + items.length < total };
+  }
+
+  // The libraries this account can see, by the names given on the server (films, shows and
+  // "Other videos" ones, which Plex counts as film libraries). Music and photos are left out.
+  async function libraries(server) {
+    return (await sections(server)).filter((d) => d.type === 'movie' || d.type === 'show')
+      .map((d) => ({ id: String(d.key), name: d.title || '', type: d.type === 'show' ? 'tv' : 'movie' }));
   }
 
   // ---------------------------------------------------------------- playing (in mpv)
@@ -601,7 +609,7 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
 
   return {
     pinStart, pinCheck, account, servers, reconnect, find, hasTmdb, getItem, seasons, episodes, allEpisodes, nextUp, seriesTmdbId,
-    musicRandom, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras, seriesExtras,
+    musicRandom, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, libraries, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras, seriesExtras,
     headers, musicAlbums, musicAlbum, musicRecent, musicSongs, musicFind, musicLibrary,
   };
 }

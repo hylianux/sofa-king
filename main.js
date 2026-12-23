@@ -2123,7 +2123,8 @@ function jfCard(server, it) {
     kind: 'jf', serverId: server.id, serverName: server.name, item: it,
     title: ep ? (it.series || it.name) : it.name,
     // Just the show or film on the card; which episode and which server are in its details.
-    sub: ep ? 'Series' : [it.year, 'Film'].filter(Boolean).join(' · '),
+    sub: ep || it.type === 'Series' ? [it.type === 'Series' && it.year, 'Series'].filter(Boolean).join(' · ')
+      : [it.year, it.type === 'Video' ? 'Video' : it.type === 'MusicVideo' ? 'Music video' : 'Film'].filter(Boolean).join(' · '),
     image: it.poster ? `jfimg://${encodeURIComponent(server.id)}/Items/${encodeURIComponent(it.poster)}/Images/Primary?fillHeight=450&quality=85` : null,
     progress: it.position > 0 && it.runtime && !it.played ? Math.min(1, it.position / it.runtime) : 0,
     // A wide picture for the big view: the show's (for an episode) or the film's.
@@ -2300,7 +2301,8 @@ ipcMain.handle('browse:page', async (event, spec, n) => {
     if (spec.source === 'jf-library') {
       const server = serverFor(String(spec.serverId));
       const r = await be(server).library(server, {
-        type: spec.type === 'tv' ? 'tv' : 'movie',
+        type: ['tv', 'video', 'musicvideo', 'mixed'].includes(spec.type) ? spec.type : 'movie',
+        libraryId: spec.libraryId ? String(spec.libraryId) : null,
         start: (page - 1) * LIBRARY_PAGE, limit: LIBRARY_PAGE,
         letter: typeof spec.letter === 'string' ? spec.letter : null,
       });
@@ -3011,6 +3013,12 @@ jfHandler('media:servers', async () => [
   ...publicServers().filter((x) => x.signedIn).map((x) => ({ ...x, kind: 'jellyfin' })),
   ...plexServers().map((x) => ({ id: x.id, name: x.name, url: x.url, signedIn: true, kind: 'plex' })),
 ]);
+
+// A server's own libraries ("Movies", "TV Shows", "Clips"…), for the pills in Library.
+jfHandler('media:libraries', async (serverId) => {
+  const server = serverFor(String(serverId));
+  return be(server).libraries(server);
+});
 
 jfHandler('jf:find', async (kind, tmdbId, title, year) => {
   const item = { kind: String(kind), tmdbId: Number(tmdbId), title: String(title), year };
