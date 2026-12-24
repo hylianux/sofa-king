@@ -274,6 +274,7 @@ And `var(--font-display)` / `var(--font-text)` for the fonts.
 | `bigCards` | `false` | Starts from the bigger card sizes of Big posters, instead of the smaller sizes of Rows. |
 | `rowScroll` | `"nearest"` | When a row comes into view, `"nearest"` scrolls just enough to show it (with its title) and `"start"` scrolls it to the top. |
 | `fillRows` | `0` | For rows your CSS wraps into a grid: show just enough titles to fill this many lines exactly, with More as the last tile, whatever the screen width. Titles left out get the class `.beyond`, which hides them. `0` shows every title. |
+| `rowsPerScreen` | `0` | Sizes the cards so exactly this many whole rows fill the room under the panel, nothing cut off. The width your CSS gives `.card` is the most they grow to (Big view: `10rem`). `0` leaves the cards at your CSS's size. |
 | `trailerInCard` | `false` | With `widenSelected`: a title's trailer (Settings → Interface → Screen → Trailers on Home) plays inside the selected, wide card, as Netflix does, instead of in the big picture at the top. |
 | `fillScreen` | `false` | For rows your CSS wraps into a grid: as many whole lines as fit on screen, filled exactly, with More as the last tile. If only one line of the usual size fits, the tiles shrink so there are two. |
 | `maxTitles` | `0` | Show at most this many titles in each row, with More right after them (Grid uses `9`, so More is the tenth tile). Titles left out get `.beyond`. `0` shows every title. |

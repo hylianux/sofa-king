@@ -385,15 +385,21 @@ function makeFeed(grid, fetchPage, { letters = false, onLetter = null, skip = nu
     grid.replaceChildren();
     grid.scrollTop = 0;
   };
+  // Shimmering stand-in cards while a page loads: a screenful for the first, a few at the end
+  // after that (owner: an opening list just looked blank).
+  f.waiting = () => {
+    if (grid.querySelector('.feed-wait')) return;
+    grid.append(...standIns(grid.querySelector('.card:not(.skeleton)') ? 6 : 18, 'feed-wait'));
+  };
+  const stopWaiting = () => { for (const x of grid.querySelectorAll('.feed-wait')) x.remove(); };
   f.load = async () => {
     if (f.loading || !f.more) return;
     f.loading = true;
     const gen = f.gen;
-    const loading = el('p', { class: 'grid-note', textContent: 'Loading…' });
-    grid.append(loading);
+    f.waiting();
     const res = await fetchPage(f.page + 1);
     if (gen !== f.gen) return;
-    loading.remove();
+    stopWaiting();
     f.loading = false;
     if (res.error) {
       f.more = false;
@@ -488,6 +494,8 @@ async function openMore(row, { eyebrow = 'More like this' } = {}) {
   for (const b of $('more-kind').children) b.classList.toggle('chosen', b.dataset.kind === 'all');
   for (const b of $('more-length').children) b.classList.toggle('chosen', b.dataset.length === 'all');
   $('more-length').hidden = !genre;
+  moreFeed.reset();
+  moreFeed.waiting(); // (at once, while it finds out what you've watched)
   // Hide what you've watched: only for a genre, and only when something can say what you watched.
   const [w, st] = genre ? await Promise.all([tv.watchedRecent().catch(() => null), tv.settings().catch(() => null)]) : [null, null];
   if (more.row !== row) return;
@@ -4883,7 +4891,7 @@ function fitRows() {
   // Everything in a row that isn't the picture (title, names, room for the ring): the most of any row.
   const fixed = Math.max(...shown.map((r) => r.offsetHeight - (r.querySelector('.card:not(.wide) .poster') || poster).offsetHeight));
   const cap = parseFloat(getComputedStyle(card).width); // the layout's own size is the most
-  const per = avail / n - rowGap;
+  const per = (avail - rowGap * (n - 1)) / n; // (n rows, with a gap between each, none after the last)
   // (A wide selected card keeps the same height as the others: 16:9 at the same height as 2:3.)
   const size = (w) => { style.textContent = `#rows .row-cards .card:not(.wide)${B().moreAt === 'title' ? '' : ', #rows .row-end'} { width: ${w.toFixed(1)}px; }
 #rows .row-cards .card.wide { width: ${(w * ratio * 16 / 9).toFixed(1)}px; }`; };

@@ -20,8 +20,9 @@ body.layout-netflix .hero {
 
 body.layout-netflix .row-cards { position: relative; scroll-behavior: auto; }
 
+/* The most a card grows to: the cards are sized to fill the height under the panel, up to this. */
 body.layout-netflix .row-cards .card,
-body.layout-netflix .row-end { width: 7.2rem; }
+body.layout-netflix .row-end { width: 10rem; }
 
 /* widenSelected: the selected card is .wide, and shows the wide picture */
 body.layout-netflix .row-cards .card.wide { width: 19.2rem; }
@@ -32,6 +33,15 @@ body.layout-netflix .row-cards .card.wide .poster { aspect-ratio: 16 / 9; }
 body.layout-netflix .row-cards .card .name { font-size: 0.85rem; -webkit-line-clamp: 2; height: 2.5em; }
 
 body.layout-netflix .row-cards .card .sub { font-size: 0.75rem; }
+
+/* The selected card's name takes one line and its details (year, film or series) the second, in
+   the same room as the others' two-line names, so no card keeps an empty line for them. */
+body.layout-netflix #rows .row-cards .card:not(.wide) .sub { display: none; }
+body.layout-netflix .row-cards .card.wide .name { -webkit-line-clamp: 1; height: 1.25em; }
+body.layout-netflix .row-cards .card.wide .sub { height: calc(0.85rem * 1.25 - 0.4rem); line-height: 1; overflow: visible; white-space: nowrap; text-overflow: ellipsis; }
+
+/* Less room between the top bar, the rows and the button hints: the cards get it. */
+body.layout-netflix #screen-home { row-gap: 1.2rem; }
 
 body.layout-netflix .row { margin-bottom: 1.1rem; }
 
