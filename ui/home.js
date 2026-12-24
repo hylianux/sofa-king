@@ -1651,7 +1651,8 @@ async function seasonExtras(seasonId) {
 tv.onJfPlayed(async ({ serverId, itemId, error }) => {
   if (!error) loadRows(); // Jump back in / Up next
   if (error) {
-    (screen === 'episodes' ? epStatus : screen === 'detail' ? status : toast)(error === 'mpv-failed'
+    (screen === 'episodes' ? epStatus : screen === 'detail' ? status : toast)(error === 'mpv-crashed' ? 'mpv crashed. The log (Settings → Advanced → Developer) has what it said.'
+      : error === 'mpv-failed'
       ? 'mpv quit straight away. The log (Settings → Advanced → Developer) has what it said; or pick another player in Settings → Playback → Playing.'
       : 'mpv didn\'t start. Check it\'s installed, or pick another player in Settings → Playback → Playing.');
     return;
@@ -3999,7 +4000,7 @@ async function playLive(shown, c) {
 
 tv.onLivePlayed(({ error, note }) => {
   if (note) toast(note, 8000);
-  else if (error) toast(error === 'mpv-failed' ? 'mpv quit straight away. The log (Settings → Advanced → Developer) has what it said.' : 'mpv didn\'t start. Check it\'s installed (Settings → Setup → Apps).', 6000);
+  else if (error) toast(error === 'mpv-crashed' ? 'mpv crashed. The log (Settings → Advanced → Developer) has what it said.' : error === 'mpv-failed' ? 'mpv quit straight away. The log (Settings → Advanced → Developer) has what it said.' : 'mpv didn\'t start. Check it\'s installed (Settings → Setup → Apps).', 6000);
   else toast('');
   if (view === 'live') getLiveState().then((s) => s && renderLive(s, { keep: true }));
 });

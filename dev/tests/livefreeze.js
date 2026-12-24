@@ -141,11 +141,11 @@ app.whenReady().then(async () => {
     let third = null;
     for (let i = 0; i < 80 && !/keeps freezing/.test(logText()); i++) {
       await wait(1000);
-      if (!third && (logText().match(/Plex Stuck: the picture froze/g) || []).length >= 3) third = Date.now();
+      if (!third && (logText().match(/Plex Stuck: (the picture froze|the stream broke)/g) || []).length >= 3) third = Date.now();
       if (third && Date.now() - third > 25000) break;
     }
     const lt = logText();
-    const retunes = (lt.match(/Plex Stuck: the picture froze/g) || []).length;
+    const retunes = (lt.match(/Plex Stuck: (the picture froze|the stream broke)/g) || []).length; // (a try that fails to open counts too)
     check('a stopped channel is tuned in again by itself', retunes >= 1, `${retunes} time(s); playlist asked ${stuckAsks - before} times`);
     // (After three, it's left alone: "keeps freezing", or, if the next try fails to open at all,
     // the usual "isn't working right now"; never a fourth try.)

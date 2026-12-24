@@ -72,6 +72,8 @@ function mpvOptions(how) {
   }
   return optionLists.get(key);
 }
+// Signals that mean mpv crashed (a quit, ours or yours, ends without one, or with SIGTERM).
+const CRASH_SIGNALS = ['SIGSEGV', 'SIGABRT', 'SIGBUS', 'SIGILL', 'SIGFPE', 'SIGTRAP'];
 const canGamepad = (how) => mpvOptions(how).then((out) => /--input-gamepad\b/.test(out));
 
 // The menus' lettering (Inter, in fonts/inter), for mpv's --osd-fonts-dir (mpv 0.38 and later).
@@ -914,6 +916,12 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       const words = said.replace(/[0-9a-f]{24,}/gi, '«hidden»').trim().split('\n').slice(-12).join('\n  ');
       if (log) log.warn(`[mpv] quit straight away (exit ${code}, started with ${how.via || how.cmd}). It said:\n  ${words || '(nothing)'}`);
       return finish('mpv-failed');
+    }
+    // mpv crashed (not closed by us or by you): say so, rather than back to the app as if you'd stopped.
+    if (CRASH_SIGNALS.includes(signal)) {
+      const words = said.replace(/[0-9a-f]{24,}/gi, '«hidden»').trim().split('\n').slice(-12).join('\n  ');
+      if (log) log.warn(`[mpv] crashed (${signal}, ${started ? 'after it started' : 'while starting'}, ${how.via || how.cmd}). It said:\n  ${words || '(nothing)'}`);
+      return finish('mpv-crashed');
     }
     finish(null);
   });

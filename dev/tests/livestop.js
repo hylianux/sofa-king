@@ -51,7 +51,9 @@ const count = (re) => (logText().match(re) || []).length;
 app.whenReady().then(async () => {
   session.defaultSession.protocol.handle('https', async () => new Response('', { status: 404 }));
   try {
-    await wait(6000);
+    // (Wait for the window, however long it takes to open.)
+    for (let i = 0; i < 60 && !(BaseWindow.getAllWindows()[0] && BaseWindow.getAllWindows()[0].contentView.children[0]); i++) await wait(500);
+    await wait(2000);
     const wc = BaseWindow.getAllWindows()[0].contentView.children[0].webContents;
     const js = (c) => wc.executeJavaScript(c);
     // (The toast the guide shows, caught as it's set.)
@@ -84,6 +86,18 @@ app.whenReady().then(async () => {
     const toasts2 = await js('__toasts.slice()');
     check('a channel that won\'t open: back to the guide, saying so', toasts2.some((t) => /Gone isn't working right now/.test(t)) && asks.gone >= 1, `toasts: ${JSON.stringify(toasts2)}, gone asked ${asks.gone}×`);
     check('… not on to the next channel', asks.next === 0, `Next Door asked ${asks.next}×`);
+
+    // mpv crashing (as on the owner's kids' computer: SIGSEGV two seconds in): said on the guide and
+    // in the log, not back to the guide as if you'd stopped. A stand-in that crashes itself.
+    const crasher = path.join(UD, 'mpv-crasher.sh');
+    fs.writeFileSync(crasher, '#!/bin/bash\ncase "$*" in *--list-options*|*--version*) exec mpv "$@";; esac\nsleep 1\nkill -SEGV $$\n', { mode: 0o755 });
+    require(path.join(__dirname, '..', '..', 'apps.js')).setCustomPath('mpv', crasher);
+    await js('__toasts.length = 0; 0');
+    await js(`tv.livePlay(${JSON.stringify(ids.slice(0, 2))}, '${ids[1]}'); 0`);
+    for (let i = 0; i < 30 && !/mpv crashed/.test(await js("__toasts.join(' ')")); i++) await wait(500);
+    const toasts3 = await js('__toasts.slice()');
+    check('mpv crashing: said on the guide', toasts3.some((t) => /mpv crashed/.test(t)), `toasts: ${JSON.stringify(toasts3)}`);
+    check('… and in the log', /\[mpv\] crashed \(SIGSEGV/.test(logText()) && /\[live\] mpv crashed/.test(logText()));
   } catch (e) {
     check('ran to the end', false, e.stack);
   }

@@ -5295,7 +5295,17 @@ ipcMain.handle('live:on-air', (event, title) => {
 ipcMain.handle('live:play', async (event, ids, startId) => {
   if (!fromHome(event) || !Array.isArray(ids)) return { error: 'failed' };
   if (!(await needPin('live'))) return { error: 'parental' };
-  try { return await playLive(ids.map(String), String(startId)); } catch (err) { return { error: err.code || 'failed' }; }
+  // (Always in the log, debug on or not: "it won't tune in" needs to be seen there.)
+  const want = findChannel(String(startId));
+  log.info(`[live] tuning in to ${want ? want.name : `a channel the guide no longer has (${String(startId).slice(0, 60)})`}`);
+  try {
+    const r = await playLive(ids.map(String), String(startId));
+    if (r && r.error) log.warn(`[live] couldn't start ${want ? want.name : 'it'}: ${r.error === 'no-mpv' ? 'mpv not found' : r.error}`);
+    return r;
+  } catch (err) {
+    log.warn(`[live] couldn't start ${want ? want.name : 'it'}: ${err.code || err.message}`);
+    return { error: err.code || 'failed' };
+  }
 });
 
 
@@ -5772,6 +5782,7 @@ function liveRedirector() {
           }
         }
         log.debug(`[live] ${ch.name} -> ${url}`);
+        if (!log.debugOn) log.info(`[live] ${ch.name}: from ${liveSourceName(src.sourceId)} (${(() => { try { return new URL(url).host; } catch { return 'an address'; } })()})`);
         res.writeHead(302, { Location: url });
         res.end();
       } catch (err) {
@@ -5833,10 +5844,15 @@ async function playLive(ids, startId) {
   if (externalApp) throw Object.assign(new Error('busy'), { code: 'busy' });
   const how = await apps.locate('mpv');
   if (!how) return { error: 'no-mpv' };
-  const chans = ids.map(findChannel).filter(Boolean);
-  if (!chans.length) return { error: 'failed' };
+  const all = ids.map(findChannel).filter(Boolean);
+  if (!all.length) return { error: 'failed' };
   const port = await liveRedirector();
-  const start = Math.max(0, chans.findIndex((c) => c.id === startId));
+  // mpv gets the channels around this one, for its next and previous: not the whole guide (thousands
+  // of channels made mpv's start several times slower, and its command line nearly a megabyte).
+  const at = Math.max(0, all.findIndex((c) => c.id === startId));
+  const from = Math.max(0, at - LIVE_AROUND);
+  const chans = all.slice(from, at + LIVE_AROUND + 1);
+  const start = at - from;
   const sess = { chans, index: start, failed: new Map(), why: new Map(), used: new Map(), direct: new Map(), openStreams: [], lastActivity: Date.now(), asking: false, stopAskedAt: 0, askTimer: null,
     stall: { armed: false, pos: null, at: Date.now(), paused: false, retunes: [] }, behind: new Map(), played: new Set() };
   liveSess = sess;
@@ -5971,6 +5987,7 @@ async function playLive(ids, startId) {
       closeStreams(sess);
       if (liveSess === sess) liveSess = null;
       stepBack();
+      if (error) log.warn(`[live] mpv ${error === 'mpv-failed' ? 'quit straight away' : error === 'mpv-crashed' ? 'crashed' : `didn't start (${error})`}`);
       home.webContents.send('live:played', { error, note: sess.gaveUp || '' });
     },
   });
@@ -6071,6 +6088,7 @@ async function liveReachable(url) {
   } catch { return false; }
 }
 // How long a live picture may stand still before the channel is tuned in again.
+const LIVE_AROUND = 100; // channels before and after the one you picked, for next and previous
 const LIVE_STALL_MS = Number(process.env.SOFA_LIVE_STALL_MS) || 10_000;
 // Speaker settings live TV keeps as they are (anything else plays live TV in stereo; see playLive).
 const LIVE_FIXED_SOUND = ['5.1', '7.1'];
