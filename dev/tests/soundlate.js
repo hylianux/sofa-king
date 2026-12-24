@@ -5,16 +5,18 @@ require('./quiet'); // (no sound from tests: see quiet.js)
 // so the sound reaches the speakers' clock a few milliseconds after the time it was given. Each
 // sound is recorded offline started on time and started late (by 3, 8 and 20 ms), and the start of
 // the wave is checked for a jump: a sound that fades in has none.
-//   dev/tests/run.sh soundlate [--mood=christmas]
+//   dev/tests/run.sh soundlate [--mood=christmas] [--instrument=bell]
 const path = require('path'); const fs = require('fs');
 const { app, BaseWindow } = require('electron');
 const MOOD = (process.argv.find((x) => x.startsWith('--mood=')) || '--mood=christmas').slice(7);
+const INSTRUMENT = (process.argv.find((x) => x.startsWith('--instrument=')) || '--instrument=').slice(13);
+const NAME = INSTRUMENT ? `${MOOD}-${INSTRUMENT}` : MOOD;
 const UD = path.join(__dirname, 'out', 'userdata-soundlate');
 fs.rmSync(UD, { recursive: true, force: true }); fs.mkdirSync(UD, { recursive: true });
 app.setPath('userData', UD);
 fs.writeFileSync(path.join(UD, 'config.json'), JSON.stringify({ live: { iptvOrgAsked: true }, look: { theme: MOOD, custom: null } }));
 require(path.join(__dirname, '..', '..', 'main.js'));
-const OUT = path.join(__dirname, 'out', `soundlate-${MOOD}.txt`); const log = [];
+const OUT = path.join(__dirname, 'out', `soundlate-${NAME}.txt`); const log = [];
 const check = (name, ok, extra = '') => { log.push(`${ok ? 'PASS' : 'FAIL'} ${name}${extra ? ' — ' + extra : ''}`); fs.writeFileSync(OUT, log.join('\n') + '\n'); };
 const say = (...a) => { log.push(a.join(' ')); fs.writeFileSync(OUT, log.join('\n') + '\n'); };
 
@@ -22,6 +24,10 @@ app.whenReady().then(async () => {
   try {
     await new Promise((r) => setTimeout(r, 5000));
     const wc = BaseWindow.getAllWindows()[0].contentView.children[0].webContents;
+    if (INSTRUMENT) {
+      await wc.executeJavaScript(`setPart({ instrument: '${INSTRUMENT}' }); 0`);
+      for (let i = 0; i < 40 && (await wc.executeJavaScript('tvSoundInfo().baked.length')) < 8; i++) await new Promise((r) => setTimeout(r, 250));
+    }
     say('sound set:', JSON.stringify(await wc.executeJavaScript('tvSoundInfo()')));
     // How loud the sound's first millisecond is, against its loudest millisecond: a sound that
     // fades in starts quiet; one that starts at full volume clicks.

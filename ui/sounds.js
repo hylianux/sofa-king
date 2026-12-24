@@ -193,18 +193,18 @@
     return tonePromise;
   }
 
-  // Tone.js instruments, made once each. Every one plays into one bus, which goes out like any
+  // Tone.js instruments, made once each. (Every note fades in over 4-5 ms: quicker ones clicked.) Every one plays into one bus, which goes out like any
   // other sound.
   const toneKit = { Tone: null, bus: null, made: {} };
   const TONE_MAKERS = {
-    bell: (T) => new T.PolySynth(T.FMSynth, { harmonicity: 3.01, modulationIndex: 12, envelope: { attack: 0.002, decay: 0.6, sustain: 0, release: 0.6 }, modulationEnvelope: { attack: 0.002, decay: 0.3, sustain: 0, release: 0.3 } }),
-    'e-piano': (T) => new T.PolySynth(T.FMSynth, { harmonicity: 1, modulationIndex: 3.5, oscillator: { type: 'sine' }, modulation: { type: 'sine' }, envelope: { attack: 0.004, decay: 0.8, sustain: 0.1, release: 0.5 }, modulationEnvelope: { attack: 0.002, decay: 0.4, sustain: 0.1, release: 0.4 } }),
+    bell: (T) => new T.PolySynth(T.FMSynth, { harmonicity: 3.01, modulationIndex: 12, envelope: { attack: 0.005, decay: 0.6, sustain: 0, release: 0.6 }, modulationEnvelope: { attack: 0.002, decay: 0.3, sustain: 0, release: 0.3 } }),
+    'e-piano': (T) => new T.PolySynth(T.FMSynth, { harmonicity: 1, modulationIndex: 3.5, oscillator: { type: 'sine' }, modulation: { type: 'sine' }, envelope: { attack: 0.005, decay: 0.8, sustain: 0.1, release: 0.5 }, modulationEnvelope: { attack: 0.002, decay: 0.4, sustain: 0.1, release: 0.4 } }),
     duo: (T) => new T.PolySynth(T.DuoSynth, { vibratoAmount: 0.3, vibratoRate: 5, harmonicity: 1.5, voice0: { envelope: { attack: 0.01, decay: 0.2, sustain: 0.4, release: 0.4 } }, voice1: { envelope: { attack: 0.01, decay: 0.2, sustain: 0.4, release: 0.4 } } }),
     drums: (T) => ({
-      kick: new T.MembraneSynth({ pitchDecay: 0.04, octaves: 6, envelope: { attack: 0.001, decay: 0.35, sustain: 0, release: 0.1 } }),
-      tom: new T.MembraneSynth({ pitchDecay: 0.03, octaves: 3, envelope: { attack: 0.001, decay: 0.25, sustain: 0, release: 0.1 } }),
-      snare: new T.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.001, decay: 0.16, sustain: 0 } }),
-      hat: new T.MetalSynth({ envelope: { attack: 0.001, decay: 0.08, release: 0.02 }, harmonicity: 5.1, modulationIndex: 32, resonance: 6000, octaves: 1.5 }),
+      kick: new T.MembraneSynth({ pitchDecay: 0.04, octaves: 6, envelope: { attack: 0.004, attackCurve: 'linear', decay: 0.35, sustain: 0, release: 0.1 } }),
+      tom: new T.MembraneSynth({ pitchDecay: 0.03, octaves: 3, envelope: { attack: 0.004, attackCurve: 'linear', decay: 0.25, sustain: 0, release: 0.1 } }),
+      snare: new T.NoiseSynth({ noise: { type: 'white' }, envelope: { attack: 0.004, decay: 0.16, sustain: 0 } }),
+      hat: new T.MetalSynth({ envelope: { attack: 0.004, decay: 0.08, release: 0.02 }, harmonicity: 5.1, modulationIndex: 32, resonance: 6000, octaves: 1.5 }),
     }),
   };
   function toneInstrument(id) {
@@ -234,19 +234,20 @@
       toneKit.bus.connected = to;
     }
     toneKit.bus.gain.value = 0.5 * Math.min(2, Math.max(0, set && set.volume != null ? set.volume : 1));
-    const t = a.currentTime + 0.005 + when + (n.at || 0);
+    try { toneTrigger(inst, n, a.currentTime + 0.005 + when + (n.at || 0)); return true; } catch { return false; }
+  }
+  // Which Tone.js voice plays a note, and how.
+  const toneWants = (n) => n.w !== 'noise' || instrument === 'drums';
+  function toneTrigger(inst, n, t) {
     const dur = Math.max(0.03, Math.min(2, n.d || 0.06));
     const vel = Math.min(1, Math.max(0.05, (n.v || 0.05) * 9));
-    try {
-      if (instrument === 'drums') {
-        // Low notes are kicks, then toms, then snares; high ones are cymbals.
-        if (n.w === 'noise' || (n.f >= 900 && n.f < 2500)) inst.snare.triggerAttackRelease(dur, t, vel);
-        else if (n.f < 140) inst.kick.triggerAttackRelease(Math.max(40, n.f / 2), dur, t, vel);
-        else if (n.f < 900) inst.tom.triggerAttackRelease(n.f / 2, dur, t, vel);
-        else inst.hat.triggerAttackRelease(Math.min(800, n.f / 8), dur, t, vel * 0.5);
-      } else inst.triggerAttackRelease(n.f, dur, t, vel);
-      return true;
-    } catch { return false; }
+    if (instrument === 'drums') {
+      // Low notes are kicks, then toms, then snares; high ones are cymbals.
+      if (n.w === 'noise' || (n.f >= 900 && n.f < 2500)) inst.snare.triggerAttackRelease(dur, t, vel);
+      else if (n.f < 140) inst.kick.triggerAttackRelease(Math.max(40, n.f / 2), dur, t, vel);
+      else if (n.f < 900) inst.tom.triggerAttackRelease(n.f / 2, dur, t, vel);
+      else inst.hat.triggerAttackRelease(Math.min(800, n.f / 8), dur, t, vel * 0.5);
+    } else inst.triggerAttackRelease(n.f, dur, t, vel);
   }
 
   // ------------------------------------------------------------ the plucked string
@@ -416,7 +417,7 @@
       const n = { ...raw, f: hz(raw.f), to: hz(raw.to), d: raw.d || 0.06, v: raw.v || 0.05 };
       if (kind === 'recorded' && n.w !== 'noise' && sampleNote(a, dest, n, when)) continue;
       if (instrument === 'string' && n.w !== 'noise' && stringNote(a, dest, n, when)) continue;
-      if (kind === 'tone' && (n.w !== 'noise' || instrument === 'drums') && toneNote(a, n, when)) continue;
+      if (kind === 'tone' && !n.plain && toneWants(n) && toneNote(a, n, when)) continue;
       const swap = kind === 'synth' && instrument && n.w !== 'noise' && INSTRUMENTS[instrument];
       for (const x of swap ? swap(n) : [n]) note(a, dest, x, when);
     }
@@ -429,29 +430,62 @@
   // handing it over; the fade-in was then already over and the sound began at full volume: a pop
   // (owner, December 23, 2026, on several devices). Now each event's sound is recorded once when the
   // sound set arrives, fade-in and all, and a press plays that recording, which always starts from
-  // its quiet beginning however late it lands. (Tone.js instruments still play live: they only work
-  // on the real sound card.)
-  let baked = new Map();  // event -> AudioBuffer
+  // its quiet beginning however late it lands. Tone.js instruments are recorded with Tone's own
+  // offline recorder, apart, because they skip the room's echo (as they always have).
+  let baked = new Map();  // event -> { main: AudioBuffer | null, tone: AudioBuffer | null }
   let baking = new Map(); // event -> Promise
   const RING = 1.3; // (room for strings, recorded notes and the instruments' longer notes to die away)
   function bake(name) {
-    if (kind === 'tone' || buffers[name]) return null;
-    if (baked.has(name)) return null;
+    if (buffers[name] || baked.has(name)) return null;
+    if (kind === 'tone' && !(toneKit.Tone && TONE_MAKERS[instrument])) return null; // (once Tone.js has loaded)
     if (baking.has(name)) return baking.get(name);
     const notes = notesOf(name);
     if (!notes) return null;
     const mine = useCount;
     const rate = ctx ? ctx.sampleRate : 48000;
+    const list = notes.slice(0, 24).filter((n) => n && typeof n === 'object');
     let len = 0.1;
-    for (const n of notes.slice(0, 24)) if (n && typeof n === 'object') len = Math.max(len, (n.at || 0) + Math.min(4, n.d || 0.06));
-    const off = new OfflineAudioContext(2, Math.ceil(rate * (len + RING)), rate);
+    for (const n of list) len = Math.max(len, (n.at || 0) + Math.min(4, n.d || 0.06));
+    const toneOnes = kind === 'tone' ? list.filter((n) => toneWants({ ...n, f: hz(n.f) })) : [];
+    const rest = list.filter((n) => !toneOnes.includes(n));
     const job = (async () => {
-      playNotes(off, off.destination, notes, 0);
-      const buf = await off.startRendering();
-      if (mine === useCount) baked.set(name, trimmed(buf));
+      let tone = null;
+      if (toneOnes.length) {
+        const got = await bakeTone(toneOnes, len + RING, rate);
+        tone = trimmed(got.buffer);
+        rest.push(...got.failed); // (played the ordinary way instead, as they are live)
+      }
+      let main = null;
+      if (rest.length) {
+        const off = new OfflineAudioContext(2, Math.ceil(rate * (len + RING)), rate);
+        playNotes(off, off.destination, rest.map((n) => (toneOnes.includes(n) ? { ...n, plain: true } : n)), 0);
+        main = trimmed(await off.startRendering());
+      }
+      if (mine === useCount) baked.set(name, { main, tone });
     })().catch(() => {}).finally(() => { if (baking.get(name) === job) baking.delete(name); });
     baking.set(name, job);
     return job;
+  }
+  // Tone.js notes, recorded in Tone's own offline recorder with instruments made there for it.
+  async function bakeTone(notes, seconds, rate) {
+    const T = toneKit.Tone;
+    const make = TONE_MAKERS[instrument];
+    const failed = [];
+    // (Tone.js makes things on whichever recorder is current: this one only while the notes are
+    // set up, so the sound effects and the live instruments, made meanwhile, stay on the real one.)
+    const off = new T.OfflineContext(2, seconds, rate);
+    const live = T.getContext();
+    T.setContext(off);
+    try {
+      const made = make(T);
+      for (const o of instrument === 'drums' ? Object.values(made) : [made]) o.toDestination();
+      // (A drum plays one note at a time: a second at the same moment is refused.)
+      for (const raw of notes) {
+        try { toneTrigger(made, { ...raw, f: hz(raw.f), to: hz(raw.to) }, 0.005 + (raw.at || 0)); } catch { failed.push(raw); }
+      }
+    } finally { T.setContext(live); }
+    const got = await off.render();
+    return { buffer: got.get ? got.get() : got, failed };
   }
   // (Without the silence at the end.)
   function trimmed(buf) {
@@ -483,10 +517,21 @@
     }
     const ready = baked.get(name);
     if (ready) {
-      const s = a.createBufferSource();
-      s.buffer = ready;
-      s.connect(dest);
-      s.start(a.currentTime + when);
+      if (ready.main) {
+        const s = a.createBufferSource();
+        s.buffer = ready.main;
+        s.connect(dest);
+        s.start(a.currentTime + when);
+      }
+      if (ready.tone) {
+        // (Tone.js instruments as before: half as loud, through the sound effects but not the room.)
+        const s = a.createBufferSource();
+        s.buffer = ready.tone;
+        const level = a.createGain();
+        level.gain.value = 0.5 * Math.min(2, Math.max(0, set && set.volume != null ? set.volume : 1));
+        s.connect(level).connect(a === ctx ? fxInput(a) : a.destination);
+        s.start(a.currentTime + when);
+      }
       return;
     }
     const notes = notesOf(name);
@@ -511,7 +556,14 @@
     reverbFor = null;
     baked = new Map();
     baking = new Map();
-    if (kind === 'tone') loadTone().then((T) => { toneKit.Tone = T; if (T) toneInstrument(instrument); });
+    if (kind === 'tone') {
+      loadTone().then((T) => {
+        toneKit.Tone = T;
+        if (!T || mine !== useCount) return;
+        toneInstrument(instrument);
+        for (const name of eventNames()) bake(name);
+      });
+    }
     if (soundFx.length && ctx) fxInput(ctx);
     if (kind === 'recorded') {
       const got = [];
