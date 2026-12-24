@@ -3997,8 +3997,9 @@ async function playLive(shown, c) {
   }
 }
 
-tv.onLivePlayed(({ error }) => {
-  if (error) toast(error === 'mpv-failed' ? 'mpv quit straight away. The log (Settings → Advanced → Developer) has what it said.' : 'mpv didn\'t start. Check it\'s installed (Settings → Setup → Apps).', 6000);
+tv.onLivePlayed(({ error, note }) => {
+  if (note) toast(note, 8000);
+  else if (error) toast(error === 'mpv-failed' ? 'mpv quit straight away. The log (Settings → Advanced → Developer) has what it said.' : 'mpv didn\'t start. Check it\'s installed (Settings → Setup → Apps).', 6000);
   else toast('');
   if (view === 'live') getLiveState().then((s) => s && renderLive(s, { keep: true }));
 });

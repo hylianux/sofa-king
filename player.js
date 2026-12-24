@@ -394,6 +394,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
 
   const state = { position: null, paused: false, duration: null, index: startIndex };
   let current = null; // index of the file playing now
+  let again = false; // asked to play the entry it's on again (mpv's position won't change)
   let closedEarly = false; // the file before was closed off when the next one started (see playlist-pos)
   let started = false; // mpv got as far as talking to us (so a later error exit isn't "failed to start")
 
@@ -451,6 +452,11 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       if (current != null) onState({ ...state, index: current });
     } else if (msg.event === 'start-file') {
       closedEarly = false; // (from here on, an "ended" is about the file now playing)
+      // The same entry started again (a live channel tuned in again, asked for by us): mpv's position
+      // didn't change, so it said nothing; it's the one it was on. (Here, not only once it's loaded: one that
+      // fails to open must still be reported as that file ending.)
+      if (again && current == null && state.index != null) beginFile(state.index);
+      again = false;
     } else if (msg.event === 'end-file') {
       if (log) log.debug(`[mpv] file ${closedEarly ? '(the one before)' : current} ended: ${msg.reason}${msg.file_error ? ` (${msg.file_error})` : ''}`);
       // "redirect": mpv read it as a list and is opening what's in it; the file isn't done yet.
@@ -947,7 +953,11 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
   }
 
   return {
-    command: (cmd) => ipc.send(cmd),
+    command: (cmd) => {
+      // (Playing the entry it's on again: see start-file.)
+      if (cmd[0] === 'playlist-play-index' && Number(cmd[1]) === state.index) again = true;
+      ipc.send(cmd);
+    },
     append,
     dropLast,
     get count() { return entries.length; },

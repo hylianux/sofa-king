@@ -5838,7 +5838,7 @@ async function playLive(ids, startId) {
   const port = await liveRedirector();
   const start = Math.max(0, chans.findIndex((c) => c.id === startId));
   const sess = { chans, index: start, failed: new Map(), why: new Map(), used: new Map(), direct: new Map(), openStreams: [], lastActivity: Date.now(), asking: false, stopAskedAt: 0, askTimer: null,
-    stall: { armed: false, pos: null, at: Date.now(), paused: false, retunes: [] }, behind: new Map() };
+    stall: { armed: false, pos: null, at: Date.now(), paused: false, retunes: [] }, behind: new Map(), played: new Set() };
   liveSess = sess;
   stepAside('mpv');
   const ctl = playMpv({
@@ -5862,9 +5862,10 @@ async function playLive(ids, startId) {
       return { url: `http://127.0.0.1:${port}/live/${encodeURIComponent(c.id)}?t=${liveToken}`, title: `${c.number ? `${c.number} · ` : ''}${c.name}`, opts };
     }),
     log, logFile: mpvLogFile(how),
-    loadingText: (i) => `Tuning in to ${sess.chans[i] ? `${sess.chans[i].number ? `${sess.chans[i].number} · ` : ''}${sess.chans[i].name}` : 'the channel'}…`,
+    loadingText: (i) => { if (sess.returning != null) i = sess.returning; return `Tuning in to ${sess.chans[i] ? `${sess.chans[i].number ? `${sess.chans[i].number} · ` : ''}${sess.chans[i].name}` : 'the channel'}…`; },
     onPlaying: (i) => {
       Object.assign(sess.stall, { armed: true, pos: null, at: Date.now() });
+      sess.played.add(sess.chans[i] && sess.chans[i].id);
       if (!(sess.noteUntil > Date.now())) sayOnNow(sess, ctl, i);
       const c = sess.chans[i];
       rememberLiveChannel(findChannel(c.id) || c);
@@ -5881,6 +5882,9 @@ async function playLive(ids, startId) {
     keepAwake: true,
     autoplay: true,
     onFileStart: (i) => {
+      // (Going back to a channel, mpv may start the next one for a moment first: not a change.)
+      if (sess.returning != null && i !== sess.returning) return;
+      sess.returning = null; // (back on it: from here on, a change of channel is yours)
       sess.index = i;
       sess.lastActivity = Date.now();
       sess.stall.armed = false; // (watched again once it's playing)
@@ -5889,6 +5893,26 @@ async function playLive(ids, startId) {
       const c = sess.chans[i];
       if (!c) return;
       closeStreams(sess, c.id);
+      // A live channel never really ends. One that stops by itself (an ad break that cuts the
+      // stream off, or says "that's the end") is tuned in again: mpv would otherwise go on to the
+      // next channel in the list, and nobody knows why the channel changed.
+      // (A channel that was playing and then won't open again counts the same: the stream broke.)
+      const broke = reason === 'error' && sess.played.has(c.id) && !(sess.failed.get(c.id) || 0) && !sess.direct.get(c.id);
+      if (reason === 'eof' || broke) {
+        const now = Date.now();
+        const w = sess.stall;
+        w.retunes = liveRetunes(w, c, now);
+        if (w.retunes.length >= 3) {
+          log.warn(`[live] ${c.name} keeps stopping: back to the guide`);
+          liveGiveUp(sess, ctl, `${c.name} keeps stopping. Try another channel, or come back to it later.`);
+          return;
+        }
+        w.retunes.push(now);
+        log.info(`[live] ${c.name}: the stream ${broke ? `broke (${sess.why.get(c.id) || 'it wouldn\'t open again'})` : 'stopped by itself'}, tuning in again`);
+        liveFreezeNote(sess, ctl, c, { title: c.name, sub: 'The channel stopped. Tuning in again…' }, 8000);
+        liveBackTo(sess, ctl, i);
+        return;
+      }
       if (reason === 'error') log.warn(`[live] mpv couldn't play ${c.name} (${sess.why.get(c.id) || 'the stream failed to open'})`);
       if (reason !== 'error') return;
       // A Jellyfin channel that opened but wouldn't play: try the stream behind it directly, once.
@@ -5896,7 +5920,7 @@ async function playLive(ids, startId) {
       if (alt && !alt.now) {
         alt.now = true;
         ctl.say({ title: c.name, sub: 'Trying it another way…' }, 3000);
-        setTimeout(() => ctl.command(['playlist-play-index', String(i)]), 300);
+        liveBackTo(sess, ctl, i);
         return;
       }
       if (alt) sess.direct.delete(c.id);
@@ -5906,13 +5930,14 @@ async function playLive(ids, startId) {
       if (tries < ch.sources.length) {
         sess.failed.set(c.id, tries);
         ctl.say({ title: c.name, sub: [`${sess.why.get(c.id) || 'That didn\'t work'}.`, 'Trying another source…'] }, 4000);
-        setTimeout(() => ctl.command(['playlist-play-index', String(i)]), 300);
+        liveBackTo(sess, ctl, i);
       } else {
         sess.failed.delete(c.id);
-        ctl.say({ title: `${c.name} isn't working right now`, sub: sess.why.get(c.id) || '' }, 7000);
         // Every source failed: count it as not working (hidden next time, if that's on).
         for (const s of ch.sources) if (s.play && s.play.type === 'url') liveHealth[s.play.url] = { ok: false, at: Date.now() };
         saveLiveHealth();
+        // Back to the guide, saying so, rather than on to whatever channel comes next in the list.
+        liveGiveUp(sess, ctl, `${c.name} isn't working right now${sess.why.get(c.id) ? ` (${sess.why.get(c.id)})` : ''}.`);
       }
     },
     onState: (st) => {
@@ -5946,7 +5971,7 @@ async function playLive(ids, startId) {
       closeStreams(sess);
       if (liveSess === sess) liveSess = null;
       stepBack();
-      home.webContents.send('live:played', { error });
+      home.webContents.send('live:played', { error, note: sess.gaveUp || '' });
     },
   });
   // A frozen picture (the clock hasn't moved for a while, not paused): tune in to the channel again,
@@ -5957,7 +5982,7 @@ async function playLive(ids, startId) {
     w.armed = false;
     const c = sess.chans[sess.index];
     const now = Date.now();
-    w.retunes = w.retunes.filter((t) => now - t < 120_000);
+    w.retunes = liveRetunes(w, c, now);
     if (w.retunes.length >= 3) {
       log.warn(`[live] ${c ? c.name : 'the channel'} keeps freezing: left as it is`);
       liveFreezeNote(sess, ctl, c, { title: `${c ? c.name : 'This channel'} keeps freezing`, sub: 'Try another channel, or come back to it later.' }, 12000);
@@ -5978,6 +6003,24 @@ async function playLive(ids, startId) {
     ctl.command(['playlist-play-index', String(sess.index)]);
   }, 2000);
   return { ok: true };
+}
+// The channel's tries in the last two minutes (another channel's don't count against it).
+function liveRetunes(w, c, now) {
+  const id = c ? c.id : '';
+  if (w.retunesFor !== id) { w.retunesFor = id; w.retunes = []; }
+  return w.retunes.filter((t) => now - t < 120_000);
+}
+// Back to channel i straight away, before mpv gets far into the next one in the list (it moves on
+// by itself when a file ends). The loading text and the frozen-picture check follow sess.index.
+function liveBackTo(sess, ctl, i) {
+  sess.index = i;
+  sess.returning = i;
+  ctl.command(['playlist-play-index', String(i)]);
+}
+// A channel that won't play: close mpv and say why on the guide.
+function liveGiveUp(sess, ctl, note) {
+  sess.gaveUp = note;
+  ctl.command(['quit']);
 }
 // "Learn more" on a frozen channel's note: why it happens and what tends to fix it, short enough to
 // read on the TV, with a QR code to the whole write-up (docs/live-tv-freezes.md on GitHub). viaServer:
