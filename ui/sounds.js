@@ -404,6 +404,69 @@
     }
   }
 
+  // An event's notes: the set's own, else Classic's.
+  function notesOf(name) {
+    const own = set && set.sounds && set.sounds[name];
+    return Array.isArray(own) ? own : CLASSIC[name];
+  }
+
+  function playNotes(a, dest, notes, when) {
+    for (const raw of notes.slice(0, 24)) {
+      if (!raw || typeof raw !== 'object') continue;
+      const n = { ...raw, f: hz(raw.f), to: hz(raw.to), d: raw.d || 0.06, v: raw.v || 0.05 };
+      if (kind === 'recorded' && n.w !== 'noise' && sampleNote(a, dest, n, when)) continue;
+      if (instrument === 'string' && n.w !== 'noise' && stringNote(a, dest, n, when)) continue;
+      if (kind === 'tone' && (n.w !== 'noise' || instrument === 'drums') && toneNote(a, n, when)) continue;
+      const swap = kind === 'synth' && instrument && n.w !== 'noise' && INSTRUMENTS[instrument];
+      for (const x of swap ? swap(n) : [n]) note(a, dest, x, when);
+    }
+  }
+
+  // ------------------------------------------------------------ each sound made once, ahead of time
+  //
+  // Every note fades in over a few milliseconds, timed by the sound card's clock. A press moves the
+  // highlight and scrolls in the same moment the sound is made, so the page can be 10-50 ms late
+  // handing it over; the fade-in was then already over and the sound began at full volume: a pop
+  // (owner, December 23, 2026, on several devices). Now each event's sound is recorded once when the
+  // sound set arrives, fade-in and all, and a press plays that recording, which always starts from
+  // its quiet beginning however late it lands. (Tone.js instruments still play live: they only work
+  // on the real sound card.)
+  let baked = new Map();  // event -> AudioBuffer
+  let baking = new Map(); // event -> Promise
+  const RING = 1.3; // (room for strings, recorded notes and the instruments' longer notes to die away)
+  function bake(name) {
+    if (kind === 'tone' || buffers[name]) return null;
+    if (baked.has(name)) return null;
+    if (baking.has(name)) return baking.get(name);
+    const notes = notesOf(name);
+    if (!notes) return null;
+    const mine = useCount;
+    const rate = ctx ? ctx.sampleRate : 48000;
+    let len = 0.1;
+    for (const n of notes.slice(0, 24)) if (n && typeof n === 'object') len = Math.max(len, (n.at || 0) + Math.min(4, n.d || 0.06));
+    const off = new OfflineAudioContext(2, Math.ceil(rate * (len + RING)), rate);
+    const job = (async () => {
+      playNotes(off, off.destination, notes, 0);
+      const buf = await off.startRendering();
+      if (mine === useCount) baked.set(name, trimmed(buf));
+    })().catch(() => {}).finally(() => { if (baking.get(name) === job) baking.delete(name); });
+    baking.set(name, job);
+    return job;
+  }
+  // (Without the silence at the end.)
+  function trimmed(buf) {
+    let end = 0;
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = d.length - 1; i > end; i--) if (Math.abs(d[i]) > 1e-5) { end = i; break; }
+    }
+    const length = Math.min(buf.length, end + Math.round(buf.sampleRate * 0.01) + 1);
+    const out = new AudioBuffer({ length, numberOfChannels: buf.numberOfChannels, sampleRate: buf.sampleRate });
+    for (let c = 0; c < buf.numberOfChannels; c++) out.copyToChannel(buf.getChannelData(c).subarray(0, length), c);
+    return out;
+  }
+  const eventNames = () => [...new Set([...Object.keys(CLASSIC), ...Object.keys((set && set.sounds) || {})])];
+
   function play(name, a = audio(), when = 0) {
     const dest = out(a);
     const buf = buffers[name];
@@ -418,18 +481,18 @@
       s.start(a.currentTime + when);
       return;
     }
-    const own = set && set.sounds && set.sounds[name];
-    const notes = Array.isArray(own) ? own : CLASSIC[name];
-    if (!notes) return;
-    for (const raw of notes.slice(0, 24)) {
-      if (!raw || typeof raw !== 'object') continue;
-      const n = { ...raw, f: hz(raw.f), to: hz(raw.to), d: raw.d || 0.06, v: raw.v || 0.05 };
-      if (kind === 'recorded' && n.w !== 'noise' && sampleNote(a, dest, n, when)) continue;
-      if (instrument === 'string' && n.w !== 'noise' && stringNote(a, dest, n, when)) continue;
-      if (kind === 'tone' && (n.w !== 'noise' || instrument === 'drums') && toneNote(a, n, when)) continue;
-      const swap = kind === 'synth' && instrument && n.w !== 'noise' && INSTRUMENTS[instrument];
-      for (const x of swap ? swap(n) : [n]) note(a, dest, x, when);
+    const ready = baked.get(name);
+    if (ready) {
+      const s = a.createBufferSource();
+      s.buffer = ready;
+      s.connect(dest);
+      s.start(a.currentTime + when);
+      return;
     }
+    const notes = notesOf(name);
+    if (!notes) return;
+    if (a === ctx) bake(name); // (ready for next time)
+    playNotes(a, dest, notes, when);
   }
 
   // A sound set from the app. Audio files arrive as bytes and are decoded here.
@@ -446,6 +509,8 @@
     buffers = {};
     samples = [];
     reverbFor = null;
+    baked = new Map();
+    baking = new Map();
     if (kind === 'tone') loadTone().then((T) => { toneKit.Tone = T; if (T) toneInstrument(instrument); });
     if (soundFx.length && ctx) fxInput(ctx);
     if (kind === 'recorded') {
@@ -467,25 +532,33 @@
         decoded[name] = await audio().decodeAudioData(copy.slice(0));
       } catch { /* not audio we can play: falls back to the recipe or Classic */ }
     }
-    if (mine === useCount) buffers = decoded;
+    if (mine !== useCount) return;
+    buffers = decoded;
+    for (const name of eventNames()) bake(name);
   }
 
   window.tvSound = (name, { force = false } = {}) => {
     if ((!on && !force) || !(CLASSIC[name] || (set && set.sounds && set.sounds[name]))) return;
     try { play(name); } catch { /* no audio device */ }
   };
-  // Records a run of sounds without playing them: [[event, seconds from the start], ...] -> an
-  // AudioBuffer. (Used to check sound sets, and to make samples of them.)
+  // Records a run of sounds without playing them: [[event, seconds from the start, late], ...] ->
+  // an AudioBuffer. late (seconds): the sound reaches the clock that long after the time it was
+  // given, as when the page is busy. (Used to check sound sets, and to make samples of them.)
   window.tvSoundRender = async (steps, seconds = 3) => {
     const off = new OfflineAudioContext(2, Math.ceil(44100 * seconds), 44100);
+    await Promise.all([...new Set(steps.map((x) => x[0]))].map((name) => bake(name))); // (as a press plays them)
     const keep = reverbFor;
     reverbFor = null;
     try {
-      for (const [name, when] of steps) play(name, off, when);
+      for (const [name, when, late] of steps) {
+        if (!(late > 0)) { play(name, off, when); continue; }
+        const at = Math.round((when + late) * 44100 / 128) * 128 / 44100; // (the recorder pauses on whole blocks)
+        off.suspend(at).then(() => { play(name, off, when - at); off.resume(); });
+      }
       return await off.startRendering();
     } finally { reverbFor = keep; }
   };
-  window.tvSoundInfo = () => ({ id: set && set.id, instrument, kind, samples: samples.length, soundFx, chainReady: Boolean(chain && chain.ready), tone: Boolean(toneKit.Tone), files: Object.keys(buffers) });
+  window.tvSoundInfo = () => ({ id: set && set.id, instrument, kind, baked: [...baked.keys()], samples: samples.length, soundFx, chainReady: Boolean(chain && chain.ready), tone: Boolean(toneKit.Tone), files: Object.keys(buffers) });
 
   // A short sample of a set, for choosing one in Settings.
   window.tvSoundSample = () => {

@@ -146,6 +146,8 @@ Copy `templates/my-sounds/` (notes made on the fly) or `templates/my-sounds-from
 
 The pack as a whole can have `"reverb": { "mix": 0.3, "time": 1.5, "dark": 0.4 }`, which gives the room an echo, and `"volume"`.
 
+The app makes each event's sound once, when the pack is chosen, and plays that copy on every press, so a sound always starts with its fade-in even when the screen is busy (a sound that started late used to skip its fade-in and pop). A sound that still clicks at its very start needs a longer `a`; 0.008 or more is gentle on noise.
+
 **Recordings.** An event can name an audio file in the same folder (`"select": "select.wav"`): WAV, MP3, OGG, Opus, FLAC, AAC, M4A or WebM, up to 2 MB each. AIFF, WMA, APE, CAF, WavPack and Apple Lossless work too, if ffmpeg is installed (see **Convert other sound formats** above): the app converts each once and keeps the copy in `audio-cache/` in its settings folder. Keep them short. Recordings are turned down to match the made-up sounds; use `"volume"` (up to 2) if yours come out too quiet.
 
 **Events:**
