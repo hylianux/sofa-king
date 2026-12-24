@@ -210,6 +210,18 @@ function sameSchedule(a, b) {
   return agree >= 3 && clash <= Math.floor((agree + clash) / 10) && agree / Math.min(a.size, b.size) >= 0.6;
 }
 
+// Two guides that disagree: where both fill the same start time, a different programme in more
+// than a quarter of those times (at least twice). Guides missing or not overlapping don't disagree.
+function scheduleClash(a, b) {
+  let agree = 0;
+  let clash = 0;
+  for (const [start, title] of a) {
+    if (!b.has(start)) continue;
+    if (b.get(start) === title) agree += 1; else clash += 1;
+  }
+  return clash >= 2 && clash > (agree + clash) / 4;
+}
+
 // entries: [{ key, sourceId, sourceRank, name, number, logo, group, tvgId, stationId, programmes, play }]
 // overrides: { merge: [[keyA, keyB]], split: [[keyA, keyB]] } (your choices, from Settings)
 // How sharp a copy is, from its name: "ESPN HD" -> 720, "ESPN FHD" / "1080p" -> 1080, "4K" -> 2160,
@@ -241,9 +253,9 @@ function mergeChannels(entries, overrides = {}, now = Date.now(), options = {}) 
     const a = find(i);
     const b = find(j);
     if (a === b) return;
-    // Two channels from the same list are never the same channel (lists don't repeat themselves,
-    // except on purpose, e.g. an HD and SD copy), unless you merged them.
-    if (why !== 'you' && why !== 'variant' && [...sources[b]].some((x) => sources[a].has(x))) return;
+    // Two channels from the same list are only the same channel by name (an HD and SD copy, or an
+    // aggregator listing one channel once per provider) or because you merged them.
+    if (why !== 'you' && why !== 'variant' && why !== 'name' && [...sources[b]].some((x) => sources[a].has(x))) return;
     parent[b] = a;
     for (const x of sources[b]) sources[a].add(x);
   };
@@ -289,6 +301,26 @@ function mergeChannels(entries, overrides = {}, now = Date.now(), options = {}) 
         if (tried.has(pair)) continue;
         tried.add(pair);
         if (sameSchedule(prints[list[x]], prints[list[y]])) union(list[x], list[y], 'schedule');
+      }
+    }
+  }
+
+  // The same name: one channel, even within one list. FastChannels (and lists like it) has a
+  // channel once per provider (A&E Crime 360 from Pluto, Roku and Samsung TV Plus), and iptv-org
+  // often has no guide to match a channel by. Kept apart only when both guides fill the same times
+  // with different programmes (two cities' stations of one network), or when you said so.
+  {
+    const groups = new Map();
+    entries.forEach((e, i) => {
+      const n = tidyName(String(e.name || '').replace(/\s*\b(f?hd|uhd|4k|sd)\b\s*$/i, ''));
+      if (n) groups.set(n, [...(groups.get(n) || []), i]);
+    });
+    for (const list of groups.values()) {
+      if (list.length < 2 || list.length > 30) continue; // (a name dozens of channels share says nothing)
+      for (let x = 0; x < list.length; x++) {
+        for (let y = x + 1; y < list.length; y++) {
+          if (!scheduleClash(prints[list[x]], prints[list[y]])) union(list[x], list[y], 'name');
+        }
       }
     }
   }

@@ -27,7 +27,7 @@ The **Live** tab gathers channels from:
 ## Tidying up
 
 - **Broken channels are hidden.** Channels are checked in the background now and then, and the guide says how many are hidden.
-- **The same channel from several places shows once.** If a channel fails to play from one source, the next one is tried. **Settings → Setup → TV stations** sets which source to try first.
+- **The same channel from several places shows once.** That includes a list that has one channel several times over, as FastChannels does (once for each provider: Pluto TV, The Roku Channel, Samsung TV Plus…), and the same name in two lists when one has no guide. Two channels with the same name stay apart only when their guides show different programmes at the same times (two cities' stations of one network, say). If a channel fails to play from one source, the next one is tried. **Settings → Setup → TV stations** sets which source to try first.
 - **HD and SD copies** ("ESPN" and "ESPN HD") become one channel, and the sharpest copy plays first.
 - **Possible duplicates:** channels with the same name that might or might not be the same (two cities' stations of one network, say) are listed in Settings. Tell it **Same channel** or **Different**, or let **Check** compare their pictures for you.
 
