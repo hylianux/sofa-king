@@ -124,6 +124,16 @@ app.whenReady().then(async () => {
   for (const k of ['VOLUME_UP', 'VOLUME_UP', 'WHEEL_UP', 'VOLUME_DOWN', 'VOLUME_DOWN', 'VOLUME_DOWN', 'WHEEL_DOWN', 'MUTE']) { await ask(['keypress', k]); await wait(120); }
   const vk1 = await ask(['get_property', 'volume']); const mute = await ask(['get_property', 'mute']);
   say(`volume keys and wheel: volume ${vk0} → ${vk1}, mute ${mute}`, vk0 === vk1 && mute === false ? 'PASS' : 'FAIL');
+  // mpv's own overlays stay off (owner: a key "made the old basic mpv overlay pop up and it won't
+  // auto close"): Shift+O leaves the corner time off; each overlay key's winning binding is ours.
+  const lvl0 = await ask(['get_property', 'osd-level']);
+  for (const k of ['O', 'DEL', 'I', '`']) { await ask(['keypress', k]); await wait(150); }
+  const lvl1 = await ask(['get_property', 'osd-level']);
+  const binds = (await ask(['get_property', 'input-bindings'])) || [];
+  const wins = (key) => binds.filter((b) => b.key === key).sort((a, b) => (b.priority || 0) - (a.priority || 0))[0]?.cmd || '';
+  const keys = { DEL: 'ignore', O: 'ignore', I: 'ignore', '?': 'ignore', '`': 'ignore', 'g-m': 'ignore', 'Ctrl+p': 'ignore', MBTN_RIGHT: 'ignore', o: 'script-message tv-overlay-time' };
+  const wrong = Object.entries(keys).filter(([k, c]) => wins(k) !== c).map(([k]) => `${k}=${wins(k)}`);
+  say(`mpv's own overlay keys: osd-level ${lvl0} → ${lvl1}; not ours: ${wrong.join(', ') || 'none'}`, lvl0 === lvl1 && !wrong.length ? 'PASS' : 'FAIL');
   await ask(['quit']); await wait(1500);
   // The volume carries over to the next thing played.
   const vol = JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8')).mpvVolume;

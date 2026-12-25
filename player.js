@@ -102,11 +102,22 @@ const seekCommand = (action, secs) => `seek ${action.startsWith('back') ? '-' : 
 // wheel (a Steam Deck trackpad can scroll) the same. mpv's volume is the controller's (L2/R2 + ▲ ▼).
 const NOT_MPV_VOLUME = ['VOLUME_UP', 'VOLUME_DOWN', 'MUTE', 'WHEEL_UP', 'WHEEL_DOWN', 'WHEEL_LEFT', 'WHEEL_RIGHT'];
 
+// mpv's own overlays, switched off (owner, December 25, 2026: a key "made the old basic mpv overlay
+// pop up and it won't auto close"): its keyboard shortcuts that put up its old control bar (Delete),
+// the time in the corner (Shift+O), stats (I, ?, i), its command line (`), its pop-up menus (g and
+// a letter, Ctrl+P, right-click, the menu key) or plain lists (F8, F9). Most stay until the same key
+// is pressed again. o and P (the time, briefly) show the app's own time instead.
+const NOT_MPV_OVERLAYS = ['DEL', 'O', 'I', 'i', '?', '`', 'F8', 'F9', 'Ctrl+p', 'MENU', 'Shift+F10', 'MBTN_RIGHT',
+  ...'psSavtcelLdhwbrm'.split('').map((k) => `g-${k}`)];
+const MPV_TIME_KEYS = ['o', 'P'];
+
 function inputConf(bindings, seeks = {}) {
   return Object.entries(bindings)
     .filter(([action, b]) => MPV_COMMANDS[action] && MPV_BUTTON[b])
     .map(([action, b]) => `${MPV_BUTTON[b]} ${action in SEEK_DEFAULTS ? seekCommand(action, SEEK_STEPS.includes(seeks[action]) ? seeks[action] : SEEK_DEFAULTS[action]) : MPV_COMMANDS[action]}`)
     .concat(NOT_MPV_VOLUME.map((k) => `${k} ignore`))
+    .concat(NOT_MPV_OVERLAYS.map((k) => `${k} ignore`))
+    .concat(MPV_TIME_KEYS.map((k) => `${k} script-message tv-overlay-time`))
     .join('\n') + '\n';
 }
 
