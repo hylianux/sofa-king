@@ -10,6 +10,22 @@
 
 **Settings → Setup → Home servers → Plex → Sign in to Plex** shows a 4-letter code: enter it at **plex.tv/link**. Every server on your account is found, including ones shared with you, and each can be switched off.
 
+## Is my server still connected?
+
+Settings → Setup → Home servers (and Plex's list) says under each server how it's doing, from what SOFA King last heard from it:
+
+- **Connected** (green): it answered, and when.
+- **Can't be reached** (yellow): it didn't answer, since when, and when it last did. **Try again** asks it now.
+- **Signed out** (red): it answered but didn't accept SOFA King's sign-in (a password changed, or the sign-in was removed on the server). **Sign in** signs in again.
+
+While any server can't be reached or is signed out, Home's top bar shows a small notice beside the clock naming it (or how many have trouble). Press it to go straight to that server in Settings. It goes away as soon as the server is fine again.
+
+## A server that doesn't answer
+
+If one of your servers stops answering (it's switched off, or away from home), SOFA King waits for it once, up to 8 seconds, and then stops waiting on it: Home, search and the rest carry on with your other servers straight away. It's checked again quietly in the background, waiting a little longer between checks each time, up to every 10 minutes, and its titles are back as soon as it answers. Signing in to it always tries it.
+
+SOFA King also keeps a list of which films and shows each server has (their TMDB ids), so search can tell what's on your servers without asking each time. It's saved, so it's ready straight after a restart, and read again in the background once it's half an hour old.
+
 ## What you get
 
 Your servers show up all over the app:

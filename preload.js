@@ -97,6 +97,7 @@ if (location.protocol === 'file:') {
     // search (home page)
     search: (query) => ipcRenderer.invoke('tmdb:search', String(query)),
     searchPage: (query, page, everywhere) => ipcRenderer.invoke('tmdb:search-page', String(query), Number(page) || 1, everywhere === true),
+    onSearchSoFar: (cb) => ipcRenderer.on('search:so-far', (_e, info) => cb(info)),
     episodeSearch: (query) => ipcRenderer.invoke('tmdb:episode-search', String(query)),
     titleQr: (kind, id, imdbId) => ipcRenderer.invoke('tmdb:qr', String(kind), String(id), imdbId ? String(imdbId) : ''),
     person: (id) => ipcRenderer.invoke('tmdb:person', Number(id)),
@@ -297,6 +298,9 @@ if (location.protocol === 'file:') {
     setMpvBinding: (action, index) => ipcRenderer.invoke('mpvb:set', String(action), Number(index)),
     resetMpvBindings: () => ipcRenderer.invoke('mpvb:reset'),
     onJfChanged: listen('jf:changed'),
+    serversHealth: () => ipcRenderer.invoke('servers:health'),
+    onServersHealth: listen('servers:health'),
+    serverRetry: (id) => ipcRenderer.invoke('servers:retry', String(id)),
     firewall: () => ipcRenderer.invoke('ui:firewall'),
     firewallAllow: () => ipcRenderer.invoke('ui:firewall-allow'),
     firewallPassword: (password) => ipcRenderer.invoke('ui:firewall-password', password),

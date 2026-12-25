@@ -1705,9 +1705,27 @@ tmdbHandler('tmdb:qr', (kind, id, imdbId) => titleQrs(String(kind), String(id), 
 // Episodes about it ("simpsons cruise"): the show, with its episodes that mention the rest.
 tmdbHandler('tmdb:episode-search', async (query) => tmdb.episodeSearch(String(query).slice(0, 100)));
 // (everywhere: this one search on every service, from "Search every service" when nothing was on yours.)
-tmdbHandler('tmdb:search-page', async (query, page, everywhere) => {
-  const res = await tmdb.searchPage(String(query).slice(0, 100), Math.max(1, Math.min(25, Number(page) || 1)));
-  return everywhere === true ? res : searchMineBoth(res);
+// (The titles that pass "only your services" are sent as they're checked, search:so-far, so the
+// first page fills in as it goes instead of waiting for the slowest check.)
+ipcMain.handle('tmdb:search-page', async (event, query, page, everywhere) => {
+  if (!fromHome(event)) return { error: 'failed' };
+  try {
+    const q = String(query).slice(0, 100);
+    const p = Math.max(1, Math.min(25, Number(page) || 1));
+    const res = await tmdb.searchPage(q, p);
+    if (everywhere === true) return { ok: await parental.filter(res) };
+    let last = 0;
+    let timer = null;
+    let latest = null;
+    const send = async () => { timer = null; last = Date.now(); const items = await parental.filter(latest); if (!event.sender.isDestroyed()) event.sender.send('search:so-far', { query: q, page: p, items }); };
+    const soFar = (items) => { latest = items; if (!timer) timer = setTimeout(send, Math.max(0, 250 - (Date.now() - last))); };
+    const out = await searchMineBoth(res, soFar);
+    clearTimeout(timer);
+    return { ok: await parental.filter(out) };
+  } catch (err) {
+    if (!err.code) console.error('[tmdb] tmdb:search-page:', err.message);
+    return { error: err.code || 'failed' };
+  }
 });
 tmdbHandler('tmdb:person', (id) => tmdb.person(Number(id)));
 tmdbHandler('tmdb:more-like', (kind, id) => tmdb.moreLike(String(kind), Number(id)));
@@ -2215,18 +2233,29 @@ ipcMain.handle('ui:set-taste-rows', (event, on) => {
 
 // Search: only films and series you can watch: on your services, a free one, or your own server
 // (people are kept). Six titles' where-to-watch asked at a time; TMDB's answers are cached.
-async function searchMine(res) {
+// soFar(items): the titles kept so far, in order, as the checks come back (search draws them at once).
+async function searchMine(res, soFar = null) {
   if (!CONFIG.searchMine || !res || !Array.isArray(res.items)) return res;
   const servers = mediaServers();
   const onServer = (it) => Promise.all(servers.map((s) => be(s).hasTmdb(s, it.kind, it.id).catch(() => false))).then((x) => x.some(Boolean));
   const keep = new Array(res.items.length).fill(true);
+  const done = new Array(res.items.length).fill(false);
+  let ready = 0; // titles from the top whose check is back
+  const tell = () => {
+    let n = ready;
+    while (n < done.length && done[n]) n += 1;
+    if (n === ready) return;
+    ready = n;
+    if (soFar) soFar(res.items.slice(0, ready).filter((_, i) => keep[i]));
+  };
   let next = 0;
   const worker = async () => {
     while (next < res.items.length) {
       const i = next++;
       const it = res.items[i];
-      if (it.kind !== 'movie' && it.kind !== 'tv') continue;
-      keep[i] = await tmdb.onYours(it.kind, it.id).catch(() => true) || await onServer(it);
+      if (it.kind === 'movie' || it.kind === 'tv') keep[i] = await tmdb.onYours(it.kind, it.id).catch(() => true) || await onServer(it);
+      done[i] = true;
+      tell();
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
@@ -2234,12 +2263,14 @@ async function searchMine(res) {
   return { ...res, items, hidden: res.items.length - items.length };
 }
 // (Search's two lists, by name and about it, filtered together.)
-async function searchMineBoth(res) {
+async function searchMineBoth(res, soFar = null) {
   const studio = (res && res.studio && res.studio.items) || [];
-  if (!res || ((!Array.isArray(res.about) || !res.about.length) && !studio.length)) return searchMine(res);
+  if (!res || ((!Array.isArray(res.about) || !res.about.length) && !studio.length)) return searchMine(res, soFar);
   const about = res.about || [];
   const n = res.items.length + about.length + studio.length;
-  const all = await searchMine({ ...res, items: [...res.items.map((it) => ({ ...it, part: 'named' })), ...about.map((it) => ({ ...it, part: 'about' })), ...studio.map((it) => ({ ...it, part: 'studio' }))] });
+  // (Titles by name come first, so what's told so far is those.)
+  const named = soFar && ((items) => soFar(items.filter((it) => it.part === 'named').map(({ part, ...it }) => it)));
+  const all = await searchMine({ ...res, items: [...res.items.map((it) => ({ ...it, part: 'named' })), ...about.map((it) => ({ ...it, part: 'about' })), ...studio.map((it) => ({ ...it, part: 'studio' }))] }, named);
   if (!all.hidden && all.items.length === n) return res;
   const out = { ...res, items: all.items.filter((it) => it.part === 'named'), about: all.items.filter((it) => it.part === 'about'), hidden: all.hidden };
   const kept = all.items.filter((it) => it.part === 'studio');
@@ -2866,8 +2897,50 @@ ipcMain.handle('apps:status', async (event, again) => {
 
 // ---------------------------------------------------------------- Jellyfin servers
 
-const jf = createJellyfin({ deviceId: () => CONFIG.jellyfinDeviceId, version: '0.1.0', log });
-const plex = createPlex({ clientId: () => CONFIG.plex.clientId, version: '0.1.0', log });
+const jf = createJellyfin({ deviceId: () => CONFIG.jellyfinDeviceId, version: '0.1.0', log, indexFile: path.join(app.getPath('userData'), 'jellyfin-index.json'), onAnswer: (o, st) => serverAnswered('jellyfin', o, st) });
+const plex = createPlex({ clientId: () => CONFIG.plex.clientId, version: '0.1.0', log, onAnswer: (o, st) => serverAnswered('plex', o, st) });
+
+// ---- is each server still there? (the connection indicator on Home and in Settings)
+// From the answers the app gets anyway: 'ok', 'unreachable' (no answer) or 'signed-out' (the server
+// refused its sign-in). serverId -> { state, since, lastOk }.
+const serverHealth = new Map();
+function serverAnswered(kind, origin, how) {
+  const state = how === 'unauthorized' ? 'signed-out' : how === 'answered' ? 'ok' : how;
+  const list = kind === 'plex' ? (CONFIG.plex.servers || []) : CONFIG.jellyfinServers;
+  let changed = false;
+  for (const s of list) {
+    let o = '';
+    try { o = new URL(s.url).origin; } catch { continue; }
+    if (o !== origin) continue;
+    const was = serverHealth.get(s.id) || { state: null, since: 0, lastOk: 0 };
+    // (An answer without the sign-in, e.g. the server's public info, says it's there, not that
+    // the sign-in still works: a signed-out server stays signed out.)
+    if (how === 'answered' && was.state === 'signed-out') continue;
+    const now = Date.now();
+    const next = { state, since: was.state === state ? was.since : now, lastOk: state === 'ok' ? now : was.lastOk };
+    serverHealth.set(s.id, next);
+    if (was.state !== state) {
+      changed = true;
+      if (was.state || state !== 'ok') log.info(`[servers] ${s.name}: ${state === 'ok' ? 'connected' : state === 'signed-out' ? 'signed out (the server refused the sign-in)' : 'can\'t be reached'}`);
+    }
+  }
+  if (changed) home?.webContents.send('servers:health', serversHealth());
+}
+// Every server you watch from, with how it's doing (unknown until it's been asked something).
+function serversHealth() {
+  const one = (s, kind) => { const h = serverHealth.get(s.id) || {}; return { id: s.id, name: s.name, kind, state: h.state || 'unknown', since: h.since || 0, lastOk: h.lastOk || 0 }; };
+  // (A Jellyfin server added but not signed in to counts as signed out.)
+  const unsigned = CONFIG.jellyfinServers.filter((s) => !(s.token && s.userId)).map((s) => ({ id: s.id, name: s.name, kind: 'jellyfin', state: 'signed-out', since: 0, lastOk: 0 }));
+  return [...signedInServers().map((s) => one(s, 'jellyfin')), ...unsigned, ...plexServers().map((s) => one(s, 'plex'))];
+}
+ipcMain.handle('servers:health', (event) => (fromHome(event) ? serversHealth() : []));
+// Try again (Settings): ask a Jellyfin server now; its state follows from the answer.
+ipcMain.handle('servers:retry', async (event, id) => {
+  if (!fromHome(event)) return { error: 'failed' };
+  const s = CONFIG.jellyfinServers.find((x) => x.id === String(id));
+  if (!s) return { error: 'failed' };
+  try { await jf.publicInfo(s.url); return { ok: true }; } catch (err) { return { error: err.code || 'failed' }; }
+});
 
 // Every server you watch from: Jellyfin and Plex. be(server) is the module that talks to it
 // (both answer in the same shapes).

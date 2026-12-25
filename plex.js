@@ -21,7 +21,7 @@ const MS = 1000;
 const simplify = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
   .replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').replace(/^(the|a|an) /, '').trim();
 
-function createPlex({ clientId, version, log = { debug() {} } }) {
+function createPlex({ clientId, version, log = { debug() {} }, onAnswer = () => {} }) {
   const headers = (token) => ({
     Accept: 'application/json',
     'X-Plex-Product': 'SOFA King',
@@ -42,9 +42,11 @@ function createPlex({ clientId, version, log = { debug() {} } }) {
       res = await fetch(url, { method, headers: headers(token), signal: AbortSignal.timeout(timeout) });
     } catch (err) {
       log.debug(`[plex] ${method} ${url.origin}${url.pathname} failed after ${Date.now() - started} ms: ${err.name === 'TimeoutError' ? `no answer in ${timeout / 1000} s` : err.message}`);
+      onAnswer(url.origin, 'unreachable');
       throw Object.assign(new Error('unreachable'), { code: 'unreachable' });
     }
     log.debug(`[plex] ${method} ${url.origin}${url.pathname} -> ${res.status} (${Date.now() - started} ms)`);
+    onAnswer(url.origin, !token ? 'answered' : res.status === 401 || res.status === 403 ? 'unauthorized' : 'ok');
     if (res.status === 401 || res.status === 403) throw Object.assign(new Error('unauthorized'), { code: 'unauthorized', status: res.status });
     if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { code: 'failed', status: res.status });
     const text = await res.text();

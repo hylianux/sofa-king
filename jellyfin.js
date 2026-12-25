@@ -12,15 +12,40 @@ const { seasonOfPath, fileSort } = require('./extraseason');
 const CLIENT = 'SOFA King';
 const TIMEOUT = 8000;
 
-function createJellyfin({ deviceId, version, log = { debug() {} } }) {
+// A server that doesn't answer is left alone for a while (DOWN_FOR, growing to DOWN_MAX), so every
+// screen that asks all your servers doesn't wait 8 s on it each time; it's asked again quietly in
+// the background, and is back as soon as it answers.
+const DOWN_FOR = 60 * 1000;
+const DOWN_MAX = 10 * 60 * 1000;
+
+// onAnswer(origin, state): how each server answered ('ok', 'unreachable', 'unauthorized'), for the
+// connection indicator (Home and Settings).
+function createJellyfin({ deviceId, version, log = { debug() {}, info() {} }, indexFile = null, onAnswer = () => {} }) {
   const deviceName = os.hostname() || 'TV';
 
   const authHeader = (token) =>
     `MediaBrowser Client="${CLIENT}", Device="${deviceName}", DeviceId="${deviceId()}", Version="${version}"` +
     (token ? `, Token="${token}"` : '');
 
-  async function req(base, pathname, { method = 'GET', token, body, query, timeout = TIMEOUT } = {}) {
+  const down = new Map(); // address -> { until, wait, checking }
+  function stillDown(origin) {
+    const d = down.get(origin);
+    if (!d) return false;
+    if (Date.now() >= d.until && !d.checking) {
+      // Time to look again, in the background (nobody waits on it).
+      d.checking = true;
+      fetch(`${origin}/System/Info/Public`, { signal: AbortSignal.timeout(5000) })
+        .then((r) => { if (r.ok || r.status < 500) { down.delete(origin); log.info(`[jellyfin] ${new URL(origin).host} is answering again`); onAnswer(origin, 'answered'); } else throw new Error(); })
+        .catch(() => { d.wait = Math.min(DOWN_MAX, d.wait * 2); d.until = Date.now() + d.wait; })
+        .finally(() => { d.checking = false; });
+    }
+    return true;
+  }
+
+  async function req(base, pathname, { method = 'GET', token, body, query, timeout = TIMEOUT, always = false } = {}) {
     const url = new URL(base.replace(/\/+$/, '') + pathname);
+    // (Not answering lately: don't wait on it. "always": adding or checking a server, which must try.)
+    if (!always && stillDown(url.origin)) throw Object.assign(new Error('unreachable'), { code: 'unreachable', skipped: true });
     for (const [k, v] of Object.entries(query || {})) if (v != null) url.searchParams.set(k, v);
     const headers = { Authorization: authHeader(token), 'X-Emby-Authorization': authHeader(token), Accept: 'application/json' };
     if (body) headers['Content-Type'] = 'application/json';
@@ -30,8 +55,15 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
       res = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeout) });
     } catch (err) {
       log.debug(`[jellyfin] ${method} ${url.origin}${url.pathname} failed after ${Date.now() - started} ms: ${err.name === 'TimeoutError' ? `no answer in ${timeout / 1000} s` : err.message}`);
+      if (!down.has(url.origin)) {
+        down.set(url.origin, { until: Date.now() + DOWN_FOR, wait: DOWN_FOR, checking: false });
+        log.info(`[jellyfin] ${url.host} isn't answering: not waiting on it for now (it's checked again in the background)`);
+      }
+      onAnswer(url.origin, 'unreachable');
       throw Object.assign(new Error('unreachable'), { code: 'unreachable' });
     }
+    if (down.delete(url.origin)) log.info(`[jellyfin] ${url.host} is answering again`);
+    onAnswer(url.origin, !token ? 'answered' : res.status === 401 || res.status === 403 ? 'unauthorized' : 'ok');
     log.debug(`[jellyfin] ${method} ${url.origin}${url.pathname} -> ${res.status} (${Date.now() - started} ms)`);
     if (res.status === 401 || res.status === 403) throw Object.assign(new Error('unauthorized'), { code: 'unauthorized', status: res.status });
     if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { code: 'failed', status: res.status });
@@ -56,7 +88,7 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
   async function publicInfo(url) {
     const base = normalize(url);
     if (!base) throw Object.assign(new Error('bad address'), { code: 'bad-address' });
-    const info = await req(base, '/System/Info/Public');
+    const info = await req(base, '/System/Info/Public', { always: true });
     if (!info || !info.Id) throw Object.assign(new Error('not jellyfin'), { code: 'not-jellyfin' });
     return { id: info.Id, name: info.ServerName || 'Jellyfin', version: info.Version || '', url: base };
   }
@@ -93,14 +125,14 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
 
   async function quickConnectStart(url) {
     const base = normalize(url);
-    const enabled = await req(base, '/QuickConnect/Enabled').catch(() => false);
+    const enabled = await req(base, '/QuickConnect/Enabled', { always: true }).catch(() => false);
     if (enabled !== true) return { error: 'qc-off' };
-    const r = await req(base, '/QuickConnect/Initiate', { method: 'POST' });
+    const r = await req(base, '/QuickConnect/Initiate', { method: 'POST', always: true });
     return { code: r.Code, secret: r.Secret };
   }
 
   async function quickConnectCheck(url, secret) {
-    const r = await req(normalize(url), '/QuickConnect/Connect', { query: { secret } });
+    const r = await req(normalize(url), '/QuickConnect/Connect', { query: { secret }, always: true });
     return Boolean(r && r.Authenticated);
   }
 
@@ -111,7 +143,7 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
   }
 
   async function signIn(url, username, password) {
-    return session(await req(normalize(url), '/Users/AuthenticateByName', { method: 'POST', body: { Username: username, Pw: password } }));
+    return session(await req(normalize(url), '/Users/AuthenticateByName', { method: 'POST', body: { Username: username, Pw: password }, always: true }));
   }
 
   // ---------------------------------------------------------------- finding a title
@@ -129,24 +161,60 @@ function createJellyfin({ deviceId, version, log = { debug() {} } }) {
 
   // Which TMDB ids each server has, for titles a name search can't find: your copy's name can
   // differ from TMDB's ("Christmas Vacation" on the server, "National Lampoon's Christmas
-  // Vacation" on TMDB) even when it was identified with TMDB. Read in one go (names and ids
-  // only, about 1.5 MB for 3,000 titles) the first time it's needed, and kept for half an hour.
+  // Vacation" on TMDB) even when it was identified with TMDB. Read in one go (names and ids only,
+  // about 1.5 MB for 3,000 titles), saved to indexFile, and read again in the background once it's
+  // half an hour old: after a restart the saved one is used straight away.
   const ID_INDEX_AGE = 30 * 60 * 1000;
-  const idIndexes = new Map(); // server id -> { at, ready: Promise<Map("movie:5825" -> item)> }
-  function idIndex(server) {
-    const have = idIndexes.get(server.id);
-    if (have && Date.now() - have.at < ID_INDEX_AGE) return have.ready;
-    const ready = itemsQuery(server, {
+  const idIndexes = new Map(); // server id -> { at, ready: Promise<Map("movie:5825" -> item)>, refreshing }
+  let saved = null; // server id -> { at, items: [[key, Id, Type, Name]] }, from indexFile
+  const fs = require('fs');
+  function savedIndexes() {
+    if (saved) return saved;
+    saved = {};
+    if (indexFile) { try { saved = JSON.parse(fs.readFileSync(indexFile, 'utf8')) || {}; } catch { /* none yet */ } }
+    return saved;
+  }
+  let saveTimer = null;
+  function saveIndexes() {
+    if (!indexFile) return;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      const tmp = `${indexFile}.tmp`;
+      fs.promises.writeFile(tmp, JSON.stringify(saved)).then(() => fs.promises.rename(tmp, indexFile)).catch(() => {});
+    }, 2000);
+  }
+  const mapOf = (rows) => new Map(rows.map(([key, Id, Type, Name]) => [key, { Id, Type, Name }]));
+  function readIndex(server) {
+    return itemsQuery(server, {
       includeItemTypes: 'Movie,Series', recursive: 'true', fields: 'ProviderIds', enableImages: 'false', enableUserData: 'false',
     }).then((r) => {
-      const map = new Map();
+      const rows = [];
       for (const it of (r && r.Items) || []) {
         const ids = it.ProviderIds || {};
         const id = ids.Tmdb || ids.tmdb || ids.TMDB;
-        if (id) map.set(`${it.Type === 'Series' ? 'tv' : 'movie'}:${id}`, it);
+        if (id) rows.push([`${it.Type === 'Series' ? 'tv' : 'movie'}:${id}`, it.Id, it.Type, it.Name]);
       }
-      return map;
+      savedIndexes()[server.id] = { at: Date.now(), items: rows };
+      saveIndexes();
+      return mapOf(rows);
     });
+  }
+  function idIndex(server) {
+    const have = idIndexes.get(server.id);
+    if (have && Date.now() - have.at < ID_INDEX_AGE) return have.ready;
+    // Old (or from an earlier run): use it now, and read a fresh one in the background.
+    const old = have || (savedIndexes()[server.id] && { at: savedIndexes()[server.id].at, ready: Promise.resolve(mapOf(savedIndexes()[server.id].items || [])) });
+    if (old) {
+      idIndexes.set(server.id, old);
+      if (Date.now() - old.at < ID_INDEX_AGE) return old.ready; // (saved recently: as good as new)
+      if (!old.refreshing) {
+        old.refreshing = true;
+        readIndex(server).then((map) => idIndexes.set(server.id, { at: Date.now(), ready: Promise.resolve(map) }))
+          .catch(() => {}).finally(() => { old.refreshing = false; });
+      }
+      return old.ready;
+    }
+    const ready = readIndex(server);
     idIndexes.set(server.id, { at: Date.now(), ready });
     ready.catch(() => idIndexes.delete(server.id)); // (try again next time)
     return ready;

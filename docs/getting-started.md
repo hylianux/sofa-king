@@ -35,7 +35,7 @@ Search, title pages and the suggestion rows use a free key from TMDB (themoviedb
 
 A genre's list then has **Only what's on your services** at the top, on to start: it shows only what you can stream on your services or for free (not titles you'd have to rent or buy). Switch it off to see everything; the app remembers which you chose. The "… for you" rows and Home's *Movies on your services* and *Shows on your services* follow your services too. Titles on your own Jellyfin or Plex server aren't counted by this switch, since the list comes from TMDB's streaming listings.
 
-**Search** has the same switch, beside *Results for …*, on to start: films and series you can't stream on your services, a free one, or your own Jellyfin or Plex server are left out, and the heading says how many. People and live channels always show. Switch it off to see everything (remembered).
+**Search** has the same switch, beside *Results for …*, on to start: films and series you can't stream on your services, a free one, or your own Jellyfin or Plex server are left out, and the heading says how many. People and live channels always show. Switch it off to see everything (remembered). Titles show as soon as they've been checked, top ones first, with stand-in cards for the rest.
 
 On a title's page, your services come first under **Watch on** (the first one is lit, ready for A), then free ones; services you don't have come after, dimmer and marked *Not one of yours*. If it's only on services you don't have, the heading says so.
 

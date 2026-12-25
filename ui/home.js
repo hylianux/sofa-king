@@ -939,8 +939,14 @@ async function runSearch() {
   search.parts = { films: 'looking', ...(q.split(/\s+/).length >= 2 ? { episodes: 'looking' } : {}), ...(withMusic ? { music: 'looking' } : {}) };
   search.nothing = `Nothing found for “${q}”`;
   startLooking(q);
+  search.soFar = { seq, q, drawn: 0 };
   const [res, onLive] = await Promise.all([tv.searchPage(q, 1, search.everywhere), tv.liveFind(q).catch(() => null)]);
+  const early = search.soFar && search.soFar.seq === seq ? search.soFar.drawn : 0;
+  search.soFar = null;
   if (seq !== search.seq || search.person) return; // a newer search (or a person view) took over
+  // (Titles drawn while it was still checking: keep your place when the full list replaces them.)
+  const wasOn = early && document.activeElement && document.activeElement.closest('#results') ? document.activeElement.dataset.key : null;
+  const wasScroll = early ? $('results').scrollTop : 0;
   if (res.error && !(onLive && (onLive.channels.length || onLive.shows.length))) { search.parts = null; showParts(); return showMessage(res.error); }
   let items = res.ok ? res.ok.items : [];
   const about = (res.ok && res.ok.about) || [];
@@ -964,6 +970,8 @@ async function runSearch() {
   const any = items.length || about.length || studio || (onLive && (onLive.channels.length || onLive.shows.length));
   search.nothing = search.hidden ? `Not on any of your services: “${q}”` : `Nothing found for “${q}”`;
   renderResults(items, any ? labelFor(q) + hiddenText() : search.nothing, onLive, { about, q, studio });
+  if (wasOn) { const back = $('results').querySelector(`.card[data-key="${CSS.escape(wasOn)}"]`); if (back) back.focus({ preventScroll: true }); }
+  if (early) $('results').scrollTop = wasScroll;
   everywhereOffer(q, any);
   partDone('films', any, seq);
   // (Once the list is drawn: episodes go in above the films, music last, each with stand-in
@@ -980,6 +988,20 @@ async function runSearch() {
   searchSugg.titles = items.map((r) => r.title);
   searchSuggestSoon(0);
 }
+
+// The first titles while the rest are still being checked ("only your services"): drawn as they
+// come, with stand-ins after them, until the whole first page replaces them.
+tv.onSearchSoFar(({ query, page, items }) => {
+  const sf = search.soFar;
+  if (!sf || page !== 1 || query !== sf.q || sf.seq !== search.seq || search.person || !Array.isArray(items)) return;
+  const list = $('results');
+  const fresh = items.slice(sf.drawn);
+  if (!fresh.length) return;
+  if (!sf.drawn) { list.replaceChildren(...standIns(4)); list.classList.remove('stale'); }
+  const firstStandIn = list.querySelector('.card.skeleton');
+  fresh.forEach((item, i) => { const c = resultCard(item); c.style.setProperty('--i', String(i)); list.insertBefore(c, firstStandIn); });
+  sf.drawn = items.length;
+});
 
 // Further down the results, the next page of them arrives before you reach the end.
 async function searchMore() {
@@ -2665,6 +2687,52 @@ const JF_ERRORS = {
   failed: 'Something went wrong talking to that server. Try again.',
 };
 
+// ---- is each server still there? (main tracks it from the answers the app gets)
+let serverHealth = [];
+const serverState = (id) => serverHealth.find((h) => h.id === id) || { state: 'unknown' };
+const agoText = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `at ${timeOf(t)}`; };
+// The line under a server in Settings: connected, can't be reached, or signed out.
+function healthLine(id, signedIn = true) {
+  const h = serverState(id);
+  if (!signedIn) return null; // (already says signed out)
+  const text = h.state === 'ok' ? `● Connected · answered ${agoText(h.lastOk)}`
+    : h.state === 'unreachable' ? `● Can't be reached${h.since ? ` since ${timeOf(h.since)}` : ''} · checking again in the background${h.lastOk ? ` · last answered ${agoText(h.lastOk)}` : ''}`
+      : h.state === 'signed-out' ? '● Signed out: the server didn\'t accept the sign-in. Sign in again.'
+        : '● Not asked anything yet';
+  return el('p', { class: `server-health ${h.state}`, textContent: text });
+}
+// Home's top bar: a notice while any server has trouble. Pressing it opens that server in Settings.
+function renderServerTrouble() {
+  const bad = serverHealth.filter((h) => h.state === 'unreachable' || h.state === 'signed-out');
+  const b = $('server-trouble');
+  if (!b) return;
+  b.hidden = !bad.length;
+  if (!bad.length) { if (document.activeElement === b) $('hero-search').focus(); return; }
+  const what = (h) => (h.state === 'signed-out' ? 'signed out' : 'can\'t be reached');
+  $('server-trouble-text').textContent = bad.length === 1 ? `${bad[0].name} ${what(bad[0])}` : `${bad.length} servers have trouble`;
+  b.dataset.server = bad[0].id;
+  b.dataset.kind = bad[0].kind;
+  b.classList.toggle('signed-out', bad.every((h) => h.state === 'signed-out'));
+  fitTop();
+}
+function gotServersHealth(list) {
+  if (!Array.isArray(list)) return;
+  serverHealth = list;
+  renderServerTrouble();
+  // (Settings open: its lists follow.)
+  if (screen === 'settings') { tv.jfList?.().then((r) => r && r.ok && renderServers(r.ok)).catch(() => {}); tv.plexState().then((r) => renderPlex(r && r.ok)).catch(() => {}); }
+}
+$('server-trouble').addEventListener('click', async () => {
+  const b = $('server-trouble');
+  const id = `srv-${b.dataset.server}`;
+  // (Settings draws the server lists as it opens: then the server's own button is lit.)
+  await openSettings({ focus: b.dataset.kind === 'plex' ? 'plex-refresh' : 'jf-add' });
+  const row = $(id);
+  if (row && screen === 'settings') { showSettingsGroup(row.closest('.s-group')); row.focus(); }
+});
+tv.serversHealth().then(gotServersHealth);
+tv.onServersHealth(gotServersHealth);
+
 function renderServers(list) {
   const box = $('jf-servers');
   box.replaceChildren();
@@ -2672,12 +2740,23 @@ function renderServers(list) {
     const row = el('div', { class: 'server' },
       el('div', {},
         el('p', { class: 'server-name', textContent: s.name }),
-        el('p', { class: `server-meta${s.signedIn ? '' : ' bad'}`, textContent: s.signedIn ? `${s.url} · ${s.userName}` : `${s.url} · signed out` })),
+        el('p', { class: `server-meta${s.signedIn ? '' : ' bad'}`, textContent: s.signedIn ? `${s.url} · ${s.userName}` : `${s.url} · signed out` }),
+        healthLine(s.id, s.signedIn)),
       el('div', { class: 'server-actions' },
-        s.signedIn ? null : el('button', { class: 'pill', nav: true, textContent: 'Sign in', onclick: () => signInTo({ name: s.name, url: s.url }) }),
+        s.signedIn && serverState(s.id).state !== 'signed-out' ? null : el('button', { class: 'pill', id: `srv-${s.id}`, nav: true, textContent: 'Sign in', onclick: () => signInTo({ name: s.name, url: s.url }) }),
+        s.signedIn && serverState(s.id).state === 'unreachable' ? el('button', { class: 'pill', id: `srv-${s.id}`, nav: true, textContent: 'Try again', onclick: () => retryServer(s) }) : null,
         el('button', { class: 'pill quiet', nav: true, textContent: 'Remove', onclick: () => removeServer(s) })));
     box.append(row);
   }
+}
+
+// Try again: asks the server now instead of waiting for the next check in the background.
+async function retryServer(s) {
+  jfNote(`Trying ${s.name}…`);
+  const r = await tv.serverRetry(s.id);
+  jfNote(r && r.ok ? `${s.name} answered.` : `${s.name} still isn't answering. It's checked again in the background.`);
+  const again = $(`srv-${s.id}`);
+  (again || $('jf-add')).focus();
 }
 
 async function removeServer(s) {
@@ -2790,9 +2869,10 @@ function renderPlex(st) {
   $('plex-servers').replaceChildren(...st.servers.map((x) => el('div', { class: 'server' },
     el('div', {},
       el('p', { class: 'server-name', textContent: x.name }),
-      el('p', { class: `server-meta${x.reachable ? '' : ' bad'}`, textContent: [x.owned ? 'Yours' : 'Shared with you', x.reachable ? new URL(x.url).host : 'not reachable right now'].join(' · ') })),
+      el('p', { class: `server-meta${x.reachable ? '' : ' bad'}`, textContent: [x.owned ? 'Yours' : 'Shared with you', x.reachable ? new URL(x.url).host : 'not reachable right now'].join(' · ') }),
+      x.enabled ? healthLine(x.id) : null),
     el('div', { class: 'server-actions' },
-      el('button', { class: `pill toggle${x.enabled ? ' on' : ''}`, nav: true, onclick: async () => { const r = await tv.plexToggle(x.id); if (r.ok) { renderPlex(r.ok); loadRows(); } } },
+      el('button', { class: `pill toggle${x.enabled ? ' on' : ''}`, id: `srv-${x.id}`, nav: true, onclick: async () => { const r = await tv.plexToggle(x.id); if (r.ok) { renderPlex(r.ok); loadRows(); } } },
         el('span', { textContent: 'Use it' }), el('span', { class: 'switch', 'aria-hidden': 'true' }))))));
   if (st.signedIn && !st.servers.length) plexNote('No servers on this Plex account yet. Once one is set up (or shared with you), choose "Look for servers again".');
 }
