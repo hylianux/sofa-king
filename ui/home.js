@@ -5655,7 +5655,7 @@ $('tv-key').addEventListener('click', async () => {
   renderTvPower((await tv.tvSet('psk', v)).state); $('tv-key').focus();
 });
 async function tvTry(what) {
-  tvSay('none', what === 'status' ? 'Asking the TV…' : what === 'on' ? 'Turning the TV on (if it only just went off, after it has been off 15 seconds)…' : 'Turning the TV off…');
+  tvSay('none', what === 'status' ? 'Asking the TV…' : what === 'on' ? 'Turning the TV on…' : 'Turning the TV off…');
   const r = await tv.tvTry(what);
   if (r && r.ok) tvSay('good', what === 'status' ? (r.status === 'on' ? 'Connected: the TV is on.' : r.status === 'standby' ? 'Connected: the TV is in standby.' : `Connected (the TV says "${r.status}").`) : r.already ? 'The TV is already on.' : `The TV was asked to turn ${what}.`);
   else tvSay('none', TV_SAYS[r && r.error] || TV_SAYS.failed);

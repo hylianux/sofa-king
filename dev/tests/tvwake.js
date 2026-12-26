@@ -10,10 +10,10 @@ const check = (name, ok, extra = '') => { results.push(`${ok ? 'PASS' : 'FAIL'} 
 const DIR = path.join(OUTDIR, 'tvwake'); fs.rmSync(DIR, { recursive: true, force: true }); fs.mkdirSync(DIR);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const KEY = 'pretend-key-77';
-let power = 'standby'; const asked = []; let dark = false; let playingAsked = 0;
+let power = 'standby'; const asked = []; let dark = false; let playingAsked = 0; let noIrcc = false;
 const server = http.createServer((req, res) => {
   let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => {
-    const m = JSON.parse(b || '{}');
+    let m = {}; try { m = JSON.parse(b || '{}'); } catch {}
     res.setHeader('content-type', 'application/json');
     // What's playing (the after-wake check; kept apart from 'asked'): HDMI 3, or Illegal State when dark.
     if (req.url === '/sony/avContent') {
@@ -22,6 +22,13 @@ const server = http.createServer((req, res) => {
       if (power !== 'on') return res.end(JSON.stringify({ error: [40005, 'Display Is Turned off'] }));
       if (dark) return res.end(JSON.stringify({ error: [7, 'Illegal State'] }));
       return res.end(JSON.stringify({ result: [{ uri: 'extInput:hdmi?port=3', source: 'extInput:hdmi', title: 'HDMI 3 (eARC/ARC)' }] }));
+    }
+    // The remote's WakeUp button (Sony's IRCC), as the real TV takes it; refused when noIrcc.
+    if (req.url === '/sony/IRCC') {
+      asked.push({ method: 'WakeUp', key: req.headers['x-auth-psk'] });
+      if (req.headers['x-auth-psk'] !== KEY || noIrcc) { res.writeHead(noIrcc ? 404 : 403); return res.end(''); }
+      if (/AAAAAQAAAAEAAAAuAw==/.test(b)) power = 'on';
+      res.setHeader('content-type', 'text/xml'); return res.end('<ok/>');
     }
     asked.push({ method: m.method, key: req.headers['x-auth-psk'] });
     if (req.headers['x-auth-psk'] !== KEY) { res.writeHead(403); return res.end(JSON.stringify({ error: [403, 'Forbidden'] })); }
@@ -66,7 +73,7 @@ let py = null;
   check('a key that isn\'t a gamepad button wakes nothing', asked.length === 0);
   // A pad's A button: the TV is asked, it's in standby, so it's turned on.
   feed(pad, Buffer.concat([ev(1, 0x130, 1), ev(0, 0, 0), ev(1, 0x130, 0), ev(0, 0, 0)])); await wait(1200);
-  check('a pad\'s button with the TV in standby: turned on', power === 'on' && asked.map((a) => a.method).join() === 'getPowerStatus,setPowerStatus' && asked.every((a) => a.key === KEY), asked.map((a) => a.method).join());
+  check('a pad\'s button with the TV in standby: turned on', power === 'on' && asked.map((a) => a.method).join() === 'getPowerStatus,WakeUp' && asked.every((a) => a.key === KEY), asked.map((a) => a.method).join());
   // TV already on: only asked, nothing sent.
   asked.length = 0; await wait(700);
   feed(pad, Buffer.concat([ev(3, 0x11, -1), ev(0, 0, 0)])); await wait(1200);
@@ -98,11 +105,17 @@ let py = null;
   check('2026 Steam Controller: a bumper turns it on too', power === 'on');
   feed(sc26, puck()); await wait(300);
 
+  // A TV that won't take remote codes: turned on with setPowerStatus instead.
+  noIrcc = true; power = 'standby'; asked.length = 0; await wait(700);
+  feed(pad, Buffer.concat([ev(1, 0x130, 1), ev(0, 0, 0)])); await wait(1500);
+  check('a TV that won\'t take the WakeUp button is turned on the other way', power === 'on' && /WakeUp,setPowerStatus$/.test(asked.map((a) => a.method).join()), asked.map((a) => a.method).join());
+  noIrcc = false;
+
   // A burst of presses asks once.
   power = 'standby'; asked.length = 0; await wait(700);
   for (let i = 0; i < 8; i++) { feed(pad, Buffer.concat([ev(1, 0x131, 1), ev(0, 0, 0), ev(1, 0x131, 0), ev(0, 0, 0)])); await wait(15); }
   await wait(1200);
-  check('a burst of presses turns the TV on once', asked.filter((a) => a.method === 'setPowerStatus').length === 1 && asked.filter((a) => a.method === 'getPowerStatus').length <= 2, asked.map((a) => a.method).join());
+  check('a burst of presses turns the TV on once', asked.filter((a) => a.method === 'WakeUp').length === 1 && asked.filter((a) => a.method === 'getPowerStatus').length <= 2, asked.map((a) => a.method).join());
   // A wrong key: said, nothing turned on, the key never printed.
   power = 'standby'; asked.length = 0;
   fs.writeFileSync(conf, JSON.stringify({ host: '127.0.0.1:18341', psk: 'wrong' })); await wait(700);
@@ -124,7 +137,7 @@ let py = null;
   let said2 = ''; py.stdout.on('data', (d) => { said2 += d; }); py.stderr.on('data', (d) => { said2 += d; });
   await wait(1500);
   asked.length = 0; await wait(1600);
-  check('it asks the TV every so often whether it\'s on', asked.filter((a) => a.method === 'getPowerStatus').length >= 2 && !asked.some((a) => a.method === 'setPowerStatus'));
+  check('it asks the TV every so often whether it\'s on', asked.filter((a) => a.method === 'getPowerStatus').length >= 2 && !asked.some((a) => a.method === 'WakeUp' || a.method === 'setPowerStatus'));
   // Turned off with its remote, then a button straight away: waits until it's been off 2 s.
   power = 'standby'; await wait(700);
   check('… and notices the TV was turned off with its remote', /the TV is off/.test(said2));

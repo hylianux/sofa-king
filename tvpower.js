@@ -8,10 +8,14 @@
 // standby needs the TV's "Remote start" on (its network stays awake in standby).
 
 const TIMEOUT = 4000;
-// A TV turned back on while it's still shutting down can come up with its screen dark (sound, no
-// picture, even its own menus: the owner's X90L needed a hard reset after being woken 6 s after
-// going off). So it's only woken once it's been off this long; sooner, the rest is waited out.
-const SETTLE = Number(process.env.SOFA_TV_SETTLE_MS) || 15000;
+// Turning it on: the remote's WakeUp button, sent over the network (Sony's IRCC), not setPowerStatus.
+// On the owner's X90L, setPowerStatus 6 s after going off left the screen dark (sound, no picture, a
+// hard reset), while WakeUp brought it straight back to its input 3, 5 and 8 s after going off.
+// setPowerStatus is only the fallback, for a TV that won't take remote codes.
+const WAKE_UP = 'AAAAAQAAAAEAAAAuAw==';
+// How long it must have been off before it's woken: none now. (Kept to be raised again if a dark
+// screen ever comes back.)
+const SETTLE = Number(process.env.SOFA_TV_SETTLE_MS) || 0;
 // After waking it, how long to watch for the TV getting back to showing an input. (Seen on the
 // owner's X90L: it says "on" at once, "what's playing" answers Illegal State for about 2 s, then
 // names the HDMI input. During a wake that left its screen dark it said Illegal State too.)
@@ -68,6 +72,29 @@ function createTvPower({ log = { info() {}, debug() {} }, fetchFn = (...a) => fe
     return s === 'active' ? 'on' : s === 'standby' ? 'standby' : String(s || 'unknown');
   }
 
+  // The remote's WakeUp button over the network; false if the TV won't take it.
+  async function wakeUpButton(tv) {
+    const base = tvBase(tv && tv.host);
+    const body = '<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">'
+      + `<s:Body><u:X_SendIRCC xmlns:u="urn:schemas-sony-com:service:IRCC:1"><IRCCCode>${WAKE_UP}</IRCCCode></u:X_SendIRCC></s:Body></s:Envelope>`;
+    try {
+      const res = await fetchFn(`${base}/sony/IRCC`, {
+        method: 'POST',
+        headers: { 'content-type': 'text/xml; charset=UTF-8', SOAPACTION: '"urn:schemas-sony-com:service:IRCC:1#X_SendIRCC"', 'X-Auth-PSK': String(tv.psk) },
+        body,
+        signal: AbortSignal.timeout(TIMEOUT),
+      });
+      log.debug(`[tv] WakeUp button -> ${res.status}`);
+      return res.ok;
+    } catch { return false; }
+  }
+
+  // On: the WakeUp button, else setPowerStatus.
+  async function turnOn(tv) {
+    if (await wakeUpButton(tv)) { log.info('[tv] asked the TV to turn on (its WakeUp button)'); return { ok: true }; }
+    return setPower(tv, true);
+  }
+
   async function setPower(tv, on) {
     await call(tv, 'setPowerStatus', [{ status: Boolean(on) }]);
     log.info(`[tv] asked the TV to turn ${on ? 'on' : 'off'}`);
@@ -120,11 +147,11 @@ function createTvPower({ log = { info() {}, debug() {} }, fetchFn = (...a) => fe
       await sleep(wait);
       if (await status(tv) === 'on') return { ok: true, already: true, waited: wait };
     }
-    await setPower(tv, true);
+    await turnOn(tv);
     return { ok: true, waited: Math.max(0, wait) };
   }
 
-  return { status, setPower, wake, playing, checkWake, on: (tv) => setPower(tv, true), off: (tv) => setPower(tv, false) };
+  return { status, setPower, wake, playing, checkWake, on: turnOn, off: (tv) => setPower(tv, false) };
 }
 
 module.exports = { createTvPower, tvBase, SETTLE };

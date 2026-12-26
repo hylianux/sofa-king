@@ -57,13 +57,19 @@ fs.mkdirSync(path.dirname(process.env.APPIMAGE), { recursive: true }); fs.writeF
 const VDF = path.join(ROOT, 'userdata', '12345', 'config', 'shortcuts.vdf');
 
 // The pretend TV: answers only with the right key; remembers what it was asked.
-const tvAsked = []; let power = 'standby'; let tvDark = false; let onAt = 0;
+const tvAsked = []; let power = 'standby'; let tvDark = false; let onAt = 0; let noIrcc = false;
 http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
     let m = {}; try { m = JSON.parse(body); } catch {}
-    tvAsked.push({ url: req.url, key: req.headers['x-auth-psk'] || '', method: m.method, params: m.params });
+    tvAsked.push({ url: req.url, key: req.headers['x-auth-psk'] || '', method: req.url === '/sony/IRCC' ? 'WakeUp' : m.method, params: m.params });
+    // The remote's WakeUp button (Sony's IRCC), as the real TV takes it; refused when noIrcc.
+    if (req.url === '/sony/IRCC') {
+      if (req.headers['x-auth-psk'] !== KEY || noIrcc) { res.writeHead(noIrcc ? 404 : 403); return res.end(''); }
+      if (/AAAAAQAAAAEAAAAuAw==/.test(body) && power !== 'on') { power = 'on'; onAt = Date.now(); }
+      res.setHeader('content-type', 'text/xml'); return res.end('<ok/>');
+    }
     res.setHeader('content-type', 'application/json');
     if (req.url !== '/sony/system' && req.url !== '/sony/avContent') { res.writeHead(404); return res.end('{}'); }
     if (req.headers['x-auth-psk'] !== KEY) { res.writeHead(403); return res.end(JSON.stringify({ error: [403, 'Forbidden'], id: m.id })); }
@@ -119,16 +125,24 @@ app.whenReady().then(async () => {
     check('Turn on: the TV is on', power === 'on' && /asked to turn on/.test(await js("document.getElementById('tv-status').textContent")));
     await js("document.getElementById('tv-off').click(); 0"); await wait(800);
     check('Turn off: the TV is in standby', power === 'standby');
-    check('every request carried the key as a header, to the TV only', tvAsked.length >= 4 && tvAsked.filter((a) => a.method === 'setPowerStatus').length === 2 && tvAsked.every((a) => a.key === KEY && /^\/sony\/(system|avContent)$/.test(a.url)), JSON.stringify(tvAsked.map((a) => a.method)));
+    check('every request carried the key as a header, to the TV only', tvAsked.length >= 4 && tvAsked.filter((a) => a.method === 'setPowerStatus').length === 1 && tvAsked.filter((a) => a.method === 'WakeUp').length === 1 && tvAsked.every((a) => a.key === KEY && /^\/sony\/(system|avContent|IRCC)$/.test(a.url)), JSON.stringify(tvAsked.map((a) => a.method)));
     // Turn on straight after Turn off: waits until it's been off 4 s.
     const tOn = Date.now();
     await js("document.getElementById('tv-on').click(); 0"); await wait(1500);
-    const stillOff = power === 'standby' && /15 seconds/.test(await js("document.getElementById('tv-status').textContent"));
+    const stillOff = power === 'standby' && /Turning the TV on/.test(await js("document.getElementById('tv-status').textContent"));
     for (let i = 0; i < 20 && power !== 'on'; i++) await wait(250);
     check('Turn on straight after Turn off waits until the TV has been off a while', stillOff && power === 'on' && Date.now() - tOn >= SETTLE - 1500 && /only just turned off: waiting/.test(logText()), `${Date.now() - tOn} ms`);
     await wait(600);
     await js("document.getElementById('tv-on').click(); 0"); await wait(800);
     check('Turn on with the TV already on: said, nothing sent', /already on/.test(await js("document.getElementById('tv-status').textContent")) && power === 'on');
+    check('it\'s turned on with the remote\'s WakeUp button (not setPowerStatus, which left a real one dark)', tvAsked.filter((a) => a.method === 'WakeUp').length === 2 && !tvAsked.some((a) => a.method === 'setPowerStatus' && a.params && a.params[0] && a.params[0].status === true) && /its WakeUp button/.test(logText()));
+    // A TV that won't take remote codes: setPowerStatus instead.
+    await js("document.getElementById('tv-off').click(); 0"); await wait(800);
+    noIrcc = true; tvAsked.length = 0;
+    await js("document.getElementById('tv-on').click(); 0");
+    for (let i = 0; i < 30 && power !== 'on'; i++) await wait(250);
+    check('a TV that won\'t take the WakeUp button is turned on the other way', power === 'on' && tvAsked.some((a) => a.method === 'setPowerStatus' && a.params[0].status === true), tvAsked.map((a) => a.method).join());
+    noIrcc = false; await wait(400);
     await js("document.getElementById('tv-off').click(); 0"); await wait(800);
 
     // A wrong key, and no TV at the address: said plainly.

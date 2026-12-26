@@ -28,10 +28,13 @@ CONFIG = os.environ.get('SOFA_TVWAKE_CONFIG') or os.path.join(
 RESCAN = 5          # seconds between looks for controllers plugged in or switched on
 QUIET_AFTER = float(os.environ.get('SOFA_TVWAKE_QUIET') or 8)  # seconds after asking the TV before asking again (a burst of presses asks once)
 POLL = float(os.environ.get('SOFA_TVWAKE_POLL') or 30)  # seconds between asking the TV whether it's on (so a TV switched off with its remote is noticed)
-# A TV turned back on while it's still shutting down can come up with its screen dark (sound, no
-# picture, even its own menus: the owner's X90L needed a hard reset). So it's only woken once it's
-# been off this long, waiting out the rest if a button is pressed sooner.
-SETTLE = float(os.environ.get('SOFA_TVWAKE_SETTLE') or 15)
+# Turning it on: the remote's WakeUp button over the network (Sony's IRCC), not setPowerStatus: on
+# the owner's X90L, setPowerStatus 6 s after going off left the screen dark (a hard reset), while
+# WakeUp brought it straight back 3, 5 and 8 s after. setPowerStatus is only the fallback.
+WAKE_UP = 'AAAAAQAAAAEAAAAuAw=='
+# How long it must have been off before it's woken: none now (kept to be raised if a dark screen
+# ever comes back).
+SETTLE = float(os.environ.get('SOFA_TVWAKE_SETTLE') or 0)
 CHECK = float(os.environ.get('SOFA_TVWAKE_CHECK') or 20)  # seconds to watch, after waking it, for the TV showing an input again
 OFF_FILE = os.path.join(os.path.dirname(CONFIG), 'tv-off.json')  # when SOFA King last turned the TV off
 
@@ -222,6 +225,25 @@ def poll():
         seen['state'] = None
 
 
+def turn_on(tv):
+    """The WakeUp button, else setPowerStatus."""
+    base, psk = tv
+    body = ('<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+            's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:X_SendIRCC '
+            'xmlns:u="urn:schemas-sony-com:service:IRCC:1"><IRCCCode>%s</IRCCCode></u:X_SendIRCC>'
+            '</s:Body></s:Envelope>' % WAKE_UP).encode()
+    req = urllib.request.Request(base + '/sony/IRCC', data=body, method='POST', headers={
+        'content-type': 'text/xml; charset=UTF-8', 'X-Auth-PSK': psk,
+        'SOAPACTION': '"urn:schemas-sony-com:service:IRCC:1#X_SendIRCC"'})
+    try:
+        with urllib.request.urlopen(req, timeout=4) as r:
+            if 200 <= r.status < 300:
+                return
+    except Exception:
+        pass  # (a TV that won't take remote codes)
+    tv_call(tv, 'setPowerStatus', [{'status': True}])
+
+
 def check_wake(tv):
     """After waking it: did the TV get back to showing an input (HDMI 3…)? Said either way. (On the
     owner's TV a good wake names its input within about 2 s; one that left the screen dark didn't.)"""
@@ -259,7 +281,7 @@ def wake(where=''):
             if power_status(tv) == 'on':
                 note('on')
                 return
-        tv_call(tv, 'setPowerStatus', [{'status': True}])
+        turn_on(tv)
         note('on')
         say('a button was pressed%s and the TV was in standby: turned it on' % (' (%s)' % where if where else ''))
         check_wake(tv)
