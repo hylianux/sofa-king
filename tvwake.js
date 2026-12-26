@@ -39,7 +39,7 @@ function createTvWake({ appDir, configDir, home = os.homedir(), env = process.en
     if (!fs.existsSync(script) && !fs.existsSync(unitFile)) return; // (not installed: nothing to keep up to date)
     fs.mkdirSync(path.dirname(settingsFile), { recursive: true });
     const tmp = settingsFile + '.new';
-    fs.writeFileSync(tmp, JSON.stringify({ host: tv.host || '', psk: tv.psk || '' }), { mode: 0o600 });
+    fs.writeFileSync(tmp, JSON.stringify({ brand: tv.brand || 'sony', host: tv.host || '', psk: tv.psk || '', mac: tv.mac || '', token: tv.token || '', port: tv.port || null }), { mode: 0o600 });
     fs.renameSync(tmp, settingsFile);
     try { fs.chmodSync(settingsFile, 0o600); } catch { /* (a file system without permissions) */ }
   }

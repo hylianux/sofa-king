@@ -259,6 +259,7 @@ if (location.protocol === 'file:') {
     tvState: () => ipcRenderer.invoke('tv:state'),
     tvSet: (key, value) => ipcRenderer.invoke('tv:set', String(key), value),
     tvTry: (what) => ipcRenderer.invoke('tv:try', String(what)),
+    tvPair: (step, pin) => ipcRenderer.invoke('tv:pair', step ? String(step) : '', pin == null ? '' : String(pin)),
     tvWakeState: () => ipcRenderer.invoke('tv:wake-state'),
     tvWakeSet: (on) => ipcRenderer.invoke('tv:wake-set', on === true),
     updateCheck: () => ipcRenderer.invoke('update:check'),

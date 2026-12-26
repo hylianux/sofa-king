@@ -723,20 +723,58 @@
       <p class="fine">Adds SOFA King to your Steam library as a non-Steam game, with its pictures: the library tile, the wide tile, the banner, the logo and the icon. Already there (added by hand, say)? It gets the pictures, and is pointed at this copy of the app. Steam only takes new games while it's closed, so if it's open you'll be asked whether it can close for a moment; it starts again by itself. Your other games aren't touched (the old list is kept beside it, as a backup).</p>
 
       <h3 class="part-title" id="tv-title">Your TV: on and off from Steam</h3>
-      <p class="fine">A computer can't switch a TV on and off through the HDMI cable the way a games console or a Shield does, but Sony Bravia TVs (Android TV and Google TV) can be switched over your home network. Set it up once on the TV:</p>
-      <ol class="fine steps" id="tv-steps">
-        <li>On the TV: <b>Settings → Network &amp; Internet → Home network → IP control</b> (older Android TVs: Settings → Network → Home network setup → IP control).</li>
+      <p class="fine">A computer can't switch a TV on and off through the HDMI cable the way a games console or a Shield does, but most smart TVs can be switched over your home network. Pick your TV's brand and set it up once on the TV.</p>
+      <div class="segmented tv-brands" id="tv-brand">
+        <button class="pill" data-nav data-brand="sony">Sony</button>
+        <button class="pill" data-nav data-brand="lg">LG</button>
+        <button class="pill" data-nav data-brand="samsung">Samsung</button>
+        <button class="pill" data-nav data-brand="roku">Roku TV</button>
+        <button class="pill" data-nav data-brand="vizio">Vizio</button>
+        <button class="pill" data-nav data-brand="wol">Other</button>
+      </div>
+      <p class="fine tv-untried" id="tv-untried" hidden>Not yet tried on a real TV of this brand: it follows the brand's own published way of doing it. If it works, or doesn't, the log (Settings → Advanced → Developer) says what was sent and what the TV answered.</p>
+      <ol class="fine steps" id="tv-steps" data-brand="sony">
+        <li>Sony Bravia (Android TV and Google TV). On the TV: <b>Settings → Network &amp; Internet → Home network → IP control</b> (older Android TVs: Settings → Network → Home network setup → IP control).</li>
         <li><b>Authentication:</b> choose <i>Normal and Pre-Shared Key</i>.</li>
         <li><b>Pre-Shared Key:</b> make up a key (a few numbers is fine) and type the same one in the box below.</li>
         <li>Turn on <b>Remote start</b> (Settings → Network &amp; Internet → Remote start), so the TV can be turned on from standby. It uses a little more power while the TV is off.</li>
         <li>The TV's address is under Settings → Network &amp; Internet → your network (an IP like 192.168.1.40). Your router can keep it from changing: look for "address reservation" or "static lease".</li>
       </ol>
+      <ol class="fine steps" data-brand="lg" hidden>
+        <li>LG (webOS, 2014 on). On the TV, turn on <b>TV On With Mobile</b> → <i>Turn on via Wi-Fi</i> (Settings → General → Devices → External Devices; older TVs: Settings → Connection → Mobile Connection Management, or Network → LG Connect Apps). It lets the TV be turned on from standby.</li>
+        <li>Type the TV's address below (Settings → Network → your network: an IP like 192.168.1.40). Your router can keep it from changing: "address reservation" or "static lease".</li>
+        <li>With the TV on, press <b>Pair</b> and choose <i>Allow</i> on the TV. SOFA King learns the TV's network address (for turning it on) at the same time.</li>
+        <li>LG TVs are turned on by Wake-on-LAN. A TV plugged into the router with a cable wakes more reliably than one on Wi-Fi; if it won't wake, try <b>Quick Start+</b> on (Settings → General → Devices → TV Management).</li>
+      </ol>
+      <ol class="fine steps" data-brand="samsung" hidden>
+        <li>Samsung (Tizen, 2016 on). On the TV, turn on <b>Power On with Mobile</b> (Settings → General → Network → Expert Settings), so it can be turned on from standby.</li>
+        <li>Type the TV's address below (Settings → General → Network → Network Status: an IP like 192.168.1.40). Your router can keep it from changing: "address reservation" or "static lease".</li>
+        <li>With the TV on, press <b>Pair</b> and choose <i>Allow</i> on the TV (if it asks; it's under Settings → General → External Device Manager → Device Connection Manager later). SOFA King learns the TV's network address at the same time.</li>
+        <li>Samsung TVs are turned on by Wake-on-LAN, then their power button if they're still in standby.</li>
+      </ol>
+      <ol class="fine steps" data-brand="roku" hidden>
+        <li>Roku TVs (TCL, Hisense, Sharp, Philips and others with Roku built in). On the TV: <b>Settings → System → Advanced system settings → Control by mobile apps → Network access</b>: <i>Default</i> or <i>Permissive</i>.</li>
+        <li>Turn on <b>Fast TV start</b> (Settings → System → Power), so it can be turned on from standby.</li>
+        <li>Type the TV's address below (Settings → Network → About: an IP like 192.168.1.40). Nothing to pair. Your router can keep the address from changing: "address reservation" or "static lease".</li>
+      </ol>
+      <ol class="fine steps" data-brand="vizio" hidden>
+        <li>Vizio SmartCast TVs (2016 on). Type the TV's address below (Menu → Network: an IP like 192.168.1.40). Your router can keep it from changing: "address reservation" or "static lease".</li>
+        <li>With the TV on, press <b>Pair</b>: the TV shows a PIN; type it in here.</li>
+        <li>If it won't turn on from standby, set the TV's <b>Power Mode</b> to <i>Quick Start</i> (Menu → System → Power Mode).</li>
+      </ol>
+      <ol class="fine steps" data-brand="wol" hidden>
+        <li>Any other TV that can be woken over the network ("Wake-on-LAN", "Turn on via network", "Networked standby"): turn that on in the TV's network settings.</li>
+        <li>Type the TV's network address (MAC) below: it's in the TV's network status, six pairs like a4:5e:60:12:34:56. Or type the TV's IP address while it's on and SOFA King finds it.</li>
+        <li>This way can only turn the TV on: there's no network way to turn it off or ask whether it's on, so the menu has no Turn TV off and SOFA King doesn't wait for it. The wake helper sends the wake-up on any button press.</li>
+      </ol>
       <div class="tv-fields">
         <button class="pill field-box" data-nav id="tv-host"><span class="fb-label">TV's address</span><span class="fb-value" id="tv-host-value">Not set</span></button>
         <button class="pill field-box secret" data-nav id="tv-key"><span class="fb-label">Pre-Shared Key</span><span class="fb-value" id="tv-key-value">Not set</span></button>
+        <button class="pill field-box" data-nav id="tv-mac" hidden><span class="fb-label">TV's network address (MAC)</span><span class="fb-value" id="tv-mac-value">Not known yet</span></button>
       </div>
       <div class="status" id="tv-status"></div>
       <div class="actions">
+        <button class="pill" data-nav id="tv-pair" hidden>Pair</button>
         <button class="pill" data-nav id="tv-check">Check</button>
         <button class="pill" data-nav id="tv-on">Turn on</button>
         <button class="pill" data-nav id="tv-off">Turn off</button>

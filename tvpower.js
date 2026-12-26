@@ -6,6 +6,10 @@
 // Sony's IP control, `setPowerStatus` on http://<tv>/sony/system, with the Pre-Shared Key you set
 // on the TV sent as the X-Auth-PSK header (only ever to the TV's own address). Turning it on from
 // standby needs the TV's "Remote start" on (its network stays awake in standby).
+// Other brands (LG, Samsung, Roku TVs, Vizio, any TV by Wake-on-LAN) are in tvbrands.js: CONFIG.tv
+// .brand picks which, and the functions below hand them over.
+
+const brands = require('./tvbrands');
 
 const TIMEOUT = 4000;
 // Turning it on: the remote's WakeUp button, sent over the network (Sony's IRCC), not setPowerStatus.
@@ -33,7 +37,9 @@ function tvBase(host) {
   } catch { return null; }
 }
 
-function createTvPower({ log = { info() {}, debug() {} }, fetchFn = (...a) => fetch(...a) } = {}) {
+function createTvPower({ log = { info() {}, debug() {}, warn() {} }, fetchFn = (...a) => fetch(...a), onLearn = () => {} } = {}) {
+  const drivers = brands.createDrivers({ log, onLearn });
+  const other = (tv) => (tv && tv.brand && tv.brand !== 'sony' ? drivers[tv.brand] : null);
   async function call(tv, method, params = [], quiet = false, service = 'system') {
     const base = tvBase(tv && tv.host);
     if (!base) throw Object.assign(new Error('no address'), { code: 'no-address' });
@@ -65,8 +71,10 @@ function createTvPower({ log = { info() {}, debug() {} }, fetchFn = (...a) => fe
     return body && body.result;
   }
 
-  // 'on' (active) or 'standby'. (quiet: the regular check, kept out of the log.)
+  // 'on' (active) or 'standby'; null for a TV that can't be asked. (quiet: the regular check, kept out of the log.)
   async function status(tv, { quiet = false } = {}) {
+    const d = other(tv);
+    if (d) { needs(tv, 'status'); return d.status(tv); }
     const r = await call(tv, 'getPowerStatus', [], quiet);
     const s = r && r[0] && r[0].status;
     return s === 'active' ? 'on' : s === 'standby' ? 'standby' : String(s || 'unknown');
@@ -89,10 +97,24 @@ function createTvPower({ log = { info() {}, debug() {} }, fetchFn = (...a) => fe
     } catch { return false; }
   }
 
+  // What each brand needs before it can be asked; throws with the missing piece.
+  function needs(tv, what) {
+    const miss = brands.missing(tv, what);
+    if (miss) throw Object.assign(new Error(miss), { code: miss });
+  }
+
   // On: the WakeUp button, else setPowerStatus.
   async function turnOn(tv) {
+    const d = other(tv);
+    if (d) { needs(tv, 'on'); await d.on(tv); return { ok: true }; }
     if (await wakeUpButton(tv)) { log.info('[tv] asked the TV to turn on (its WakeUp button)'); return { ok: true }; }
     return setPower(tv, true);
+  }
+
+  async function turnOff(tv) {
+    const d = other(tv);
+    if (d) { needs(tv, 'off'); await d.off(tv); return { ok: true }; }
+    return setPower(tv, false);
   }
 
   async function setPower(tv, on) {
@@ -118,6 +140,7 @@ function createTvPower({ log = { info() {}, debug() {} }, fetchFn = (...a) => fe
 
   // After a wake: watch for the TV showing an input again, and say how it went in the log.
   async function checkWake(tv, { within = CHECK, every = 1000, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+    if (other(tv)) return checkOther(tv, { within, sleep }); // (only Sony says what it's showing)
     const started = Date.now();
     let last = null;
     while (Date.now() - started < within) {
@@ -138,9 +161,23 @@ function createTvPower({ log = { info() {}, debug() {} }, fetchFn = (...a) => fe
     return { showing: null, after: Date.now() - started };
   }
 
+  // Another brand: did it come on? (Wake-on-LAN gets no answer from a TV that's off.)
+  async function checkOther(tv, { within, sleep }) {
+    if (!brands.CAN[tv.brand].status) return { showing: null };
+    const started = Date.now();
+    while (Date.now() - started < within) {
+      try { if (await status(tv) === 'on') { log.info(`[tv] after waking, the ${brands.NAMES[tv.brand]} says it's on (${((Date.now() - started) / 1000).toFixed(1)} s)`); return { showing: null, on: true, after: Date.now() - started }; } } catch { /* (not answering yet) */ }
+      await sleep(1000);
+    }
+    log.warn(`[tv] after waking, the ${brands.NAMES[tv.brand]} still hasn't said it's on in ${Math.round(within / 1000)} s`);
+    return { showing: null, after: Date.now() - started };
+  }
+
   // Turn it on only if it's off, and only once it's been off SETTLE ms (since: when it went off).
   async function wake(tv, { since = 0, settle = SETTLE, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
-    if (await status(tv) === 'on') return { ok: true, already: true };
+    const was = await status(tv);
+    if (was === 'on') return { ok: true, already: true };
+    if (was == null) { await turnOn(tv); return { ok: true, blind: true }; } // (Wake-on-LAN only: just send it)
     const wait = since + settle - Date.now();
     if (wait > 0) {
       log.info(`[tv] the TV only just turned off: waiting ${Math.round(wait / 1000)} s before turning it on (woken while it's still shutting down, its screen can stay dark)`);
@@ -151,7 +188,18 @@ function createTvPower({ log = { info() {}, debug() {} }, fetchFn = (...a) => fe
     return { ok: true, waited: Math.max(0, wait) };
   }
 
-  return { status, setPower, wake, playing, checkWake, on: turnOn, off: (tv) => setPower(tv, false) };
+  // Pairing, for the brands that need it: LG and Samsung (a prompt on the TV) → { key } / { token };
+  // Vizio in two steps (start shows a PIN; finish with it).
+  async function pair(tv, pin, pending) {
+    const d = other(tv);
+    if (!d) throw Object.assign(new Error('no pairing'), { code: 'failed' });
+    if (!brands.hostName(tv)) throw Object.assign(new Error('no address'), { code: 'no-address' });
+    if (tv.brand === 'vizio') return pending ? d.pairFinish(tv, pending, pin) : d.pairStart(tv);
+    if (!d.pair) return {};
+    return d.pair(tv);
+  }
+
+  return { status, setPower, wake, playing, checkWake, on: turnOn, off: turnOff, pair };
 }
 
 module.exports = { createTvPower, tvBase, SETTLE };

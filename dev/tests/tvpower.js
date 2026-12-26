@@ -26,6 +26,16 @@ process.env.SOFA_STEAM_RUNNING = '0';
 // The regular "is the TV on?" check every 1.5 s (30 s really), and the TV only woken once it's been
 // off 4 s (15 s really).
 process.env.SOFA_TV_POLL_MS = '1500';
+// A pretend Roku TV too (the brand picker: tvbrands.js has its own test, dev/tests/tvbrands.js).
+const ROKU_PORT = 18338;
+process.env.SOFA_TV_PORTS = JSON.stringify({ roku: ROKU_PORT });
+const rokuKeys = []; let rokuMode = 'DisplayOff';
+require('http').createServer((q, r) => {
+  if (q.url === '/query/device-info') return r.end(`<device-info><power-mode>${rokuMode}</power-mode></device-info>`);
+  const k = q.method === 'POST' && q.url.match(/^\/keypress\/(\w+)$/);
+  if (k) { rokuKeys.push(k[1]); rokuMode = k[1] === 'PowerOn' ? 'PowerOn' : 'DisplayOff'; return r.end(); }
+  r.writeHead(404); r.end();
+}).listen(ROKU_PORT, '127.0.0.1');
 process.env.SOFA_TV_SETTLE_MS = '4000';
 process.env.SOFA_TV_CHECK_MS = '3500'; // (watching for the TV showing its input after a wake: 20 s really)
 const SETTLE = 4000;
@@ -250,6 +260,31 @@ app.whenReady().then(async () => {
     check('… without opening the app (no "starting" of the window)', !/\[tv\] TV off failed/.test(logText()));
     const offFile = path.join(UD, 'tv-off.json');
     check('… and notes when it turned it off, for the wake helper', fs.existsSync(offFile) && Date.now() - JSON.parse(fs.readFileSync(offFile, 'utf8')).at < 25000);
+
+    // Other brands: the picker shows each brand's steps and boxes.
+    const shown = (id) => js(`!document.getElementById('${id}').hidden`);
+    await js("document.querySelector('#tv-brand [data-brand=lg]').click(); 0"); await wait(600);
+    check('LG picked: its steps, Pair, the network address box, the not-yet-tried note; no Pre-Shared Key', await js("(() => { const ol = document.querySelector('ol.steps[data-brand=lg]'); return !ol.hidden && /TV On With Mobile/.test(ol.textContent) && document.getElementById('tv-steps').hidden; })()")
+      && await shown('tv-pair') && await shown('tv-mac') && await shown('tv-untried') && !(await shown('tv-key')) && /Press Pair/.test(await js("document.getElementById('tv-status').textContent")));
+    check('… saved, without the Sony key being forgotten', JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8')).tv.brand === 'lg' && JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8')).tv.psk === KEY);
+    await js("document.querySelector('#tv-brand [data-brand=roku]').click(); 0"); await wait(400);
+    await js(`document.getElementById('tv-host').click(); 0`); await wait(500);
+    await js(`finishAsk('127.0.0.1'); 0`); await wait(2200); // (it looks for the TV's network address)
+    await js("document.getElementById('tv-check').click(); 0"); await wait(800);
+    check('Roku: no Pair; Check says standby', !(await shown('tv-pair')) && /in standby/.test(await js("document.getElementById('tv-status').textContent")), await js("document.getElementById('tv-status').textContent"));
+    await js("document.getElementById('tv-on').click(); 0"); await wait(1500);
+    await js("document.getElementById('tv-off').click(); 0"); await wait(800);
+    check('Roku: Turn on and Turn off press PowerOn and PowerOff', rokuKeys.join() === 'PowerOn,PowerOff', rokuKeys.join());
+    await js("document.querySelector('#tv-brand [data-brand=wol]').click(); 0"); await wait(500);
+    check('Other: no Check, Turn off, off at quit or TV Off tile; Turn on waits for a network address', !(await shown('tv-check')) && !(await shown('tv-off')) && !(await shown('tv-quit')) && !(await shown('tv-steam')) && await js("document.getElementById('tv-on').disabled"));
+    await js(`document.getElementById('tv-mac').click(); 0`); await wait(500);
+    await js(`finishAsk('not a mac'); 0`); await wait(500);
+    check('Other: nonsense refused as a network address', /isn't a network address/.test(await js("document.getElementById('tv-status').textContent")));
+    await js(`document.getElementById('tv-mac').click(); 0`); await wait(500);
+    await js(`finishAsk('A4-5E-60-12-34-56'); 0`); await wait(500);
+    check('Other: a network address typed → shown tidied, Turn on ready', (await js("document.getElementById('tv-mac-value').textContent")) === 'a4:5e:60:12:34:56' && !(await js("document.getElementById('tv-on').disabled")));
+    await js("document.querySelector('#tv-brand [data-brand=sony]').click(); 0"); await wait(500);
+    check('back to Sony: its steps and the key (still dots)', !(await js("document.getElementById('tv-steps').hidden")) && await shown('tv-key') && (await js("document.getElementById('tv-key-value').textContent")) === '••••••');
   } catch (e) {
     check('ran to the end', false, e.stack);
   }

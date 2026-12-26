@@ -20,6 +20,7 @@ const gamescope = require('./gamescope');
 const apps = require('./apps');
 const steam = require('./steam');
 const { createTvPower, tvBase } = require('./tvpower');
+const tvBrands = require('./tvbrands');
 const { createTvWake } = require('./tvwake');
 const { watchMedia } = require('./medialog');
 const { createJellyfin } = require('./jellyfin');
@@ -100,7 +101,8 @@ const log = createLogger({
         CONFIG.plex && CONFIG.plex.accountToken, ...((CONFIG.plex && CONFIG.plex.servers) || []).map((s) => s.token),
         ...((CONFIG.music && CONFIG.music.servers) || []).map((s) => s.token), CONFIG.music && CONFIG.music.lastfmKey,
         CONFIG.music && CONFIG.music.lastfm && CONFIG.music.lastfm.secret, CONFIG.music && CONFIG.music.lastfm && CONFIG.music.lastfm.session,
-        CONFIG.music && CONFIG.music.lbScrobble && CONFIG.music.lbScrobble.token, CONFIG.parental && CONFIG.parental.hash, CONFIG.tv && CONFIG.tv.psk].filter(Boolean);
+        CONFIG.music && CONFIG.music.lbScrobble && CONFIG.music.lbScrobble.token, CONFIG.parental && CONFIG.parental.hash, CONFIG.tv && CONFIG.tv.psk,
+        CONFIG.tv && CONFIG.tv.key, CONFIG.tv && CONFIG.tv.token !== '-' && CONFIG.tv.token].filter(Boolean);
     } catch {
       return []; // too early: settings not read yet
     }
@@ -750,8 +752,15 @@ function cleanTrailers(m) {
 function cleanTv(v) {
   const t = v && typeof v === 'object' ? v : {};
   return {
+    brand: tvBrands.BRANDS.includes(t.brand) ? t.brand : 'sony',
     host: tvBase(t.host) ? String(t.host).trim().slice(0, 200) : '',
     psk: typeof t.psk === 'string' ? t.psk.slice(0, 100) : '',
+    // Other brands: LG's key and Samsung's or Vizio's token from pairing, the TV's network address
+    // for Wake-on-LAN (learned, or typed), Vizio's port.
+    key: typeof t.key === 'string' ? t.key.slice(0, 200) : '',
+    token: typeof t.token === 'string' ? t.token.slice(0, 500) : '',
+    mac: tvBrands.cleanMac(t.mac),
+    port: Number.isInteger(t.port) && t.port > 0 && t.port < 65536 ? t.port : null,
     onAtStart: t.onAtStart === true, offAtQuit: t.offAtQuit === true,
   };
 }
@@ -1123,7 +1132,7 @@ function showOverlay() {
       }
       : null,
     services: publicServices(),
-    tvReady: tvReady(),
+    tvReady: tvCan('off'),
   });
   overlay.webContents.focus();
 }
@@ -2709,7 +2718,7 @@ ipcMain.on('ui:action', (event, name, arg) => {
     // Turn TV off (the menu, above Quit): no question; the menu closes, and the next controller
     // press turns the TV back on (see 'pad').
     case 'tv-off':
-      if (!fromOverlay(event) || !tvReady()) break;
+      if (!fromOverlay(event) || !tvCan('off')) break;
       lastPlace = 'menu';
       if (homeOverService) returnToService();
       hideOverlay(true);
@@ -2724,7 +2733,7 @@ ipcMain.on('ui:action', (event, name, arg) => {
     case 'quit-confirmed':
       if (!fromOverlay(event) || !quitAsking) break;
       // (Turn the TV off on the way out, if you asked for that; never wait long for it.)
-      if (CONFIG.tv.offAtQuit && tvReady()) Promise.race([tvPower.off(CONFIG.tv).then(noteTvOff).catch((err) => log.warn(`[tv] couldn't turn the TV off: ${err.code || err.message}`)), new Promise((r) => setTimeout(r, 2500))]).then(() => app.quit());
+      if (CONFIG.tv.offAtQuit && tvCan('off')) Promise.race([tvPower.off(CONFIG.tv).then(noteTvOff).catch((err) => log.warn(`[tv] couldn't turn the TV off: ${err.code || err.message}`)), new Promise((r) => setTimeout(r, 2500))]).then(() => app.quit());
       else app.quit();
       break;
   }
@@ -5753,7 +5762,13 @@ function steamAdd(which = 'app') {
   }
 }
 // ---- Settings → Setup → Steam → Your TV (tvpower.js)
-const tvState = () => ({ host: CONFIG.tv.host, hasKey: Boolean(CONFIG.tv.psk), onAtStart: CONFIG.tv.onAtStart, offAtQuit: CONFIG.tv.offAtQuit, ready: tvReady() });
+const tvState = () => ({
+  brand: CONFIG.tv.brand, host: CONFIG.tv.host, hasKey: Boolean(CONFIG.tv.psk), mac: CONFIG.tv.mac,
+  paired: Boolean(CONFIG.tv.brand === 'lg' ? CONFIG.tv.key : CONFIG.tv.token),
+  onAtStart: CONFIG.tv.onAtStart, offAtQuit: CONFIG.tv.offAtQuit, ready: tvReady(),
+  can: { on: tvCan('on'), off: tvCan('off'), status: tvCan('status') },
+  missing: { on: tvBrands.missing(CONFIG.tv, 'on'), off: tvBrands.missing(CONFIG.tv, 'off') },
+});
 function saveTv(patch) {
   CONFIG.tv = cleanTv({ ...CONFIG.tv, ...patch });
   saveUserConfig({ tv: CONFIG.tv });
@@ -5764,7 +5779,7 @@ ipcMain.handle('tv:wake-state', (event) => (fromHome(event) ? tvWake.state() : n
 ipcMain.handle('tv:wake-set', (event, on) => {
   if (!fromHome(event)) return null;
   try {
-    const r = on ? (tvReady() ? tvWake.install(CONFIG.tv) : { error: 'no-tv' }) : tvWake.remove();
+    const r = on ? (tvCan('on') ? tvWake.install(CONFIG.tv) : { error: 'no-tv' }) : tvWake.remove();
     return { ...r, state: tvWake.state() };
   } catch (err) {
     log.warn(`[tv-wake] ${on ? 'install' : 'remove'} failed: ${err.message}`);
@@ -5774,15 +5789,50 @@ ipcMain.handle('tv:wake-set', (event, on) => {
 ipcMain.handle('tv:state', (event) => (fromHome(event) ? tvState() : null));
 ipcMain.handle('tv:set', (event, key, value) => {
   if (!fromHome(event)) return null;
-  if (key === 'host') { if (String(value || '').trim() && !tvBase(value)) return { error: 'bad-address', state: tvState() }; return { state: saveTv({ host: String(value || '').trim() }) }; }
+  if (key === 'host') {
+    if (String(value || '').trim() && !tvBase(value)) return { error: 'bad-address', state: tvState() };
+    const state = saveTv({ host: String(value || '').trim() });
+    // Other brands: look the TV's network address up straight away, for Wake-on-LAN (TV on, same network).
+    if (CONFIG.tv.brand !== 'sony' && CONFIG.tv.host && !CONFIG.tv.mac) {
+      return tvBrands.findMac(CONFIG.tv).then((mac) => {
+        if (mac) log.info(`[tv] found the TV's network address (for turning it on): ${mac}`);
+        return { state: mac ? saveTv({ mac }) : state };
+      });
+    }
+    return { state };
+  }
+  // A new brand forgets the old one's pairing.
+  if (key === 'brand') return { state: tvBrands.BRANDS.includes(value) ? saveTv({ brand: value, key: '', token: '', port: null }) : tvState() };
+  if (key === 'mac') { if (String(value || '').trim() && !tvBrands.cleanMac(value)) return { error: 'bad-mac', state: tvState() }; return { state: saveTv({ mac: String(value || '') }) }; }
   if (key === 'psk') return { state: saveTv({ psk: String(value || '').trim() }) };
   if (key === 'onAtStart' || key === 'offAtQuit') return { state: saveTv({ [key]: Boolean(value) }) };
   return { state: tvState() };
 });
+// Pairing (LG, Samsung: Allow on the TV; Vizio: start shows a PIN, then 'pin' with it).
+let tvPairing = null;
+ipcMain.handle('tv:pair', async (event, step, pin) => {
+  if (!fromHome(event)) return null;
+  try {
+    if (step === 'pin') {
+      if (!tvPairing) return { error: 'failed' };
+      const r = await tvPower.pair(CONFIG.tv, String(pin || '').trim(), tvPairing);
+      tvPairing = null;
+      return { ok: true, state: saveTv(r) };
+    }
+    const r = await tvPower.pair(CONFIG.tv);
+    if (r.pending) { tvPairing = r.pending; return { ok: true, pin: true }; }
+    return { ok: true, state: saveTv(r) };
+  } catch (err) {
+    log.warn(`[tv] pairing with the ${tvBrands.NAMES[CONFIG.tv.brand]} failed: ${err.code || 'failed'} (${err.message})`);
+    return { error: err.code || 'failed' };
+  }
+});
 // Try it (Settings): 'status', 'on' or 'off'.
 ipcMain.handle('tv:try', async (event, what) => {
   if (!fromHome(event)) return null;
-  if (!tvReady()) return { error: CONFIG.tv.host ? 'no-key' : 'no-address' };
+  const miss = tvBrands.missing(CONFIG.tv, what === 'status' ? 'status' : what);
+  if (miss) return { error: miss };
+  if (what !== 'on' && !tvBrands.CAN[CONFIG.tv.brand][what === 'status' ? 'status' : 'off']) return { error: 'cannot' };
   try {
     if (what === 'status') return { ok: true, status: await tvPower.status(CONFIG.tv) };
     if (what === 'on') return { ok: true, ...(await wakeTv('Settings')) };
@@ -6350,10 +6400,12 @@ ipcMain.handle('update:restart', (event) => {
 // its command and close again, without opening the app's window. (A SOFA King already running is
 // left alone: this is a separate, short-lived copy.)
 const TV_COMMAND = process.argv.includes('--tv-on') ? 'on' : process.argv.includes('--tv-off') ? 'off' : null;
-const tvPower = createTvPower({ log });
+const tvPower = createTvPower({ log, onLearn: (patch) => { if (CONFIG && CONFIG.tv) saveTv(patch); } });
 // The helper that wakes the TV on a button press even with SOFA King closed (tvwake.js, tv-wake.py).
 const tvWake = createTvWake({ appDir: __dirname, configDir: app.getPath('userData'), env: apps.cleanEnv(), log });
-const tvReady = () => Boolean(CONFIG && CONFIG.tv && CONFIG.tv.host && CONFIG.tv.psk);
+// What the TV set up in Settings can do from here (each brand needs its own pieces; see tvbrands.js).
+const tvCan = (what) => Boolean(CONFIG && CONFIG.tv && tvBrands.CAN[CONFIG.tv.brand][what] && !tvBrands.missing(CONFIG.tv, what));
+const tvReady = () => tvCan('on') || tvCan('off');
 
 // What the TV is doing, as far as we know: asked every 30 s (so one switched off with its own remote
 // is noticed too), and set when we turn it on or off. state 'on' | 'standby' | null (not known);
@@ -6372,7 +6424,7 @@ function noteTvOff() {
   tvSeen.state = 'standby';
   tvSeen.since = at;
 }
-const tvAsleep = () => tvReady() && tvSeen.state === 'standby';
+const tvAsleep = () => tvCan('on') && tvSeen.state === 'standby';
 let tvWaking = null;
 function wakeTv(why) {
   if (!tvWaking) {
@@ -6393,7 +6445,7 @@ function wakeTv(why) {
   return tvWaking;
 }
 async function pollTv() {
-  if (!tvReady() || tvWaking) return;
+  if (!tvCan('status') || tvWaking) return;
   try {
     const now = await tvPower.status(CONFIG.tv, { quiet: true });
     if (tvWaking) return;
@@ -6405,7 +6457,7 @@ async function pollTv() {
 }
 async function tvCommandAndQuit(which) {
   try {
-    if (!tvReady()) log.warn(`[tv] TV ${which}: no TV set up yet (Settings → Setup → Steam → Your TV)`);
+    if (!tvCan(which)) log.warn(`[tv] TV ${which}: ${tvReady() ? `the ${tvBrands.NAMES[CONFIG.tv.brand]} can't be turned ${which} from here (${tvBrands.missing(CONFIG.tv, which) || 'not with this brand'})` : 'no TV set up yet'} (Settings → Setup → Steam → Your TV)`);
     else if (which === 'on') { const r = await tvPower.wake(CONFIG.tv, { since: tvOffAt() }); if (!r.already) await tvPower.checkWake(CONFIG.tv); }
     else { await tvPower.off(CONFIG.tv); noteTvOff(); }
   } catch (err) {
@@ -6462,7 +6514,7 @@ app.whenReady().then(async () => {
   protocol.handle('jfimg', (request) => serverImage(request.url));
   createWindow();
   try { tvWake.refresh(); } catch (err) { log.warn(`[tv-wake] couldn't update the helper: ${err.message}`); }
-  if (CONFIG.tv.onAtStart && tvReady()) wakeTv('starting');
+  if (CONFIG.tv.onAtStart && tvCan('on')) wakeTv('starting');
   pollTv();
   setInterval(pollTv, TV_POLL_MS);
   // Live TV: last known channels straight away, then fresh ones (and every few hours).

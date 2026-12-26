@@ -51,9 +51,26 @@ The first time it starts, Widevine (what Netflix and the like need) downloads in
 
 There's no need to send them to SteamGridDB for yourself. (If the Decky *SteamGridDB* plugin is how you'd rather do it, those pictures are only there once someone uploads them.)
 
-## Turning your TV on and off (Sony Bravia)
+## Turning your TV on and off
 
-A computer can't switch a TV on and off through the HDMI cable the way a games console or a Shield does: PC graphics cards don't carry the HDMI-CEC signal for it. Sony Bravia TVs (Android TV and Google TV) can be switched over your home network instead, and SOFA King can do it. Steam itself has no setting for this.
+A computer can't switch a TV on and off through the HDMI cable the way a games console or a Shield does: PC graphics cards don't carry the HDMI-CEC signal for it. Most smart TVs can be switched over your home network instead, and SOFA King can do it. Steam itself has no setting for this.
+
+Pick your TV's brand in Settings → Setup → Steam → *Your TV: on and off from Steam*:
+
+| Brand | Turning it on | Turning it off | Set up |
+| --- | --- | --- | --- |
+| **Sony Bravia** (Android TV, Google TV) | its remote's WakeUp button, over the network | Sony's IP control | address + Pre-Shared Key (below) |
+| **LG** (webOS, 2014 on) | Wake-on-LAN | its own remote-control connection | address, then **Pair** and *Allow* on the TV |
+| **Samsung** (Tizen, 2016 on) | Wake-on-LAN, then its power button if it's still in standby | its power button | address, then **Pair** and *Allow* on the TV |
+| **Roku TV** (TCL, Hisense and others with Roku built in) | its PowerOn button | its PowerOff button | address only |
+| **Vizio** (SmartCast, 2016 on) | its power button | its power button | address, then **Pair** and the PIN the TV shows |
+| **Other** (any TV with Wake-on-LAN) | Wake-on-LAN | can't | the TV's network address (MAC) |
+
+**Only Sony has been tried on a real TV.** The others follow each brand's published way of doing it (the same ways Home Assistant and phone remote apps use) and were checked against pretend TVs only. If yours works, or doesn't, the log (Settings → Advanced → Developer → debug logging) says what was sent and what the TV answered: worth sending in.
+
+Each brand's steps on the TV are under its button in Settings. In short: LG needs *TV On With Mobile* (Turn on via Wi-Fi); Samsung needs *Power On with Mobile*; Roku TVs need *Control by mobile apps* (Network access: Default or Permissive) and *Fast TV start*; Vizio may need Power Mode *Quick Start*. Wake-on-LAN needs the TV's network address (MAC): SOFA King learns it when the TV answers while it's on (Pair, Check, or typing its IP address), or you can type it. A TV plugged into the router by cable wakes more reliably than one on Wi-Fi. With **Other**, SOFA King can't ask whether the TV is on, so there's no Turn TV off, and the wake helper sends the wake-up on any button press (harmless when the TV's already on).
+
+### Sony Bravia
 
 **On the TV, once:**
 
@@ -63,7 +80,11 @@ A computer can't switch a TV on and off through the HDMI cable the way a games c
 4. Turn on **Remote start** (Settings → Network & Internet → Remote start). Without it the TV can be turned off but not back on. It uses a little more power while the TV is in standby.
 5. Note the TV's address, under Settings → Network & Internet → your network (an IP like 192.168.1.40). Your router can keep it from changing: look for "address reservation" or "static lease".
 
-**In SOFA King:** Settings → Setup → Steam → *Your TV: on and off from Steam*. Type the TV's address, and the Pre-Shared Key in its password box (shown only as dots, never written to the log, and only ever sent to the TV). **Check** asks the TV whether it's on; **Turn on** and **Turn off** try it. Then:
+**In SOFA King:** Settings → Setup → Steam → *Your TV: on and off from Steam*, Sony. Type the TV's address, and the Pre-Shared Key in its password box (shown only as dots, never written to the log, and only ever sent to the TV). **Check** asks the TV whether it's on; **Turn on** and **Turn off** try it.
+
+### For every brand
+
+Once it's set up (Other: only what turns the TV on):
 
 - **Turn TV off** appears in the menu (Start), just above Quit. It turns the TV off straight away, with no question, and the menu closes. Your next press on the controller turns the TV back on (that press does nothing else).
 - **Turn the TV on when SOFA King starts** and **Turn the TV off when you quit SOFA King**, two switches.
@@ -71,17 +92,17 @@ A computer can't switch a TV on and off through the HDMI cable the way a games c
 
 **Wake the TV with any controller button, even with SOFA King closed:** a switch that installs a small helper. It starts when you log in and runs in the background (Steam, Game Mode, Big Picture, the desktop, SOFA King open or not): when any button on any controller is pressed and the TV is in standby, the TV comes on. A burst of presses asks the TV once; a button held down counts once; keyboards and mice never count. It reads controllers the way games do, without taking them over, including a Steam Controller or a Steam Deck's controls while Steam is using them.
 
-- It goes in your home folder (`~/.local/share/sofa-king/tv-wake.py`, a systemd user service `~/.config/systemd/user/sofa-king-tv-wake.service`, and the TV's address and key in `tv-wake.json`, readable only by you), so it needs no admin password and works on SteamOS, Bazzite and other systems whose own files can't be changed. Switching it off stops it and removes all three. A new version of SOFA King updates it by itself.
+- It goes in your home folder (`~/.local/share/sofa-king/tv-wake.py`, a systemd user service `~/.config/systemd/user/sofa-king-tv-wake.service`, and the TV's brand, address, network address and key in `tv-wake.json`, readable only by you), so it needs no admin password and works on SteamOS, Bazzite and other systems whose own files can't be changed. Switching it off stops it and removes all three. A new version of SOFA King updates it by itself.
 - It needs Python 3 and systemd's user services, which SteamOS, Bazzite, Fedora, Arch and Ubuntu all have; if they're missing, the switch says so.
 - Controllers must be readable without admin rights. Systems with Steam installed have the rules for this (Steam's controller rules, and systemd's for joysticks).
 - Steam Controllers (2015 and 2026) and the Steam Deck are read through their own raw reports, so they wake the TV even in Steam's own menus with SOFA King closed (Steam only passes them on as an ordinary gamepad while a game, SOFA King included, is open). Only buttons and triggers count: the 2026 controller's touch sensors don't, so picking it up doesn't wake the TV.
 - What it did goes to the system journal: `journalctl --user -u sofa-king-tv-wake`.
 
-**Checking on the TV, and how it's turned on:** SOFA King and the helper each ask the TV every 30 seconds whether it's on, so a TV switched off with its own remote is noticed too. While the TV is off, a controller press in SOFA King only turns it back on; it doesn't also move the highlight on a screen you can't see. The TV is turned on by pressing its remote's WakeUp button over the network, the way Sony's phone remote apps do. Sony's other way of turning it on ("set power") once left a TV with a dark screen (sound, but no picture, even for its own menus) when it came a few seconds after the TV went off; the WakeUp button brought the same TV straight back every time, so there's no waiting. A TV that won't take remote codes is turned on the other way.
+**Checking on the TV, and how it's turned on:** SOFA King and the helper each ask the TV every 30 seconds (not with Other, which can't be asked) whether it's on, so a TV switched off with its own remote is noticed too. While the TV is off, a controller press in SOFA King only turns it back on; it doesn't also move the highlight on a screen you can't see. A Sony TV is turned on by pressing its remote's WakeUp button over the network, the way Sony's phone remote apps do. Sony's other way of turning it on ("set power") once left a TV with a dark screen (sound, but no picture, even for its own menus) when it came a few seconds after the TV went off; the WakeUp button brought the same TV straight back every time, so there's no waiting. A TV that won't take remote codes is turned on the other way.
 
-**After waking it,** SOFA King and the helper watch for up to 20 seconds for the TV to show its input again (it says "on" at once, then names the input, HDMI 3 or whichever, a couple of seconds later), and write how it went in the log: `the TV is showing HDMI 3 (2.0 s)`, or `says it's on but hasn't shown any input`, which means it's on one of its own apps or its screen stayed dark. If you get a dark screen, that line and the time before it are what to send.
+**After waking it,** SOFA King and the helper watch for up to 20 seconds for the TV to show its input again (other brands: only that it says it's on) (it says "on" at once, then names the input, HDMI 3 or whichever, a couple of seconds later), and write how it went in the log: `the TV is showing HDMI 3 (2.0 s)`, or `says it's on but hasn't shown any input`, which means it's on one of its own apps or its screen stayed dark. If you get a dark screen, that line and the time before it are what to send.
 
-If it doesn't work, the note under the boxes says why: the TV didn't answer (check the address, that it's on the same network, and Remote start for turning it on), or it refused the key (check it matches, and that Authentication is *Normal and Pre-Shared Key*).
+If it doesn't work, the note under the boxes says why: the TV didn't answer (check the address, that it's on the same network, and the setting that lets it be turned on from standby), it refused the key or the pairing (Sony: check the key matches, and that Authentication is *Normal and Pre-Shared Key*; others: press Pair again), or something else answered at that address (check the brand).
 
 ## Updates
 

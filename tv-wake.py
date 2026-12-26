@@ -2,8 +2,8 @@
 # SOFA King's TV wake helper (Settings → Setup → Steam → Your TV → Wake the TV with any button).
 #
 # Runs in the background from when you log in, whether SOFA King is open or not: when any game
-# controller's button is pressed and your Sony TV is in standby, it turns the TV on (Sony's IP
-# control, the same request SOFA King's Turn on button sends). Installed by SOFA King into your home folder
+# controller's button is pressed and your TV is in standby, it turns the TV on (Sony's IP control,
+# or the other brands' own ways, as SOFA King's Turn on button does). Installed by SOFA King into your home folder
 # as a systemd user service, so it needs no admin password and works on SteamOS, Bazzite and
 # other systems whose own files can't be changed.
 #
@@ -160,23 +160,148 @@ def valve_buttons(product, report):
 
 
 # ---------------------------------------------------------------- the TV
+# Sony: its IP control (below). Other brands, as SOFA King's tvbrands.js does it (none tried on a real
+# TV): LG and Samsung by Wake-on-LAN (the "magic packet" to the TV's network address), Roku TVs by
+# their PowerOn key (Roku's ECP, http on 8060), Vizio by its power key (SmartCast, https on 7345 or
+# 9000, the key from pairing in SOFA King), any other TV by Wake-on-LAN alone.
+PORTS = {'samsungHttp': 8001, 'roku': 8060, 'vizio': [7345, 9000]}
+try:
+    PORTS.update(json.loads(os.environ.get('SOFA_TV_PORTS') or '{}'))  # (tests: pretend TVs)
+except ValueError:
+    pass
+NAMES = {'sony': 'TV', 'lg': 'LG', 'samsung': 'Samsung', 'roku': 'Roku TV', 'vizio': 'Vizio', 'wol': 'TV'}
+
+
+def clean_mac(m):
+    h = ''.join(c for c in str(m or '').lower() if c in '0123456789abcdef')
+    return h if len(h) == 12 and h != '0' * 12 else ''
+
 
 def tv_settings():
+    """What's needed to turn the TV on, or None: {brand, host, base, psk, mac, token, port}."""
     try:
         with open(CONFIG) as f:
             c = json.load(f)
-        host, psk = str(c.get('host') or '').strip(), str(c.get('psk') or '')
-        if not host or not psk:
-            return None
-        if '://' not in host:
-            host = 'http://' + host
-        return host.rstrip('/'), psk
     except (OSError, ValueError):
         return None
+    brand = c.get('brand') or 'sony'
+    host = str(c.get('host') or '').strip()
+    for pre in ('http://', 'https://'):
+        if host.lower().startswith(pre):
+            host = host[len(pre):]
+    host = host.split('/')[0]
+    tv = {'brand': brand, 'host': host, 'psk': str(c.get('psk') or ''), 'mac': clean_mac(c.get('mac')),
+          'token': str(c.get('token') or ''), 'port': c.get('port')}
+    if brand == 'sony':
+        if not host or not tv['psk']:
+            return None
+        tv['base'] = 'http://' + host
+        return tv
+    name = host[1:host.index(']')] if host.startswith('[') and ']' in host else host.rsplit(':', 1)[0] if host.count(':') == 1 else host
+    tv['name'] = name
+    if brand in ('lg', 'samsung', 'wol'):
+        return tv if tv['mac'] else None
+    if brand == 'roku':
+        return tv if name else None
+    if brand == 'vizio':
+        return tv if name and tv['token'] else None
+    return None
+
+
+def wake_on_lan(tv):
+    """The magic packet (six 0xff, then the MAC sixteen times) to everyone, and to the TV's own address."""
+    import socket
+    packet = b'\xff' * 6 + bytes.fromhex(tv['mac']) * 16
+    target = os.environ.get('SOFA_WOL_TARGET')
+    targets = [(target.rsplit(':', 1)[0], int(target.rsplit(':', 1)[1]))] if target else [('255.255.255.255', 9)]
+    if not target and tv.get('name') and all(p.isdigit() for p in tv['name'].split('.')) and tv['name'].count('.') == 3:
+        targets.append((tv['name'], 9))
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for t in targets:
+            try:
+                s.sendto(packet, t)
+            except OSError:
+                pass
+    finally:
+        s.close()
+
+
+def http(method, url, body=None, headers=None, timeout=4):
+    import ssl
+    data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
+    h = dict(headers or {})
+    if data is not None and 'content-type' not in h:
+        h['content-type'] = 'application/json'
+    req = urllib.request.Request(url, data=data, method=method, headers=h)
+    ctx = ssl._create_unverified_context() if url.startswith('https:') else None  # (a TV's own certificate)
+    with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
+        return r.read().decode(errors='replace')
+
+
+def vizio(tv, method, path, body=None):
+    last = None
+    for port in ([tv['port']] if tv.get('port') else PORTS['vizio'] if isinstance(PORTS['vizio'], list) else [PORTS['vizio']]):
+        try:
+            d = json.loads(http(method, 'https://%s:%s%s' % (tv['name'], port, path), body, {'AUTH': tv['token']}) or '{}')
+            res = (d.get('STATUS') or {}).get('RESULT')
+            if res and res.upper() != 'SUCCESS':
+                raise PermissionError(res)
+            return d
+        except PermissionError:
+            raise
+        except Exception as e:
+            last = e
+    raise last or OSError('no answer')
+
+
+def other_status(tv):
+    """'on', 'standby', or None (LG and plain Wake-on-LAN: can't be asked here)."""
+    b = tv['brand']
+    try:
+        if b == 'roku':
+            x = http('GET', 'http://%s:%s/query/device-info' % (tv['name'], PORTS['roku']), timeout=3)
+            mode = x.split('<power-mode>')[1].split('<')[0].strip() if '<power-mode>' in x else ''
+            return 'on' if not mode or mode == 'PowerOn' else 'standby'
+        if b == 'samsung':
+            d = json.loads(http('GET', 'http://%s:%s/api/v2/' % (tv['name'], PORTS['samsungHttp']), timeout=3) or '{}')
+            ps = (d.get('device') or {}).get('PowerState')
+            return 'on' if not ps or ps == 'on' else 'standby'
+        if b == 'vizio':
+            d = vizio(tv, 'GET', '/state/device/power_mode')
+            return 'on' if int(((d.get('ITEMS') or [{}])[0] or {}).get('VALUE') or 0) == 1 else 'standby'
+    except PermissionError:
+        raise
+    except Exception:
+        return 'standby'  # (switched right off: nothing answers)
+    return None
+
+
+def other_on(tv):
+    b = tv['brand']
+    if b == 'roku':
+        try:
+            http('POST', 'http://%s:%s/keypress/PowerOn' % (tv['name'], PORTS['roku']), b'')
+            return 'pressed PowerOn'
+        except Exception:
+            if not tv['mac']:
+                raise
+    if b == 'vizio':
+        try:
+            vizio(tv, 'PUT', '/key_command/', {'KEYLIST': [{'CODESET': 11, 'CODE': 1, 'ACTION': 'KEYPRESS'}]})
+            return 'pressed power on'
+        except PermissionError:
+            raise
+        except Exception:
+            if not tv['mac']:
+                raise
+    wake_on_lan(tv)
+    return 'sent the wake-up packet'
 
 
 def tv_call(tv, method, params, service='system'):
-    base, psk = tv
+    base, psk = tv['base'], tv['psk']
     body = json.dumps({'method': method, 'id': 55, 'params': params, 'version': '1.0'}).encode()
     req = urllib.request.Request(base + '/sony/' + service, data=body, method='POST',
                                  headers={'content-type': 'application/json', 'X-Auth-PSK': psk})
@@ -198,6 +323,8 @@ def off_at():
 
 
 def power_status(tv):
+    if tv['brand'] != 'sony':
+        return other_status(tv)
     st = tv_call(tv, 'getPowerStatus', [])
     if 'error' in st:
         raise PermissionError('refused')
@@ -226,8 +353,10 @@ def poll():
 
 
 def turn_on(tv):
-    """The WakeUp button, else setPowerStatus."""
-    base, psk = tv
+    """The WakeUp button, else setPowerStatus. (Other brands: their own way.)"""
+    if tv['brand'] != 'sony':
+        return other_on(tv)
+    base, psk = tv['base'], tv['psk']
     body = ('<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
             's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:X_SendIRCC '
             'xmlns:u="urn:schemas-sony-com:service:IRCC:1"><IRCCCode>%s</IRCCCode></u:X_SendIRCC>'
@@ -238,16 +367,28 @@ def turn_on(tv):
     try:
         with urllib.request.urlopen(req, timeout=4) as r:
             if 200 <= r.status < 300:
-                return
+                return 'pressed WakeUp'
     except Exception:
         pass  # (a TV that won't take remote codes)
     tv_call(tv, 'setPowerStatus', [{'status': True}])
+    return 'asked it to turn on'
 
 
 def check_wake(tv):
     """After waking it: did the TV get back to showing an input (HDMI 3…)? Said either way. (On the
-    owner's TV a good wake names its input within about 2 s; one that left the screen dark didn't.)"""
+    owner's TV a good wake names its input within about 2 s; one that left the screen dark didn't.)
+    Other brands: only whether it says it's on, when it can be asked."""
     started = time.time()
+    if tv['brand'] != 'sony':
+        if other_status(tv) is None and tv['brand'] in ('lg', 'wol'):
+            return None
+        while time.time() - started < CHECK:
+            if other_status(tv) == 'on':
+                say('after waking, the %s says it\'s on (%.1f s)' % (NAMES[tv['brand']], time.time() - started))
+                return True
+            time.sleep(1)
+        say('after waking, the %s still hasn\'t said it\'s on in %d s' % (NAMES[tv['brand']], CHECK))
+        return False
     while time.time() - started < CHECK:
         try:
             r = tv_call(tv, 'getPlayingContentInfo', [], 'avContent')
@@ -271,7 +412,14 @@ def wake(where=''):
         say('a button was pressed, but no TV is set up in SOFA King')
         return
     try:
-        note(power_status(tv))
+        state = power_status(tv)
+        if state is None:  # (LG, plain Wake-on-LAN: can't be asked, so just send it; harmless when it's on)
+            other_on(tv)
+            if time.time() - seen.get('blind', 0) > 600:
+                say('a button was pressed%s: sent the TV the wake-up packet (it can\'t be asked whether it\'s on, so this is sent on presses, quietly from now)' % (' (%s)' % where if where else ''))
+            seen['blind'] = time.time()
+            return
+        note(state)
         if seen['state'] == 'on':
             return  # already on
         wait = max(seen['since'], off_at()) + SETTLE - time.time()
@@ -281,12 +429,12 @@ def wake(where=''):
             if power_status(tv) == 'on':
                 note('on')
                 return
-        turn_on(tv)
+        how = turn_on(tv)
         note('on')
-        say('a button was pressed%s and the TV was in standby: turned it on' % (' (%s)' % where if where else ''))
+        say('a button was pressed%s and the TV was in standby: turned it on (%s)' % (' (%s)' % where if where else '', how))
         check_wake(tv)
     except PermissionError:
-        say('the TV refused the request (check the Pre-Shared Key in SOFA King)')
+        say('the TV refused the request (check its key or pairing in SOFA King)')
     except Exception as e:  # (no answer, a refused key, a TV that's unplugged)
         say('couldn\'t reach the TV:', type(e).__name__)
 

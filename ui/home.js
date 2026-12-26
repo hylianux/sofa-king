@@ -5622,21 +5622,46 @@ const TV_SAYS = {
   unreachable: 'The TV didn\'t answer. Check its address, that it\'s on the same network, and (for Turn on) that Remote start is on.',
   refused: 'The TV refused the key. Check the Pre-Shared Key matches the one on the TV, and that Authentication is "Normal and Pre-Shared Key".',
   'not-sony': 'Something answered at that address, but not a Sony TV\'s IP control. Check the address, and that IP control is on.',
+  'wrong-kind': 'Something answered at that address, but not the kind of TV picked above. Check the address and the brand.',
   'no-address': 'Type the TV\'s address first.', 'no-key': 'Type the Pre-Shared Key first.',
+  'no-pair': 'Press Pair first (with the TV on), and allow SOFA King on the TV.',
+  'no-mac': 'SOFA King needs the TV\'s network address (MAC) to turn it on: press Pair or Check while the TV is on, or type it in.',
+  cannot: 'This way can only turn the TV on: there\'s no network way to turn it off or ask about it.',
+  timeout: 'Nothing was allowed on the TV in time. Press Pair again and choose Allow on the TV.',
   failed: 'The TV said no. The log has what it said.',
 };
+// Each brand shows its own steps and boxes (Sony: the key; LG, Samsung, Vizio: Pair; the network address for Wake-on-LAN).
+const TV_PAIRS = ['lg', 'samsung', 'vizio'];
+const TV_MACS = ['lg', 'samsung', 'roku', 'vizio', 'wol'];
 function renderTvPower(st) {
   if (!st) return;
-  $('tv-host-value').textContent = st.host || 'Not set';
+  const brand = st.brand || 'sony';
+  for (const b of $('tv-brand').children) b.classList.toggle('chosen', b.dataset.brand === brand);
+  for (const ol of document.querySelectorAll('ol.steps[data-brand]')) ol.hidden = ol.dataset.brand !== brand;
+  $('tv-untried').hidden = brand === 'sony';
+  $('tv-key').hidden = brand !== 'sony';
+  $('tv-mac').hidden = !TV_MACS.includes(brand);
+  $('tv-mac-value').textContent = st.mac || (brand === 'wol' ? 'Not set' : 'Not known yet');
+  $('tv-pair').hidden = !TV_PAIRS.includes(brand);
+  $('tv-pair').textContent = st.paired ? 'Pair again' : 'Pair';
+  const can = st.can || { on: st.ready, off: st.ready, status: st.ready };
+  $('tv-host-value').textContent = st.host || (brand === 'wol' ? 'Not needed' : 'Not set');
   const key = $('tv-key-value');
   key.textContent = st.hasKey ? '••••••' : 'Not set';
   key.classList.toggle('set', st.hasKey);
   $('tv-start').classList.toggle('on', st.onAtStart);
   $('tv-quit').classList.toggle('on', st.offAtQuit);
-  for (const id of ['tv-check', 'tv-on', 'tv-off', 'tv-start', 'tv-quit', 'tv-wake']) $(id).disabled = !st.ready;
+  $('tv-check').disabled = !can.status; $('tv-on').disabled = !can.on; $('tv-off').disabled = !can.off;
+  $('tv-start').disabled = !can.on; $('tv-wake').disabled = !can.on;
+  $('tv-quit').disabled = !can.off;
+  $('tv-check').hidden = brand === 'wol'; $('tv-off').hidden = brand === 'wol';
+  $('tv-quit').hidden = brand === 'wol'; $('tv-steam').hidden = brand === 'wol';
   tv.tvWakeState().then(renderTvWake);
-  if (!st.ready) tvSay('none', 'Type the TV\'s address and its Pre-Shared Key to turn it on and off from here.');
-  else if (/^Type the TV/.test($('tv-status').textContent)) tvSay('none', 'Ready. Press Check to see if the TV answers.');
+  const miss = st.missing || {};
+  const need = !st.host && brand !== 'wol' ? 'Type the TV\'s address' : brand === 'sony' && !st.hasKey ? 'Type the TV\'s address and its Pre-Shared Key'
+    : TV_PAIRS.includes(brand) && !st.paired ? 'Press Pair with the TV on' : (miss.on === 'no-mac') ? 'SOFA King needs the TV\'s network address: press Check with the TV on, or type it in' : '';
+  if (need) tvSay('none', `${need} to turn it on and off from here.`);
+  else if (/^(Type|Press Pair|SOFA King needs)/.test($('tv-status').textContent)) tvSay('none', brand === 'wol' ? 'Ready. Press Turn on to try it while the TV is off.' : 'Ready. Press Check to see if the TV answers.');
 }
 function tvSay(cls, text) { const el = $('tv-status'); el.className = `status ${cls}`; el.textContent = text; }
 tv.tvState().then(renderTvPower);
@@ -5645,14 +5670,45 @@ $('tv-host').addEventListener('click', async () => {
   const v = await askFor({ eyebrow: 'Your TV', label: 'The TV\'s address', hint: 'Its IP address, like 192.168.1.40 (Settings → Network & Internet on the TV).', value: st.host, address: true });
   if (v == null) { $('tv-host').focus(); return; }
   const r = await tv.tvSet('host', v);
+  renderTvPower(r.state);
   if (r.error) tvSay('none', 'That isn\'t an address. Type the TV\'s IP address, like 192.168.1.40.');
-  renderTvPower(r.state); $('tv-host').focus();
+  $('tv-host').focus();
 });
 // The key is typed like a password: dots on screen, never shown again, only sent to the TV.
 $('tv-key').addEventListener('click', async () => {
   const v = await askFor({ eyebrow: 'Your TV', label: 'Pre-Shared Key', hint: 'The same key you typed on the TV, in IP control.', secret: true });
   if (v == null) { $('tv-key').focus(); return; }
   renderTvPower((await tv.tvSet('psk', v)).state); $('tv-key').focus();
+});
+$('tv-brand').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-brand]');
+  if (!b) return;
+  tvSay('none', '');
+  renderTvPower((await tv.tvSet('brand', b.dataset.brand)).state);
+  b.focus();
+});
+$('tv-mac').addEventListener('click', async () => {
+  const st = await tv.tvState();
+  const v = await askFor({ eyebrow: 'Your TV', label: 'The TV\'s network address (MAC)', hint: 'Six pairs of letters and numbers, like a4:5e:60:12:34:56, from the TV\'s network status. Usually learned by itself.', value: st.mac || '', address: true });
+  if (v == null) { $('tv-mac').focus(); return; }
+  const r = await tv.tvSet('mac', v);
+  renderTvPower(r.state);
+  if (r.error) tvSay('none', 'That isn\'t a network address. It\'s six pairs, like a4:5e:60:12:34:56.');
+  $('tv-mac').focus();
+});
+// Pairing: LG and Samsung ask on the TV (up to a minute); Vizio shows a PIN to type in here.
+$('tv-pair').addEventListener('click', async () => {
+  const st = await tv.tvState();
+  tvSay('none', st.brand === 'vizio' ? 'Asking the TV for a PIN…' : 'Look at the TV: choose Allow when it asks about SOFA King…');
+  let r = await tv.tvPair();
+  if (r && r.pin) {
+    const pin = await askFor({ eyebrow: 'Your TV', label: 'The PIN on the TV', hint: 'The TV is showing a PIN: type it here.' });
+    if (pin == null) { tvSay('none', 'Pairing stopped.'); $('tv-pair').focus(); return; }
+    tvSay('none', 'Pairing…');
+    r = await tv.tvPair('pin', pin);
+  }
+  if (r && r.ok) { renderTvPower(r.state); tvSay('good', 'Paired. Press Check to see if the TV answers.'); } else tvSay('none', TV_SAYS[r && r.error] || TV_SAYS.failed);
+  $('tv-pair').focus();
 });
 async function tvTry(what) {
   tvSay('none', what === 'status' ? 'Asking the TV…' : what === 'on' ? 'Turning the TV on…' : 'Turning the TV off…');
