@@ -27,6 +27,13 @@ CONFIG = os.environ.get('SOFA_TVWAKE_CONFIG') or os.path.join(
     os.environ.get('XDG_CONFIG_HOME') or os.path.expanduser('~/.config'), 'sofa-king', 'tv-wake.json')
 RESCAN = 5          # seconds between looks for controllers plugged in or switched on
 QUIET_AFTER = float(os.environ.get('SOFA_TVWAKE_QUIET') or 8)  # seconds after asking the TV before asking again (a burst of presses asks once)
+POLL = float(os.environ.get('SOFA_TVWAKE_POLL') or 30)  # seconds between asking the TV whether it's on (so a TV switched off with its remote is noticed)
+# A TV turned back on while it's still shutting down can come up with its screen dark (sound, no
+# picture, even its own menus: the owner's X90L needed a hard reset). So it's only woken once it's
+# been off this long, waiting out the rest if a button is pressed sooner.
+SETTLE = float(os.environ.get('SOFA_TVWAKE_SETTLE') or 15)
+CHECK = float(os.environ.get('SOFA_TVWAKE_CHECK') or 20)  # seconds to watch, after waking it, for the TV showing an input again
+OFF_FILE = os.path.join(os.path.dirname(CONFIG), 'tv-off.json')  # when SOFA King last turned the TV off
 
 EV_KEY, EV_ABS = 1, 3
 GAMEPAD_KEYS = list(range(0x120, 0x130)) + list(range(0x130, 0x13f)) + list(range(0x220, 0x224))  # joystick, gamepad, D-pad buttons
@@ -151,13 +158,75 @@ def tv_settings():
         return None
 
 
-def tv_call(tv, method, params):
+def tv_call(tv, method, params, service='system'):
     base, psk = tv
     body = json.dumps({'method': method, 'id': 55, 'params': params, 'version': '1.0'}).encode()
-    req = urllib.request.Request(base + '/sony/system', data=body, method='POST',
+    req = urllib.request.Request(base + '/sony/' + service, data=body, method='POST',
                                  headers={'content-type': 'application/json', 'X-Auth-PSK': psk})
     with urllib.request.urlopen(req, timeout=4) as r:
         return json.loads(r.read().decode() or '{}')
+
+
+# What the TV was last seen doing: 'on', 'standby' or None (not known), and since when (seconds).
+seen = {'state': None, 'since': 0.0}
+
+
+def off_at():
+    """When SOFA King last turned the TV off (its menu, its Steam tile, quitting), in seconds."""
+    try:
+        with open(OFF_FILE) as f:
+            return float(json.load(f).get('at') or 0) / 1000
+    except (OSError, ValueError, AttributeError):
+        return 0.0
+
+
+def power_status(tv):
+    st = tv_call(tv, 'getPowerStatus', [])
+    if 'error' in st:
+        raise PermissionError('refused')
+    s = ((st.get('result') or [{}])[0] or {}).get('status')
+    return 'on' if s == 'active' else 'standby' if s == 'standby' else None
+
+
+def note(state):
+    """Keep what the TV is doing; a TV seen going off just now counts as off from now."""
+    if state == 'standby' and seen['state'] != 'standby':
+        seen['since'] = time.time() if seen['state'] == 'on' else 0.0  # (off since before we started: long enough)
+    seen['state'] = state
+
+
+def poll():
+    tv = tv_settings()
+    if not tv:
+        return
+    try:
+        was = seen['state']
+        note(power_status(tv))
+        if was is not None and seen['state'] != was:
+            say('the TV is', 'on' if seen['state'] == 'on' else 'off')
+    except Exception:  # (no answer: it may be unplugged; not known)
+        seen['state'] = None
+
+
+def check_wake(tv):
+    """After waking it: did the TV get back to showing an input (HDMI 3…)? Said either way. (On the
+    owner's TV a good wake names its input within about 2 s; one that left the screen dark didn't.)"""
+    started = time.time()
+    while time.time() - started < CHECK:
+        try:
+            r = tv_call(tv, 'getPlayingContentInfo', [], 'avContent')
+            if (r.get('error') or [None])[0] == 40005 and time.time() - started > 3:
+                say('after waking, the TV was turned off again')  # (nothing more to say)
+                return False
+            p = ((r.get('result') or [{}])[0] or {})
+            if p.get('uri'):
+                say('after waking, the TV is showing %s (%.1f s)' % (p.get('title') or p['uri'], time.time() - started))
+                return True
+        except Exception:
+            pass  # (no answer for a moment: keep watching)
+        time.sleep(1)
+    say('after waking, the TV says it\'s on but hasn\'t shown any input in %d s: it may be on one of its own apps, or its screen may be dark' % CHECK)
+    return False
 
 
 def wake():
@@ -166,15 +235,22 @@ def wake():
         say('a button was pressed, but no TV is set up in SOFA King')
         return
     try:
-        st = tv_call(tv, 'getPowerStatus', [])
-        status = ((st.get('result') or [{}])[0] or {}).get('status')
-        if 'error' in st:
-            say('the TV refused the request (check the Pre-Shared Key in SOFA King)')
-        elif status == 'active':
-            pass  # already on
-        else:
-            tv_call(tv, 'setPowerStatus', [{'status': True}])
-            say('a button was pressed and the TV was in standby: turned it on')
+        note(power_status(tv))
+        if seen['state'] == 'on':
+            return  # already on
+        wait = max(seen['since'], off_at()) + SETTLE - time.time()
+        if wait > 0:
+            say('a button was pressed; the TV only just turned off, so waiting %d s before turning it on' % round(wait))
+            time.sleep(wait)
+            if power_status(tv) == 'on':
+                note('on')
+                return
+        tv_call(tv, 'setPowerStatus', [{'status': True}])
+        note('on')
+        say('a button was pressed and the TV was in standby: turned it on')
+        check_wake(tv)
+    except PermissionError:
+        say('the TV refused the request (check the Pre-Shared Key in SOFA King)')
     except Exception as e:  # (no answer, a refused key, a TV that's unplugged)
         say('couldn\'t reach the TV:', type(e).__name__)
 
@@ -188,8 +264,12 @@ def main():
     denied = set()
     last_wake = 0.0
     next_scan = 0.0
+    next_poll = 0.0
     while True:
         now = time.monotonic()
+        if now >= next_poll:
+            next_poll = now + POLL
+            poll()
         if now >= next_scan:
             next_scan = now + RESCAN
             want = devices()
@@ -212,9 +292,9 @@ def main():
                 except OSError:
                     pass
         if not open_fds:
-            time.sleep(RESCAN)
+            time.sleep(min(RESCAN, POLL))
             continue
-        ready, _, _ = select.select(list(open_fds), [], [], RESCAN)
+        ready, _, _ = select.select(list(open_fds), [], [], min(RESCAN, max(0.05, next_poll - time.monotonic())))
         pressed = False
         for fd in ready:
             kind, p = open_fds[fd]
@@ -240,8 +320,8 @@ def main():
                         pressed = True
                     last[fd] = bits
         if pressed and time.monotonic() - last_wake > QUIET_AFTER:
-            last_wake = time.monotonic()
             wake()
+            last_wake = time.monotonic()  # (after: presses made while it waited ask nothing more)
 
 
 if __name__ == '__main__':

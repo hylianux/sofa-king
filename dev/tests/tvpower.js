@@ -23,6 +23,12 @@ if (QUICK) {
 fs.rmSync(HOME, { recursive: true, force: true });
 process.env.HOME = HOME;
 process.env.SOFA_STEAM_RUNNING = '0';
+// The regular "is the TV on?" check every 1.5 s (30 s really), and the TV only woken once it's been
+// off 4 s (15 s really).
+process.env.SOFA_TV_POLL_MS = '1500';
+process.env.SOFA_TV_SETTLE_MS = '4000';
+process.env.SOFA_TV_CHECK_MS = '3500'; // (watching for the TV showing its input after a wake: 20 s really)
+const SETTLE = 4000;
 // The wake helper's install goes into the pretend home, with a pretend systemctl (never the real one).
 process.env.XDG_DATA_HOME = path.join(HOME, '.local', 'share');
 process.env.XDG_CONFIG_HOME = path.join(HOME, '.config');
@@ -51,7 +57,7 @@ fs.mkdirSync(path.dirname(process.env.APPIMAGE), { recursive: true }); fs.writeF
 const VDF = path.join(ROOT, 'userdata', '12345', 'config', 'shortcuts.vdf');
 
 // The pretend TV: answers only with the right key; remembers what it was asked.
-const tvAsked = []; let power = 'standby';
+const tvAsked = []; let power = 'standby'; let tvDark = false; let onAt = 0;
 http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
@@ -59,10 +65,16 @@ http.createServer((req, res) => {
     let m = {}; try { m = JSON.parse(body); } catch {}
     tvAsked.push({ url: req.url, key: req.headers['x-auth-psk'] || '', method: m.method, params: m.params });
     res.setHeader('content-type', 'application/json');
-    if (req.url !== '/sony/system') { res.writeHead(404); return res.end('{}'); }
+    if (req.url !== '/sony/system' && req.url !== '/sony/avContent') { res.writeHead(404); return res.end('{}'); }
     if (req.headers['x-auth-psk'] !== KEY) { res.writeHead(403); return res.end(JSON.stringify({ error: [403, 'Forbidden'], id: m.id })); }
+    // What's playing: Illegal State for 1.5 s after it comes on (as the real one), then HDMI 3; dark: never.
+    if (m.method === 'getPlayingContentInfo') {
+      if (power !== 'on') return res.end(JSON.stringify({ error: [40005, 'Display Is Turned off'], id: m.id }));
+      if (tvDark || Date.now() - onAt < 1500) return res.end(JSON.stringify({ error: [7, 'Illegal State'], id: m.id }));
+      return res.end(JSON.stringify({ result: [{ uri: 'extInput:hdmi?port=3', source: 'extInput:hdmi', title: 'HDMI 3 (eARC/ARC)' }], id: m.id }));
+    }
     if (m.method === 'getPowerStatus') return res.end(JSON.stringify({ result: [{ status: power === 'on' ? 'active' : 'standby' }], id: m.id }));
-    if (m.method === 'setPowerStatus') { power = m.params[0].status ? 'on' : 'standby'; return res.end(JSON.stringify({ result: [], id: m.id })); }
+    if (m.method === 'setPowerStatus') { power = m.params[0].status ? 'on' : 'standby'; if (power === 'on') onAt = Date.now(); return res.end(JSON.stringify({ result: [], id: m.id })); }
     res.end(JSON.stringify({ error: [12, 'No Such Method'], id: m.id }));
   });
 }).listen(PORT, '127.0.0.1');
@@ -107,7 +119,17 @@ app.whenReady().then(async () => {
     check('Turn on: the TV is on', power === 'on' && /asked to turn on/.test(await js("document.getElementById('tv-status').textContent")));
     await js("document.getElementById('tv-off').click(); 0"); await wait(800);
     check('Turn off: the TV is in standby', power === 'standby');
-    check('every request carried the key as a header, to the TV only', tvAsked.length === 3 && tvAsked.every((a) => a.key === KEY && a.url === '/sony/system'), JSON.stringify(tvAsked.map((a) => a.method)));
+    check('every request carried the key as a header, to the TV only', tvAsked.length >= 4 && tvAsked.filter((a) => a.method === 'setPowerStatus').length === 2 && tvAsked.every((a) => a.key === KEY && /^\/sony\/(system|avContent)$/.test(a.url)), JSON.stringify(tvAsked.map((a) => a.method)));
+    // Turn on straight after Turn off: waits until it's been off 4 s.
+    const tOn = Date.now();
+    await js("document.getElementById('tv-on').click(); 0"); await wait(1500);
+    const stillOff = power === 'standby' && /15 seconds/.test(await js("document.getElementById('tv-status').textContent"));
+    for (let i = 0; i < 20 && power !== 'on'; i++) await wait(250);
+    check('Turn on straight after Turn off waits until the TV has been off a while', stillOff && power === 'on' && Date.now() - tOn >= SETTLE - 1500 && /only just turned off: waiting/.test(logText()), `${Date.now() - tOn} ms`);
+    await wait(600);
+    await js("document.getElementById('tv-on').click(); 0"); await wait(800);
+    check('Turn on with the TV already on: said, nothing sent', /already on/.test(await js("document.getElementById('tv-status').textContent")) && power === 'on');
+    await js("document.getElementById('tv-off').click(); 0"); await wait(800);
 
     // A wrong key, and no TV at the address: said plainly.
     await js("tv.tvSet('psk', 'wrong').then(() => document.getElementById('tv-check').click()); 0"); await wait(900);
@@ -160,21 +182,46 @@ app.whenReady().then(async () => {
     const { ipcMain } = require('electron');
     const views = BaseWindow.getAllWindows()[0].contentView.children.map((v) => v.webContents).filter(Boolean);
     const overlayWc = views.find((w) => /overlay\.html/.test(w.getURL()));
-    power = 'on';
+    power = 'on'; await wait(2200); // (turned on with its remote: the regular check sees it)
     ipcMain.emit('pad', { sender: wc }, 'menu'); await wait(700);
     const items = await overlayWc.executeJavaScript("[...document.querySelectorAll('.quit-area .item')].filter((b) => !b.hidden).map((b) => b.textContent.trim()).join(' | ')");
     check('the menu has Turn TV off just above Quit', /^Turn TV off \| Quit SOFA King$/.test(items), items);
     await overlayWc.capturePage().then((img) => fs.writeFileSync(path.join(OUTDIR, 'tvpower-menu.png'), img.toPNG()));
     await overlayWc.executeJavaScript("document.getElementById('tv-off').click(); 0"); await wait(800);
+    const tOff = Date.now() - 800;
     const menuGone = await overlayWc.executeJavaScript("document.getElementById('confirm-quit').hidden");
     check('Turn TV off: the TV goes off at once, no question, menu closed', power === 'standby' && menuGone && !(await js('document.hidden === false && 0')));
     await wait(1200);
-    const focusBefore = await js("document.activeElement && document.activeElement.id + '|' + (document.activeElement.textContent || '').slice(0, 20)");
+    const focusOf = () => js("document.activeElement && document.activeElement.id + '|' + (document.activeElement.textContent || '').slice(0, 20)");
+    const focusBefore = await focusOf();
     ipcMain.emit('pad', { sender: wc }, 'ok'); await wait(800);
-    const focusAfter = await js("document.activeElement && document.activeElement.id + '|' + (document.activeElement.textContent || '').slice(0, 20)");
-    check('the next press turns the TV back on, and does nothing else', power === 'on' && focusBefore === focusAfter && (await js("document.getElementById('screen-settings') ? !document.getElementById('screen-settings').hidden : true")), `${power}; ${focusBefore} → ${focusAfter}`);
+    const offStill = power === 'standby';
+    for (let i = 0; i < 30 && power !== 'on'; i++) await wait(250);
+    const focusAfter = await focusOf();
+    for (let i = 0; i < 20 && !/after waking, the TV is showing/.test(logText()); i++) await wait(250);
+    check('after waking it, it checks the TV got back to its input (HDMI 3, after its first moments)', /after waking, the TV is showing HDMI 3 \(eARC\/ARC\) \([12]\.\d s\)/.test(logText()));
+    check('the next press turns the TV back on, once it has been off a while, and does nothing else', offStill && power === 'on' && Date.now() - tOff >= SETTLE && focusBefore === focusAfter, `${power} after ${Date.now() - tOff} ms; ${focusBefore} → ${focusAfter}`);
     ipcMain.emit('pad', { sender: wc }, 'down'); await wait(400);
-    check('… after that, presses work as usual', power === 'on');
+    check('… after that, presses work as usual', power === 'on' && (await focusOf()) !== focusAfter);
+
+    // Turned off with the TV's own remote: the regular check notices, and a press turns it on.
+    ipcMain.emit('pad', { sender: wc }, 'up'); await wait(400);
+    power = 'standby'; await wait(2500);
+    check('the regular check notices the TV was turned off with its remote', /\[tv\] the TV is off/.test(logText()));
+    const f2 = await focusOf();
+    ipcMain.emit('pad', { sender: wc }, 'down'); await wait(300);
+    for (let i = 0; i < 30 && power !== 'on'; i++) await wait(250);
+    check('… and a press turns it back on (no cursor moved)', power === 'on' && (await focusOf()) === f2);
+    // A wake that leaves the screen dark (on, never back on an input): said in the log.
+    await wait(4000); // (the last wake's check is done)
+    tvDark = true; power = 'standby'; await wait(2500);
+    ipcMain.emit('pad', { sender: wc }, 'down'); await wait(300);
+    for (let i = 0; i < 50 && !/hasn't shown any input/.test(logText()); i++) await wait(250);
+    check('a wake where the TV never shows its input is said in the log (its screen may be dark)', power === 'on' && /hasn't shown any input in 4 s/.test(logText()));
+    tvDark = false;
+    const polls = tvAsked.length; const logged = (logText().match(/getPowerStatus -> /g) || []).length;
+    await wait(3200);
+    check('it keeps checking, quietly (not in the log)', tvAsked.length >= polls + 2 && (logText().match(/getPowerStatus -> /g) || []).length === logged, `${tvAsked.length - polls} checks`);
 
     // The tile's way in: the app run with --tv-off switches the TV off and closes, no window.
     power = 'on'; tvAsked.length = 0;
@@ -185,8 +232,10 @@ app.whenReady().then(async () => {
     const env = { ...process.env }; for (const k of ['CHROME_DESKTOP', 'ELECTRON_PA_APP_NAME', 'GOOGLE_API_KEY', 'ELECTRON_RUN_AS_NODE']) delete env[k];
     const child = spawn(process.execPath, [__filename, '--tv-off'], { env, stdio: ['ignore', errOut, errOut] });
     const code = await new Promise((r) => { child.on('exit', r); setTimeout(() => { child.kill(); r('timeout'); }, 20000); });
-    check('run as --tv-off: the TV goes off and it closes by itself', code === 0 && power === 'standby' && tvAsked.length === 1 && tvAsked[0].method === 'setPowerStatus', `exit ${code} in ${Date.now() - t0} ms, ${tvAsked.length} asked`);
+    check('run as --tv-off: the TV goes off and it closes by itself', code === 0 && power === 'standby' && tvAsked.filter((x) => x.method === 'setPowerStatus').length === 1, `exit ${code} in ${Date.now() - t0} ms, ${tvAsked.map((x) => x.method).join()}`); // (the running copy's regular check may land meanwhile)
     check('… without opening the app (no "starting" of the window)', !/\[tv\] TV off failed/.test(logText()));
+    const offFile = path.join(UD, 'tv-off.json');
+    check('… and notes when it turned it off, for the wake helper', fs.existsSync(offFile) && Date.now() - JSON.parse(fs.readFileSync(offFile, 'utf8')).at < 25000);
   } catch (e) {
     check('ran to the end', false, e.stack);
   }

@@ -77,6 +77,10 @@ A computer can't switch a TV on and off through the HDMI cable the way a games c
 - The 2026 Steam Controller is only read through the gamepad Steam makes for it. If it doesn't wake the TV, say so.
 - What it did goes to the system journal: `journalctl --user -u sofa-king-tv-wake`.
 
+**Checking on the TV, and never waking it too soon:** SOFA King and the helper each ask the TV every 30 seconds whether it's on, so a TV switched off with its own remote is noticed too. While the TV is off, a controller press in SOFA King only turns it back on; it doesn't also move the highlight on a screen you can't see. A TV turned back on while it's still shutting down can come up with a dark screen (sound, but no picture, even for its own menus; it then needs a reset). So the TV is only woken once it's been off 15 seconds: press sooner and it comes on when the 15 seconds are up. Every way SOFA King turns it off (the menu, the TV Off tile, quitting) notes the time, and the helper waits for it too. (The TV itself gives no sign of when it's safe: watched every half second, all its answers settle within 3 seconds of going off.)
+
+**After waking it,** SOFA King and the helper watch for up to 20 seconds for the TV to show its input again (it says "on" at once, then names the input, HDMI 3 or whichever, a couple of seconds later), and write how it went in the log: `the TV is showing HDMI 3 (2.0 s)`, or `says it's on but hasn't shown any input`, which means it's on one of its own apps or its screen stayed dark. If you get a dark screen, that line and the time before it are what to send.
+
 If it doesn't work, the note under the boxes says why: the TV didn't answer (check the address, that it's on the same network, and Remote start for turning it on), or it refused the key (check it matches, and that Authentication is *Normal and Pre-Shared Key*).
 
 ## Updates

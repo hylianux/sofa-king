@@ -1552,15 +1552,12 @@ ipcMain.on('pad-hold', (event, action, down) => {
 
 // The TV was turned off from the menu: the next press (any button) turns it back on, and does
 // nothing else (you can't see what it would do).
-let tvOffByUs = 0;
 ipcMain.on('pad', (event, action) => {
-  if (tvOffByUs) {
-    const at = tvOffByUs;
-    tvOffByUs = 0;
-    if (Date.now() - at > 1000 && tvReady()) { // (a press straight after is the same press letting go)
-      tvPower.on(CONFIG.tv).catch((err) => log.warn(`[tv] couldn't turn the TV back on: ${err.code || err.message}`));
-      return;
-    }
+  // The TV is off (turned off here, or seen off by the regular check: its own remote too): a press
+  // only turns it back on, and moves nothing on the screen you can't see.
+  if (tvAsleep()) {
+    if (Date.now() - tvOffAt() > 1000) wakeTv('a controller button'); // (a press straight after is the one that turned it off)
+    return;
   }
   if (action === 'menu') {
     if (keyboardOpen) return overlay.webContents.send('kb:pad', 'menu');
@@ -2716,7 +2713,7 @@ ipcMain.on('ui:action', (event, name, arg) => {
       lastPlace = 'menu';
       if (homeOverService) returnToService();
       hideOverlay(true);
-      tvPower.off(CONFIG.tv).then(() => { tvOffByUs = Date.now(); }, (err) => log.warn(`[tv] couldn't turn the TV off: ${err.code || err.message}`));
+      tvPower.off(CONFIG.tv).then(noteTvOff, (err) => log.warn(`[tv] couldn't turn the TV off: ${err.code || err.message}`));
       break;
     case 'quit': // ask first: this closes everything, not just the site you're on
       if (fromOverlay(event)) { quitAsking = true; overlay.webContents.send('overlay:confirm-quit', true); }
@@ -2727,7 +2724,7 @@ ipcMain.on('ui:action', (event, name, arg) => {
     case 'quit-confirmed':
       if (!fromOverlay(event) || !quitAsking) break;
       // (Turn the TV off on the way out, if you asked for that; never wait long for it.)
-      if (CONFIG.tv.offAtQuit && tvReady()) Promise.race([tvPower.off(CONFIG.tv).catch((err) => log.warn(`[tv] couldn't turn the TV off: ${err.code || err.message}`)), new Promise((r) => setTimeout(r, 2500))]).then(() => app.quit());
+      if (CONFIG.tv.offAtQuit && tvReady()) Promise.race([tvPower.off(CONFIG.tv).then(noteTvOff).catch((err) => log.warn(`[tv] couldn't turn the TV off: ${err.code || err.message}`)), new Promise((r) => setTimeout(r, 2500))]).then(() => app.quit());
       else app.quit();
       break;
   }
@@ -5788,7 +5785,9 @@ ipcMain.handle('tv:try', async (event, what) => {
   if (!tvReady()) return { error: CONFIG.tv.host ? 'no-key' : 'no-address' };
   try {
     if (what === 'status') return { ok: true, status: await tvPower.status(CONFIG.tv) };
-    await tvPower.setPower(CONFIG.tv, what === 'on');
+    if (what === 'on') return { ok: true, ...(await wakeTv('Settings')) };
+    await tvPower.off(CONFIG.tv);
+    noteTvOff();
     return { ok: true };
   } catch (err) { return { error: err.code || 'failed' }; }
 });
@@ -6355,10 +6354,60 @@ const tvPower = createTvPower({ log });
 // The helper that wakes the TV on a button press even with SOFA King closed (tvwake.js, tv-wake.py).
 const tvWake = createTvWake({ appDir: __dirname, configDir: app.getPath('userData'), env: apps.cleanEnv(), log });
 const tvReady = () => Boolean(CONFIG && CONFIG.tv && CONFIG.tv.host && CONFIG.tv.psk);
+
+// What the TV is doing, as far as we know: asked every 30 s (so one switched off with its own remote
+// is noticed too), and set when we turn it on or off. state 'on' | 'standby' | null (not known);
+// since: when it was seen going off (0: off since before we looked).
+const TV_POLL_MS = Number(process.env.SOFA_TV_POLL_MS) || 30000;
+const tvSeen = { state: null, since: 0 };
+// When SOFA King last turned it off, from any copy (the menu, the TV Off tile, quitting), kept in a
+// file the wake helper reads too, so neither wakes it while it's still shutting down.
+const TV_OFF_FILE = path.join(app.getPath('userData'), 'tv-off.json');
+function tvOffAt() {
+  try { return Number(JSON.parse(fs.readFileSync(TV_OFF_FILE, 'utf8')).at) || 0; } catch { return 0; }
+}
+function noteTvOff() {
+  const at = Date.now();
+  try { fs.writeFileSync(TV_OFF_FILE, JSON.stringify({ at })); } catch (err) { log.warn(`[tv] couldn't note when the TV went off: ${err.message}`); }
+  tvSeen.state = 'standby';
+  tvSeen.since = at;
+}
+const tvAsleep = () => tvReady() && tvSeen.state === 'standby';
+let tvWaking = null;
+function wakeTv(why) {
+  if (!tvWaking) {
+    log.info(`[tv] ${why}: turning the TV on`);
+    tvWaking = tvPower.wake(CONFIG.tv, { since: Math.max(tvSeen.since, tvOffAt()) })
+      .then((r) => {
+        tvSeen.state = 'on';
+        if (!r.already) tvPower.checkWake(CONFIG.tv).catch(() => {}); // (in the log: did it get back to its input?)
+        return r;
+      }, (err) => {
+        tvSeen.state = null; // (not known: controller presses work as usual again)
+        log.warn(`[tv] couldn't turn the TV on: ${err.code || err.message}`);
+        throw err;
+      })
+      .finally(() => { tvWaking = null; });
+    tvWaking.catch(() => {});
+  }
+  return tvWaking;
+}
+async function pollTv() {
+  if (!tvReady() || tvWaking) return;
+  try {
+    const now = await tvPower.status(CONFIG.tv, { quiet: true });
+    if (tvWaking) return;
+    const was = tvSeen.state;
+    if (now === 'standby' && was !== 'standby') tvSeen.since = was === 'on' ? Date.now() : 0;
+    tvSeen.state = now === 'on' || now === 'standby' ? now : null;
+    if (was !== null && tvSeen.state !== was && tvSeen.state) log.info(`[tv] the TV is ${tvSeen.state === 'on' ? 'on' : 'off'}`);
+  } catch { tvSeen.state = null; }
+}
 async function tvCommandAndQuit(which) {
   try {
     if (!tvReady()) log.warn(`[tv] TV ${which}: no TV set up yet (Settings → Setup → Steam → Your TV)`);
-    else await tvPower.setPower(CONFIG.tv, which === 'on');
+    else if (which === 'on') { const r = await tvPower.wake(CONFIG.tv, { since: tvOffAt() }); if (!r.already) await tvPower.checkWake(CONFIG.tv); }
+    else { await tvPower.off(CONFIG.tv); noteTvOff(); }
   } catch (err) {
     log.warn(`[tv] TV ${which} failed: ${err.code || err.message}`);
   }
@@ -6413,7 +6462,9 @@ app.whenReady().then(async () => {
   protocol.handle('jfimg', (request) => serverImage(request.url));
   createWindow();
   try { tvWake.refresh(); } catch (err) { log.warn(`[tv-wake] couldn't update the helper: ${err.message}`); }
-  if (CONFIG.tv.onAtStart && tvReady()) tvPower.on(CONFIG.tv).catch((err) => log.warn(`[tv] couldn't turn the TV on: ${err.code || err.message}`));
+  if (CONFIG.tv.onAtStart && tvReady()) wakeTv('starting');
+  pollTv();
+  setInterval(pollTv, TV_POLL_MS);
   // Live TV: last known channels straight away, then fresh ones (and every few hours).
   loadLiveHealth();
   loadLiveQuality();
