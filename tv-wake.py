@@ -132,14 +132,28 @@ def evdev_presses(data):
 #   Steam Deck (1205): kind 0x09, buttons in bytes 8-15.
 # (Other Valve products, such as the 2026 Steam Controller, aren't read here: their report isn't
 # known. They still count through the gamepad Steam makes for them, when it sends presses.)
-VALVE_LAYOUT = {'1102': (0x01, 8, 3), '1142': (0x01, 8, 3), '1205': (0x09, 8, 8)}
+# product: (where the report's kind is, the kind with buttons, where the buttons start, how many
+# bytes[, bits that aren't presses]). The 2026 Steam Controller (1302-1305; 1304 is its wireless puck),
+# read off the owner's puck with every button pressed: input reports are kind 0x42 in byte 0, 54
+# bytes, byte 1 a counter; buttons are bits of bytes 2-4 (A B X Y the low four of byte 2), byte 5's
+# 0x08 a trigger pulled all the way, bytes 6-9 how far each trigger is pulled; byte 5's 0x10 and
+# 0x20 are its touch sensors (on and off as it's held), so they don't count; only bytes 2-5 are read
+# (a finger resting on a trigger moves 6-9; a full pull sets a button bit anyway). Sticks (10-17,
+# jittering at rest) and motion sensors (30 on) are never read; lying still, bytes 2-9 are all 0.
+VALVE_LAYOUT = {
+    '1102': (2, 0x01, 8, 3), '1142': (2, 0x01, 8, 3),  # Steam Controller (2015), wired / wireless
+    '1205': (2, 0x09, 8, 8),                            # Steam Deck
+    '1302': (0, 0x42, 2, 4, 0x30 << 24), '1303': (0, 0x42, 2, 4, 0x30 << 24),
+    '1304': (0, 0x42, 2, 4, 0x30 << 24), '1305': (0, 0x42, 2, 4, 0x30 << 24),
+}
 
 
 def valve_buttons(product, report):
     lay = VALVE_LAYOUT.get(product)
-    if not lay or len(report) < lay[1] + lay[2] or report[2] != lay[0]:
+    if not lay or len(report) < lay[2] + lay[3] or report[lay[0]] != lay[1]:
         return None
-    return int.from_bytes(report[lay[1]:lay[1] + lay[2]], 'little')
+    bits = int.from_bytes(report[lay[2]:lay[2] + lay[3]], 'little')
+    return bits & ~lay[4] if len(lay) > 4 else bits
 
 
 # ---------------------------------------------------------------- the TV
@@ -229,7 +243,7 @@ def check_wake(tv):
     return False
 
 
-def wake():
+def wake(where=''):
     tv = tv_settings()
     if not tv:
         say('a button was pressed, but no TV is set up in SOFA King')
@@ -247,7 +261,7 @@ def wake():
                 return
         tv_call(tv, 'setPowerStatus', [{'status': True}])
         note('on')
-        say('a button was pressed and the TV was in standby: turned it on')
+        say('a button was pressed%s and the TV was in standby: turned it on' % (' (%s)' % where if where else ''))
         check_wake(tv)
     except PermissionError:
         say('the TV refused the request (check the Pre-Shared Key in SOFA King)')
@@ -296,6 +310,7 @@ def main():
             continue
         ready, _, _ = select.select(list(open_fds), [], [], min(RESCAN, max(0.05, next_poll - time.monotonic())))
         pressed = False
+        where = ''
         for fd in ready:
             kind, p = open_fds[fd]
             try:
@@ -312,15 +327,16 @@ def main():
                     time.sleep(0.05)  # (tests' pretend devices are plain files: nothing new yet)
                 continue
             if kind == 'evdev':
-                pressed = pressed or evdev_presses(data) > 0
+                if evdev_presses(data) > 0:
+                    pressed, where = True, where or p
             elif kind.startswith('valve:'):
                 bits = valve_buttons(kind[6:], data)
                 if bits is not None:
-                    if bits & ~last.get(fd, 0):
-                        pressed = True
+                    if fd in last and bits & ~last[fd]:  # (a device's first report only sets where it starts)
+                        pressed, where = True, where or '%s, buttons %x' % (p, bits)
                     last[fd] = bits
         if pressed and time.monotonic() - last_wake > QUIET_AFTER:
-            wake()
+            wake(where)
             last_wake = time.monotonic()  # (after: presses made while it waited ask nothing more)
 
 

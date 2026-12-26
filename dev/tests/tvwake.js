@@ -31,8 +31,11 @@ const server = http.createServer((req, res) => {
   });
 }).listen(18341, '127.0.0.1');
 const conf = path.join(DIR, 'tv-wake.json');
-const pad = path.join(DIR, 'pad'); const sc = path.join(DIR, 'steamcontroller'); const deck = path.join(DIR, 'deck');
-for (const f of [pad, sc, deck]) fs.writeFileSync(f, '');
+const pad = path.join(DIR, 'pad'); const sc = path.join(DIR, 'steamcontroller'); const deck = path.join(DIR, 'deck'); const sc26 = path.join(DIR, 'steamcontroller2026');
+for (const f of [pad, sc, deck, sc26]) fs.writeFileSync(f, '');
+// The 2026 Steam Controller's puck (as recorded from the owner's): kind 0x42 in byte 0, a counter in
+// byte 1, buttons bytes 2-4, byte 5 touch sensors (0x10, 0x20), triggers 6-9, sticks 10-17, motion 30-53.
+const puck = (b2 = 0, b3 = 0, b4 = 0, b5 = 0) => { const b = Buffer.alloc(54); b[0] = 0x42; b[1] = ++seq & 0xff; b[2] = b2; b[3] = b3; b[4] = b4; b[5] = b5; b.writeInt16LE(((seq * 37) % 300) - 150, 10); b.writeInt16LE(((seq * 91) % 2000) - 1000, 30); return b; };
 // struct input_event (64-bit): seconds, microseconds, type, code, value.
 const ev = (type, code, value) => { const b = Buffer.alloc(24); b.writeBigInt64LE(0n, 0); b.writeBigInt64LE(0n, 8); b.writeUInt16LE(type, 16); b.writeUInt16LE(code, 18); b.writeInt32LE(value, 20); return b; };
 // Valve reports: byte 2 the kind, 4-7 a counter, buttons from byte 8.
@@ -43,7 +46,7 @@ const feed = (f, buf) => fs.appendFileSync(f, buf);
 let py = null;
 (async () => {
   py = spawn('python3', ['-I', path.join(__dirname, '..', '..', 'tv-wake.py')], {
-    env: { ...process.env, SOFA_TVWAKE_CONFIG: conf, SOFA_TVWAKE_QUIET: '0.5', SOFA_TVWAKE_POLL: '1000', SOFA_TVWAKE_SETTLE: '0.3', SOFA_TVWAKE_CHECK: '2', SOFA_TVWAKE_FILES: `evdev:${pad},valve:1142:${sc},valve:1205:${deck}` },
+    env: { ...process.env, SOFA_TVWAKE_CONFIG: conf, SOFA_TVWAKE_QUIET: '0.5', SOFA_TVWAKE_POLL: '1000', SOFA_TVWAKE_SETTLE: '0.3', SOFA_TVWAKE_CHECK: '2', SOFA_TVWAKE_FILES: `evdev:${pad},valve:1142:${sc},valve:1205:${deck},valve:1304:${sc26}` },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let said = ''; py.stdout.on('data', (d) => { said += d; }); py.stderr.on('data', (d) => { said += d; });
@@ -81,6 +84,20 @@ let py = null;
   feed(deck, valve(0x09, 0, 8)); await wait(300);
   feed(deck, valve(0x09, 0x10, 8)); await wait(1200);
   check('a Steam Deck button (raw report): turned on', power === 'on');
+  // The 2026 Steam Controller (its puck): idle reports (sticks and motion jittering) and the touch
+  // sensors coming and going wake nothing; a button does.
+  power = 'standby'; asked.length = 0; await wait(700);
+  for (let i = 0; i < 40; i++) { const r = puck(0, 0, 0, i % 3 === 0 ? 0x20 : i % 3 === 1 ? 0x30 : 0x10); r.writeUInt16LE(i % 5 ? 0 : 300 + i, 6); feed(sc26, r); await wait(15); } // (and a finger resting on a trigger)
+  await wait(1000);
+  check('2026 Steam Controller: lying still or just held (touch sensors) wakes nothing', asked.length === 0 && power === 'standby', `${asked.length} asked`);
+  feed(sc26, puck(0x01, 0, 0, 0x30)); await wait(1200);
+  check('2026 Steam Controller: A (raw report from its puck) turns the TV on', power === 'on', asked.map((a) => a.method).join());
+  feed(sc26, puck(0, 0, 0, 0x30)); await wait(300);
+  power = 'standby'; asked.length = 0; await wait(700);
+  feed(sc26, puck(0, 0, 0x08, 0)); await wait(1200);
+  check('2026 Steam Controller: a bumper turns it on too', power === 'on');
+  feed(sc26, puck()); await wait(300);
+
   // A burst of presses asks once.
   power = 'standby'; asked.length = 0; await wait(700);
   for (let i = 0; i < 8; i++) { feed(pad, Buffer.concat([ev(1, 0x131, 1), ev(0, 0, 0), ev(1, 0x131, 0), ev(0, 0, 0)])); await wait(15); }
