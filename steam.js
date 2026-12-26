@@ -105,14 +105,25 @@ function steamRunning() {
 const quoted = (p) => `"${p}"`;
 // The number Steam gives a non-Steam game (the same sum Steam and Steam ROM Manager use).
 const shortcutId = (exe, name) => ((zlib.crc32(quoted(exe) + name) | 0x80000000) >>> 0);
-// Ours: named SOFA King, or pointing at a SOFA King AppImage (it may have been moved or renamed).
-const isOurs = (sc, exe) => {
-  const target = String(get(sc, 'Exe') || '').replace(/^"|"$/g, '');
-  return target === exe || get(sc, 'AppName') === NAME || /sofa-king[^/]*\.appimage$/i.test(target);
+// The tiles we add: SOFA King itself, and TV Off (Settings → Setup → Steam → Your TV), which runs the
+// same AppImage with --tv-off, switches the TV off and closes straight away. (No TV On tile: with the
+// TV off you can't see it to pick it. A controller button wakes it instead: tv-wake.py.)
+const TILES = {
+  app: { name: NAME, launch: '', art: ART },
+  tvOff: { name: 'TV Off', launch: '--tv-off', art: path.join(ART, 'tv-off') },
+};
+const target = (sc) => String(get(sc, 'Exe') || '').replace(/^"|"$/g, '');
+const ourAppImage = (sc, exe) => target(sc) === exe || /sofa-king[^/]*\.appimage$/i.test(target(sc));
+// Ours: SOFA King is named SOFA King, or points at a SOFA King AppImage with no launch options (it may
+// have been moved or renamed); a TV tile points at one with its own launch option.
+const isOurs = (sc, exe, tile = TILES.app) => {
+  const opts = String(get(sc, 'LaunchOptions') || '').trim();
+  if (tile.launch) return ourAppImage(sc, exe) && opts === tile.launch;
+  return get(sc, 'AppName') === NAME || (ourAppImage(sc, exe) && !/--tv-(on|off)/.test(opts));
 };
 
 // What's there for each account: { root, account, file, shortcuts, ours (the entry or null) }.
-function look(exe, home) {
+function look(exe, home, tile = TILES.app) {
   const out = [];
   for (const root of steamRoots(home)) {
     for (const account of accounts(root)) {
@@ -120,7 +131,7 @@ function look(exe, home) {
       let tree;
       try { tree = parseVdf(fs.existsSync(file) ? fs.readFileSync(file) : null); } catch { tree = null; }
       const list = tree && get(tree, 'shortcuts');
-      const ours = Array.isArray(list) ? (list.find((e) => e[0] === 0 && isOurs(e[2], exe)) || null) : null;
+      const ours = Array.isArray(list) ? (list.find((e) => e[0] === 0 && isOurs(e[2], exe, tile)) || null) : null;
       out.push({ root, account, file, tree, list, ours });
     }
   }
@@ -130,27 +141,38 @@ function look(exe, home) {
 // What Settings shows: is Steam here, running, and is SOFA King in it already?
 function state({ exe, home } = {}) {
   const places = exe ? look(exe, home) : [];
+  const added = (tile) => { const pl = exe ? look(exe, home, tile) : []; return pl.length > 0 && pl.every((p) => p.ours); };
   return {
     steam: steamRoots(home).length > 0,
     accounts: places.length,
     running: steamRunning(),
     added: places.length > 0 && places.every((p) => p.ours),
+    tvAdded: added(TILES.tvOff),
     unreadable: places.some((p) => !p.tree),
   };
 }
 
-function copyPictures(dir, id) {
+function copyPictures(dir, id, art = ART) {
   fs.mkdirSync(dir, { recursive: true });
-  for (const [from, to] of PICTURES) fs.copyFileSync(path.join(ART, from), path.join(dir, `${id}${to}`));
+  for (const [from, to] of PICTURES) fs.copyFileSync(path.join(art, from), path.join(dir, `${id}${to}`));
   return path.join(dir, `${id}_icon.png`);
 }
 
 // Add SOFA King (or bring its entry up to date) and put the pictures in, for each account.
 // Answers { ok, added, updated, pictures } or { error: 'no-steam' | 'running' | 'unreadable' }.
 // With Steam running, a game that's already there still gets its pictures; adding one waits.
-function add({ exe, home } = {}) {
+function add({ exe, home, tiles = ['app'] } = {}) {
   if (!exe) return { error: 'no-appimage' };
-  const places = look(exe, home);
+  const sum = { ok: true, added: 0, updated: 0, pictures: 0, waiting: 0 };
+  for (const t of tiles) {
+    const r = addTile({ exe, home, tile: TILES[t] });
+    if (r.error) return r;
+    for (const k of ['added', 'updated', 'pictures', 'waiting']) sum[k] += r[k];
+  }
+  return sum;
+}
+function addTile({ exe, home, tile }) {
+  const places = look(exe, home, tile);
   if (!places.length) return { error: 'no-steam' };
   const running = steamRunning();
   let added = 0; let updated = 0; let pictures = 0; let waiting = 0;
@@ -159,8 +181,8 @@ function add({ exe, home } = {}) {
     if (p.ours) {
       const sc = p.ours[2];
       const old = get(sc, 'appid');
-      const id = old != null ? (old >>> 0) : shortcutId(String(get(sc, 'Exe') || '').replace(/^"|"$/g, ''), String(get(sc, 'AppName') || NAME));
-      const icon = copyPictures(grid, id); pictures++;
+      const id = old != null ? (old >>> 0) : shortcutId(target(sc), String(get(sc, 'AppName') || tile.name));
+      const icon = copyPictures(grid, id, tile.art); pictures++;
       if (!running && (get(sc, 'Exe') !== quoted(exe) || get(sc, 'icon') !== icon)) {
         // Moved, or added by hand: point it at this AppImage, with our icon.
         set(sc, 1, 'Exe', quoted(exe));
@@ -173,17 +195,18 @@ function add({ exe, home } = {}) {
     }
     if (!p.tree) return { error: 'unreadable' };
     if (running) { waiting++; continue; }
-    const id = shortcutId(exe, NAME);
-    const icon = copyPictures(grid, id); pictures++;
+    // (Steam's number comes from the program and the name, so each tile has its own.)
+    const id = shortcutId(exe, tile.name);
+    const icon = copyPictures(grid, id, tile.art); pictures++;
     const index = String(p.list.length ? Math.max(...p.list.map((e) => Number(e[1]) || 0)) + 1 : 0);
     p.list.push([0, index, [
       [2, 'appid', id | 0],
-      [1, 'AppName', NAME],
+      [1, 'AppName', tile.name],
       [1, 'Exe', quoted(exe)],
       [1, 'StartDir', quoted(path.dirname(exe))],
       [1, 'icon', icon],
       [1, 'ShortcutPath', ''],
-      [1, 'LaunchOptions', ''],
+      [1, 'LaunchOptions', tile.launch],
       [2, 'IsHidden', 0],
       [2, 'AllowDesktopConfig', 1],
       [2, 'AllowOverlay', 1],
@@ -210,4 +233,4 @@ function save(p) {
   fs.renameSync(tmp, p.file);
 }
 
-module.exports = { state, add, steamRunning, parseVdf, buildVdf, shortcutId, NAME };
+module.exports = { state, add, steamRunning, parseVdf, buildVdf, shortcutId, NAME, TILES };

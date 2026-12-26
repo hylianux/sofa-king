@@ -1,5 +1,6 @@
 // Makes the pictures Steam shows for a non-Steam game (library tile, wide tile, banner, logo and
-// icon), into build/steam/. Run with: node_modules/.bin/electron dev/steam-art.js
+// icon), into build/steam/. Run with: node_modules/.bin/electron dev/steam-art.js (add --tv for the
+// TV Off tile's pictures, into build/steam/tv-off/)
 // Each picture is a small page drawn here, photographed at its exact size.
 
 const path = require('path');
@@ -82,13 +83,61 @@ const PICTURES = [
     </div>` },
 ];
 
+// TV Off (Settings → Setup → Steam → Your TV): SOFA King's sofa and screen with the power symbol,
+// the screen dark, into build/steam/tv-off/ (with its own 256 icon). (tvSet(true) draws a lit On
+// version, unused: there's no TV On tile.)
+function tvSet(on) {
+  const glow = on ? '#b54bd6' : '#ff6e5a'; // (On glows SOFA King's purple; Off's symbol is red)
+  // SOFA King's own picture (the sofa in front of its glowing screen), with the power symbol on
+  // the screen: SOFA King's colours when on, a dark screen when off.
+  const tvPic = () => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="60 60 392 410" style="filter: drop-shadow(0 0 40px ${glow}55)">
+    <defs>
+      <linearGradient id="scr${on}" x1="0" y1="0" x2="1" y2="1">${on ? '<stop offset="0" stop-color="#8fd3ff"/><stop offset="1" stop-color="#b54bd6"/>' : '<stop offset="0" stop-color="#2e2d3c"/><stop offset="1" stop-color="#17161e"/>'}</linearGradient>
+      <linearGradient id="so${on}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7a59"/><stop offset="1" stop-color="#d9482b"/></linearGradient>
+    </defs>
+    <rect x="96" y="78" width="320" height="180" rx="22" fill="url(#scr${on})" opacity="0.95"${on ? '' : ' stroke="#4a4958" stroke-width="4"'}/>
+    <g transform="translate(256 170)" fill="none" stroke="${on ? '#ffffff' : glow}" stroke-width="16" stroke-linecap="round"${on ? ' opacity="0.95"' : ''}>
+      <path d="M -30 -34 A 46 46 0 1 0 30 -34"/><line x1="0" y1="-58" x2="0" y2="-8"/></g>
+    <rect x="226" y="258" width="60" height="22" fill="#3a3948"/>
+    <rect x="122" y="292" width="268" height="78" rx="30" fill="url(#so${on})"/>
+    <rect x="108" y="352" width="296" height="62" rx="22" fill="#e85a3a"/>
+    <rect x="76" y="318" width="70" height="112" rx="30" fill="url(#so${on})"/>
+    <rect x="366" y="318" width="70" height="112" rx="30" fill="url(#so${on})"/>
+    <rect x="104" y="428" width="22" height="26" rx="6" fill="#3a3948"/>
+    <rect x="386" y="428" width="22" height="26" rx="6" fill="#3a3948"/>
+  </svg>`;
+  // Written the way SOFA King's name is (Fredoka, the first word in SOFA's coral).
+  const word = `<span class="name"><b>TV</b> ${on ? 'On' : 'Off'}</span>`;
+  const sub = on ? 'Turn your TV on' : 'Turn your TV off';
+  const dir = on ? 'tv-on' : 'tv-off';
+  return [
+    { file: `${dir}/library-600x900.png`, w: 600, h: 900, html: `<div class="bg" style="--gy: 30%"></div>
+      <div style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:44px">
+        <div style="width:420px">${tvPic()}</div><div style="font-size:120px">${word}</div>
+        <div class="tag" style="font-size:28px; margin-top:-22px">${sub} · <b style="color:#ff8a6a">SOFA</b> King</div></div>` },
+    { file: `${dir}/wide-920x430.png`, w: 920, h: 430, html: `<div class="bg" style="--gx: 24%; --gy: 40%"></div>
+      <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:48px">
+        <div style="width:300px">${tvPic()}</div>
+        <div style="display:flex; flex-direction:column; gap:22px"><div style="font-size:110px">${word}</div><div class="tag" style="font-size:24px">${sub}</div></div></div>` },
+    { file: `${dir}/hero-3840x1240.png`, w: 3840, h: 1240, html: `<div class="bg" style="--gx: 66%; --gy: 38%"></div>
+      <div style="position:absolute; right:700px; top:120px; width:1000px">${tvPic()}</div>` },
+    { file: `${dir}/logo-1280x400.png`, w: 1280, h: 400, transparent: true, html: `
+      <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; gap:40px; filter: drop-shadow(0 6px 18px rgba(0,0,0,.6))">
+        <div style="width:300px">${tvPic()}</div><div style="font-size:200px">${word}</div></div>` },
+    { file: `${dir}/icon-256.png`, w: 256, h: 256, transparent: true, html: `
+      <div style="position:absolute; inset:8px; border-radius:48px; background: linear-gradient(#22212e, #0f0f15); display:flex; align-items:center; justify-content:center">
+        <div style="width:200px">${tvPic()}</div></div>` },
+  ];
+}
+if (process.argv.includes('--tv')) PICTURES.splice(0, PICTURES.length, ...tvSet(false));
+
 app.disableHardwareAcceleration();
 app.on('window-all-closed', () => {}); // keep going between pictures
 app.whenReady().then(async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'steam-art-'));
   for (const p of PICTURES) {
-    const page = path.join(tmp, p.file + '.html');
+    const page = path.join(tmp, p.file.replace(/\//g, '-') + '.html');
     fs.writeFileSync(page, `<!doctype html><meta charset="utf-8"><style>${BASE}
       html, body { width: ${p.w}px; height: ${p.h}px; background: ${p.transparent ? 'transparent' : '#0f0f15'}; }</style>${p.html}`);
     const win = new BrowserWindow({ show: false, width: p.w, height: p.h, useContentSize: true, transparent: Boolean(p.transparent),
@@ -98,6 +147,7 @@ app.whenReady().then(async () => {
     await win.webContents.executeJavaScript('document.fonts.ready.then(() => 0)');
     await new Promise((r) => setTimeout(r, 300));
     const img = await win.webContents.capturePage({ x: 0, y: 0, width: p.w, height: p.h });
+    fs.mkdirSync(path.dirname(path.join(OUT, p.file)), { recursive: true });
     fs.writeFileSync(path.join(OUT, p.file), img.resize({ width: p.w, height: p.h }).toPNG());
     console.log('made', p.file, img.getSize());
     win.destroy();

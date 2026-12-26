@@ -101,7 +101,10 @@ h1 {
 
 /* Quit: at the very bottom, under a line. A solid red button with a power symbol, so it's easy to
    find against the see-through menu (and on any theme). */
-.quit-area { display: flex; margin-top: auto; padding-top: 1.4rem; border-top: 1px solid rgba(var(--ink), 0.14); }
+.quit-area { display: flex; flex-direction: column; align-items: flex-start; gap: 0.6rem; margin-top: auto; padding-top: 1.4rem; border-top: 1px solid rgba(var(--ink), 0.14); }
+/* Turn TV off, just above Quit: a plain item with a small TV icon. */
+.item.tv-off { display: inline-flex; align-items: center; gap: 0.6rem; width: auto; }
+.item.tv-off svg { width: 1.3rem; height: 1.3rem; flex: none; }
 .item.quit {
   width: auto; align-self: flex-start; gap: 0.7rem;
   font-size: 1.2rem; padding: 0.8rem 1.5rem 0.8rem 1.2rem;

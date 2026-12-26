@@ -51,6 +51,34 @@ The first time it starts, Widevine (what Netflix and the like need) downloads in
 
 There's no need to send them to SteamGridDB for yourself. (If the Decky *SteamGridDB* plugin is how you'd rather do it, those pictures are only there once someone uploads them.)
 
+## Turning your TV on and off (Sony Bravia)
+
+A computer can't switch a TV on and off through the HDMI cable the way a games console or a Shield does: PC graphics cards don't carry the HDMI-CEC signal for it. Sony Bravia TVs (Android TV and Google TV) can be switched over your home network instead, and SOFA King can do it. Steam itself has no setting for this.
+
+**On the TV, once:**
+
+1. **Settings → Network & Internet → Home network → IP control** (older Android TVs: Settings → Network → Home network setup → IP control).
+2. **Authentication:** *Normal and Pre-Shared Key*.
+3. **Pre-Shared Key:** make up a key (a few numbers is fine). You'll type the same one into SOFA King.
+4. Turn on **Remote start** (Settings → Network & Internet → Remote start). Without it the TV can be turned off but not back on. It uses a little more power while the TV is in standby.
+5. Note the TV's address, under Settings → Network & Internet → your network (an IP like 192.168.1.40). Your router can keep it from changing: look for "address reservation" or "static lease".
+
+**In SOFA King:** Settings → Setup → Steam → *Your TV: on and off from Steam*. Type the TV's address, and the Pre-Shared Key in its password box (shown only as dots, never written to the log, and only ever sent to the TV). **Check** asks the TV whether it's on; **Turn on** and **Turn off** try it. Then:
+
+- **Turn TV off** appears in the menu (Start), just above Quit. It turns the TV off straight away, with no question, and the menu closes. Your next press on the controller turns the TV back on (that press does nothing else).
+- **Turn the TV on when SOFA King starts** and **Turn the TV off when you quit SOFA King**, two switches.
+- **Add TV Off to Steam:** a tile in your Steam library, with its own picture, that works anywhere in Steam, Game Mode and Big Picture included. Start it like a game: the TV switches off and it closes again straight away, without opening SOFA King. As with Add to Steam, Steam has to close for a moment while it's added (so not from Game Mode). There's no TV On tile, since with the TV off you couldn't see it to pick it: the wake helper below (any controller button) or *Turn the TV on when SOFA King starts* turns it on. (`--tv-on` works from a script or terminal, if you want it.)
+
+**Wake the TV with any controller button, even with SOFA King closed:** a switch that installs a small helper. It starts when you log in and runs in the background (Steam, Game Mode, Big Picture, the desktop, SOFA King open or not): when any button on any controller is pressed and the TV is in standby, the TV comes on. A burst of presses asks the TV once; a button held down counts once; keyboards and mice never count. It reads controllers the way games do, without taking them over, including a Steam Controller or a Steam Deck's controls while Steam is using them.
+
+- It goes in your home folder (`~/.local/share/sofa-king/tv-wake.py`, a systemd user service `~/.config/systemd/user/sofa-king-tv-wake.service`, and the TV's address and key in `tv-wake.json`, readable only by you), so it needs no admin password and works on SteamOS, Bazzite and other systems whose own files can't be changed. Switching it off stops it and removes all three. A new version of SOFA King updates it by itself.
+- It needs Python 3 and systemd's user services, which SteamOS, Bazzite, Fedora, Arch and Ubuntu all have; if they're missing, the switch says so.
+- Controllers must be readable without admin rights. Systems with Steam installed have the rules for this (Steam's controller rules, and systemd's for joysticks).
+- The 2026 Steam Controller is only read through the gamepad Steam makes for it. If it doesn't wake the TV, say so.
+- What it did goes to the system journal: `journalctl --user -u sofa-king-tv-wake`.
+
+If it doesn't work, the note under the boxes says why: the TV didn't answer (check the address, that it's on the same network, and Remote start for turning it on), or it refused the key (check it matches, and that Authentication is *Normal and Pre-Shared Key*).
+
 ## Updates
 
 The app updates itself. Each time it starts, it checks for a newer version. When there is one, it says so, with what's new: **Show me** takes you to the Update button in **Settings → Setup → Updates**.

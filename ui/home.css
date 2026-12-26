@@ -2151,3 +2151,11 @@ body.less-motion .rs-part.busy::before { border-right-color: var(--accent); opac
 .server-health.ok { color: #6fd08c; }
 .server-health.unreachable { color: #ffc400; }
 .server-health.signed-out { color: #ff6e5a; }
+
+/* Settings → Setup → Steam → Your TV: the steps, and the address and key boxes (the key shown as dots). */
+.steps { margin: 0.2rem 0 0.8rem; padding-left: 1.4rem; display: grid; gap: 0.35rem; }
+.tv-fields { display: flex; gap: 0.8rem; flex-wrap: wrap; margin: 0.4rem 0; max-width: 46rem; }
+.field-box { display: flex; flex-direction: column; align-items: flex-start; gap: 0.15rem; min-width: 16rem; flex: 1; text-align: left; border-radius: 0.7rem; padding: 0.55rem 0.9rem; }
+.field-box .fb-label { font-size: 0.75rem; opacity: 0.7; text-transform: uppercase; letter-spacing: 0.06em; }
+.field-box .fb-value { font-size: 1rem; }
+.field-box.secret .fb-value.set { letter-spacing: 0.25em; }

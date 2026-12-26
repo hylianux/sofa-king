@@ -8,7 +8,7 @@ for (const button of document.querySelectorAll('[data-action]')) {
   button.addEventListener('click', () => window.tv.action(button.dataset.action));
 }
 
-function showMenu({ service }) {
+function showMenu({ service, tvReady }) {
   window.tvSound('open');
   $('confirm-quit').hidden = true;
   $('kb').hidden = true;
@@ -23,6 +23,7 @@ function showMenu({ service }) {
   $('home').hidden = !watching;
   $('reload').hidden = !watching;
   $('grab-key').hidden = !(service && service.grabKey);
+  $('tv-off').hidden = !tvReady;
   if (service && service.grabLabel) $('grab-key').textContent = service.grabLabel;
 
   (service && service.grabKey ? $('grab-key') : $('resume')).focus();

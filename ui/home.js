@@ -5577,6 +5577,8 @@ function renderSteam(st) {
   const say = (cls, text) => { status.className = `status ${cls}`; status.textContent = text; };
   const btn = $('st-add');
   btn.disabled = false;
+  $('tv-steam').disabled = !st.appImage || !st.steam || st.unreadable;
+  $('tv-steam').textContent = st.tvAdded ? 'Put the pictures on TV Off again' : 'Add TV Off to Steam';
   if (!st.appImage) { say('none', 'Only the AppImage can be added to Steam (this copy runs from its source code).'); btn.disabled = true; return; }
   if (!st.steam) { say('none', 'Steam isn\'t installed on this computer (or hasn\'t been started yet).'); btn.disabled = true; return; }
   if (st.unreadable) { say('none', 'Steam\'s list of non-Steam games couldn\'t be read, so it\'s been left alone.'); btn.disabled = true; return; }
@@ -5615,6 +5617,94 @@ $('st-add').addEventListener('click', async () => {
     toast(why[r.error] || 'That didn\'t work. The log says why.', 6000);
   }
 });
+// ---- Settings → Setup → Steam → Your TV (Sony's IP control, see tvpower.js)
+const TV_SAYS = {
+  unreachable: 'The TV didn\'t answer. Check its address, that it\'s on the same network, and (for Turn on) that Remote start is on.',
+  refused: 'The TV refused the key. Check the Pre-Shared Key matches the one on the TV, and that Authentication is "Normal and Pre-Shared Key".',
+  'not-sony': 'Something answered at that address, but not a Sony TV\'s IP control. Check the address, and that IP control is on.',
+  'no-address': 'Type the TV\'s address first.', 'no-key': 'Type the Pre-Shared Key first.',
+  failed: 'The TV said no. The log has what it said.',
+};
+function renderTvPower(st) {
+  if (!st) return;
+  $('tv-host-value').textContent = st.host || 'Not set';
+  const key = $('tv-key-value');
+  key.textContent = st.hasKey ? '••••••' : 'Not set';
+  key.classList.toggle('set', st.hasKey);
+  $('tv-start').classList.toggle('on', st.onAtStart);
+  $('tv-quit').classList.toggle('on', st.offAtQuit);
+  for (const id of ['tv-check', 'tv-on', 'tv-off', 'tv-start', 'tv-quit', 'tv-wake']) $(id).disabled = !st.ready;
+  tv.tvWakeState().then(renderTvWake);
+  if (!st.ready) tvSay('none', 'Type the TV\'s address and its Pre-Shared Key to turn it on and off from here.');
+  else if (/^Type the TV/.test($('tv-status').textContent)) tvSay('none', 'Ready. Press Check to see if the TV answers.');
+}
+function tvSay(cls, text) { const el = $('tv-status'); el.className = `status ${cls}`; el.textContent = text; }
+tv.tvState().then(renderTvPower);
+$('tv-host').addEventListener('click', async () => {
+  const st = await tv.tvState();
+  const v = await askFor({ eyebrow: 'Your TV', label: 'The TV\'s address', hint: 'Its IP address, like 192.168.1.40 (Settings → Network & Internet on the TV).', value: st.host, address: true });
+  if (v == null) { $('tv-host').focus(); return; }
+  const r = await tv.tvSet('host', v);
+  if (r.error) tvSay('none', 'That isn\'t an address. Type the TV\'s IP address, like 192.168.1.40.');
+  renderTvPower(r.state); $('tv-host').focus();
+});
+// The key is typed like a password: dots on screen, never shown again, only sent to the TV.
+$('tv-key').addEventListener('click', async () => {
+  const v = await askFor({ eyebrow: 'Your TV', label: 'Pre-Shared Key', hint: 'The same key you typed on the TV, in IP control.', secret: true });
+  if (v == null) { $('tv-key').focus(); return; }
+  renderTvPower((await tv.tvSet('psk', v)).state); $('tv-key').focus();
+});
+async function tvTry(what) {
+  tvSay('none', what === 'status' ? 'Asking the TV…' : `Turning the TV ${what}…`);
+  const r = await tv.tvTry(what);
+  if (r && r.ok) tvSay('good', what === 'status' ? (r.status === 'on' ? 'Connected: the TV is on.' : r.status === 'standby' ? 'Connected: the TV is in standby.' : `Connected (the TV says "${r.status}").`) : `The TV was asked to turn ${what}.`);
+  else tvSay('none', TV_SAYS[r && r.error] || TV_SAYS.failed);
+}
+$('tv-check').addEventListener('click', () => tvTry('status'));
+$('tv-on').addEventListener('click', () => tvTry('on'));
+$('tv-off').addEventListener('click', () => tvTry('off'));
+$('tv-start').addEventListener('click', async () => renderTvPower((await tv.tvSet('onAtStart', !$('tv-start').classList.contains('on'))).state));
+$('tv-quit').addEventListener('click', async () => renderTvPower((await tv.tvSet('offAtQuit', !$('tv-quit').classList.contains('on'))).state));
+// The wake helper (tvwake.js): its switch shows whether it's installed, and running.
+const WAKE_WHY = { 'no-python': 'It needs Python 3, which this system doesn\'t have.', 'no-systemd': 'It needs systemd\'s user services, which this system doesn\'t have.', 'no-tv': 'Type the TV\'s address and key first.' };
+function renderTvWake(w) {
+  if (!w) return;
+  const b = $('tv-wake');
+  b.classList.toggle('on', w.installed);
+  if (!w.canInstall && !w.installed) b.disabled = true;
+  const note = $('tv-wake-note');
+  note.dataset.base = note.dataset.base || note.textContent;
+  note.textContent = note.dataset.base + (w.installed ? (w.running ? ' It\'s running now.' : ' It\'s installed, but not running: switch it off and on again, or check the log.') : !w.canInstall ? ` ${WAKE_WHY[w.why] || ''}` : '');
+}
+$('tv-wake').addEventListener('click', async () => {
+  const b = $('tv-wake');
+  if (b.disabled) return;
+  const r = await tv.tvWakeSet(!b.classList.contains('on'));
+  if (!r) return;
+  renderTvWake(r.state);
+  if (r.error) toast(WAKE_WHY[r.error] || `The helper couldn't be ${b.classList.contains('on') ? 'removed' : 'installed'}. The log says why.`, 6000);
+  else toast(r.state.installed ? 'The helper is installed: any controller button wakes the TV now.' : 'The helper is removed.', 4000);
+});
+
+// The TV Off tile: Add to Steam's way (Steam closes for a moment if it's open; not in Game Mode).
+$('tv-steam').addEventListener('click', async () => {
+  const btn = $('tv-steam');
+  let r = await tv.steamAdd('tv');
+  if (r && r.error === 'running') {
+    if ((r.state || {}).gameMode) { toast('Steam can\'t close in Game Mode (it\'s the whole screen). Switch to Desktop Mode and press this again there.', 6000); return; }
+    const ok = await askSure({ eyebrow: 'Add to Steam', title: 'Close Steam for a moment?', yes: 'Yes, close it', no: 'No, not now', fine: 'Steam only takes new games while it\'s closed. It starts again by itself straight after, with TV Off in your library. A game you\'re playing in Steam would close too.' });
+    if (!ok) { btn.focus(); return; }
+    tvSay('none', 'Closing Steam…');
+    r = await tv.steamRestartAdd('tv');
+    btn.focus();
+  }
+  if (!r) return;
+  renderSteam(r.state);
+  if (r.state && r.state.tvAdded) btn.textContent = 'Put the pictures on TV Off again';
+  if (r.ok) toast(r.added ? (r.restarted ? 'TV Off added. Steam is starting again.' : 'TV Off added, with its pictures.') : 'The pictures are on it. Steam shows them after it restarts.', 5000);
+  else toast({ 'still-running': 'Steam didn\'t close, so nothing was changed.', 'game-mode': 'Steam can\'t close in Game Mode. Switch to Desktop Mode and press this again there.', 'no-steam': 'Steam isn\'t installed on this computer.', 'no-appimage': 'Only the AppImage can be added to Steam.', unreadable: 'Steam\'s list of non-Steam games couldn\'t be read, so it\'s been left alone.' }[r.error] || 'That didn\'t work. The log says why.', 6000);
+});
+
 $('up-go').addEventListener('click', async () => {
   const st = await tv.updateState();
   if (!st || ['checking', 'downloading'].includes(st.status)) return;

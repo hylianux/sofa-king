@@ -19,6 +19,8 @@ const firewall = require('./firewall');
 const gamescope = require('./gamescope');
 const apps = require('./apps');
 const steam = require('./steam');
+const { createTvPower, tvBase } = require('./tvpower');
+const { createTvWake } = require('./tvwake');
 const { watchMedia } = require('./medialog');
 const { createJellyfin } = require('./jellyfin');
 const { createWatchmode } = require('./watchmode');
@@ -98,7 +100,7 @@ const log = createLogger({
         CONFIG.plex && CONFIG.plex.accountToken, ...((CONFIG.plex && CONFIG.plex.servers) || []).map((s) => s.token),
         ...((CONFIG.music && CONFIG.music.servers) || []).map((s) => s.token), CONFIG.music && CONFIG.music.lastfmKey,
         CONFIG.music && CONFIG.music.lastfm && CONFIG.music.lastfm.secret, CONFIG.music && CONFIG.music.lastfm && CONFIG.music.lastfm.session,
-        CONFIG.music && CONFIG.music.lbScrobble && CONFIG.music.lbScrobble.token, CONFIG.parental && CONFIG.parental.hash].filter(Boolean);
+        CONFIG.music && CONFIG.music.lbScrobble && CONFIG.music.lbScrobble.token, CONFIG.parental && CONFIG.parental.hash, CONFIG.tv && CONFIG.tv.psk].filter(Boolean);
     } catch {
       return []; // too early: settings not read yet
     }
@@ -245,6 +247,7 @@ function loadConfig() {
     // automatic (as for 1080p on bigger screens, as they are on smaller ones), else { w, h }.
     drawSize: cleanDrawSize(merged.drawSize),
     saver: cleanSaver(merged.saver), // the screen saver (Settings → Interface → Screen; ui/saver.js)
+    tv: cleanTv(merged.tv), // your Sony TV, on and off over the network (Settings → Setup → Steam; tvpower.js)
     party: cleanPartySettings(merged.party), // a party's rules (party.js): songs per guest, OK first, no explicit, karaoke
     parental: cleanParental(merged.parental), // parental controls (parental.js): on, level, the PIN's hash
     kbConfirm: merged.kbConfirm !== false, // "are you sure?" before sending or cancelling typing (on by default)
@@ -742,6 +745,16 @@ function cleanTrailers(m) {
     pageSound: bool(t.pageSound, page ? page.sound : true),
   };
 }
+// Your TV (Sony's IP control): its address, the Pre-Shared Key set on the TV, and whether the app
+// turns it on when it starts and off when you quit it.
+function cleanTv(v) {
+  const t = v && typeof v === 'object' ? v : {};
+  return {
+    host: tvBase(t.host) ? String(t.host).trim().slice(0, 200) : '',
+    psk: typeof t.psk === 'string' ? t.psk.slice(0, 100) : '',
+    onAtStart: t.onAtStart === true, offAtQuit: t.offAtQuit === true,
+  };
+}
 // The screen saver: on (to start) after 10 minutes with nothing pressed.
 const SAVER_MINUTES = [2, 5, 10, 15, 30, 60];
 function cleanSaver(v) {
@@ -1110,6 +1123,7 @@ function showOverlay() {
       }
       : null,
     services: publicServices(),
+    tvReady: tvReady(),
   });
   overlay.webContents.focus();
 }
@@ -1536,7 +1550,18 @@ ipcMain.on('pad-hold', (event, action, down) => {
   if (keyboardOpen && service && event.sender === service.webContents) overlay.webContents.send('kb:hold', String(action), Boolean(down));
 });
 
+// The TV was turned off from the menu: the next press (any button) turns it back on, and does
+// nothing else (you can't see what it would do).
+let tvOffByUs = 0;
 ipcMain.on('pad', (event, action) => {
+  if (tvOffByUs) {
+    const at = tvOffByUs;
+    tvOffByUs = 0;
+    if (Date.now() - at > 1000 && tvReady()) { // (a press straight after is the same press letting go)
+      tvPower.on(CONFIG.tv).catch((err) => log.warn(`[tv] couldn't turn the TV back on: ${err.code || err.message}`));
+      return;
+    }
+  }
   if (action === 'menu') {
     if (keyboardOpen) return overlay.webContents.send('kb:pad', 'menu');
     if (homeTyping && !overlayOpen && event.sender === home?.webContents) return home.webContents.send('typing:done');
@@ -2684,13 +2709,27 @@ ipcMain.on('ui:action', (event, name, arg) => {
       // B where it has nothing to do on Home (nothing to step back to): open the menu.
       else if (fromHome(event) && !service && !overlayOpen && !externalApp) showOverlay();
       break;
+    // Turn TV off (the menu, above Quit): no question; the menu closes, and the next controller
+    // press turns the TV back on (see 'pad').
+    case 'tv-off':
+      if (!fromOverlay(event) || !tvReady()) break;
+      lastPlace = 'menu';
+      if (homeOverService) returnToService();
+      hideOverlay(true);
+      tvPower.off(CONFIG.tv).then(() => { tvOffByUs = Date.now(); }, (err) => log.warn(`[tv] couldn't turn the TV off: ${err.code || err.message}`));
+      break;
     case 'quit': // ask first: this closes everything, not just the site you're on
       if (fromOverlay(event)) { quitAsking = true; overlay.webContents.send('overlay:confirm-quit', true); }
       break;
     case 'quit-cancel':
       if (fromOverlay(event)) { quitAsking = false; overlay.webContents.send('overlay:confirm-quit', false); }
       break;
-    case 'quit-confirmed': if (fromOverlay(event) && quitAsking) app.quit(); break;
+    case 'quit-confirmed':
+      if (!fromOverlay(event) || !quitAsking) break;
+      // (Turn the TV off on the way out, if you asked for that; never wait long for it.)
+      if (CONFIG.tv.offAtQuit && tvReady()) Promise.race([tvPower.off(CONFIG.tv).catch((err) => log.warn(`[tv] couldn't turn the TV off: ${err.code || err.message}`)), new Promise((r) => setTimeout(r, 2500))]).then(() => app.quit());
+      else app.quit();
+      break;
   }
 });
 
@@ -5706,21 +5745,58 @@ function runSteam(args) {
   });
   child.unref();
 }
-function steamAdd() {
+function steamAdd(which = 'app') {
   try {
-    const r = steam.add({ exe: process.env.APPIMAGE });
-    log.info(`[steam] add to Steam: ${r.ok ? `added ${r.added}, updated ${r.updated}, pictures ${r.pictures}${r.waiting ? `, ${r.waiting} waiting for Steam to close` : ''}` : r.error}`);
+    const r = steam.add({ exe: process.env.APPIMAGE, tiles: which === 'tv' ? ['tvOff'] : ['app'] });
+    log.info(`[steam] add ${which === 'tv' ? 'TV Off' : 'SOFA King'} to Steam: ${r.ok ? `added ${r.added}, updated ${r.updated}, pictures ${r.pictures}${r.waiting ? `, ${r.waiting} waiting for Steam to close` : ''}` : r.error}`);
     return r;
   } catch (err) {
     log.warn(`[steam] add to Steam failed: ${err.message}`);
     return { error: 'failed', detail: err.message };
   }
 }
+// ---- Settings → Setup → Steam → Your TV (tvpower.js)
+const tvState = () => ({ host: CONFIG.tv.host, hasKey: Boolean(CONFIG.tv.psk), onAtStart: CONFIG.tv.onAtStart, offAtQuit: CONFIG.tv.offAtQuit, ready: tvReady() });
+function saveTv(patch) {
+  CONFIG.tv = cleanTv({ ...CONFIG.tv, ...patch });
+  saveUserConfig({ tv: CONFIG.tv });
+  try { tvWake.writeSettings(CONFIG.tv); } catch (err) { log.warn(`[tv-wake] couldn't pass the TV's settings to the helper: ${err.message}`); }
+  return tvState();
+}
+ipcMain.handle('tv:wake-state', (event) => (fromHome(event) ? tvWake.state() : null));
+ipcMain.handle('tv:wake-set', (event, on) => {
+  if (!fromHome(event)) return null;
+  try {
+    const r = on ? (tvReady() ? tvWake.install(CONFIG.tv) : { error: 'no-tv' }) : tvWake.remove();
+    return { ...r, state: tvWake.state() };
+  } catch (err) {
+    log.warn(`[tv-wake] ${on ? 'install' : 'remove'} failed: ${err.message}`);
+    return { error: 'failed', detail: err.message, state: tvWake.state() };
+  }
+});
+ipcMain.handle('tv:state', (event) => (fromHome(event) ? tvState() : null));
+ipcMain.handle('tv:set', (event, key, value) => {
+  if (!fromHome(event)) return null;
+  if (key === 'host') { if (String(value || '').trim() && !tvBase(value)) return { error: 'bad-address', state: tvState() }; return { state: saveTv({ host: String(value || '').trim() }) }; }
+  if (key === 'psk') return { state: saveTv({ psk: String(value || '').trim() }) };
+  if (key === 'onAtStart' || key === 'offAtQuit') return { state: saveTv({ [key]: Boolean(value) }) };
+  return { state: tvState() };
+});
+// Try it (Settings): 'status', 'on' or 'off'.
+ipcMain.handle('tv:try', async (event, what) => {
+  if (!fromHome(event)) return null;
+  if (!tvReady()) return { error: CONFIG.tv.host ? 'no-key' : 'no-address' };
+  try {
+    if (what === 'status') return { ok: true, status: await tvPower.status(CONFIG.tv) };
+    await tvPower.setPower(CONFIG.tv, what === 'on');
+    return { ok: true };
+  } catch (err) { return { error: err.code || 'failed' }; }
+});
 ipcMain.handle('steam:state', (event) => (fromHome(event) ? steamState() : null));
-ipcMain.handle('steam:add', (event) => (fromHome(event) ? { ...steamAdd(), state: steamState() } : null));
+ipcMain.handle('steam:add', (event, which) => (fromHome(event) ? { ...steamAdd(which), state: steamState() } : null));
 // Close Steam, add SOFA King, start Steam again (not in Game Mode: Steam is the whole screen there,
 // and closing it ends the session, this app included).
-ipcMain.handle('steam:restart-add', async (event) => {
+ipcMain.handle('steam:restart-add', async (event, which) => {
   if (!fromHome(event)) return null;
   if (gamescope.inGameMode()) return { error: 'game-mode', state: steamState() };
   log.info('[steam] closing Steam to add SOFA King');
@@ -5728,7 +5804,7 @@ ipcMain.handle('steam:restart-add', async (event) => {
   for (let i = 0; i < 120 && steam.steamRunning(); i++) await new Promise((r) => setTimeout(r, 500));
   if (steam.steamRunning()) return { error: 'still-running', state: steamState() };
   await new Promise((r) => setTimeout(r, 1500)); // (Steam writes its files on the way out)
-  const r = steamAdd();
+  const r = steamAdd(which);
   runSteam([]);
   return { ...r, restarted: true, state: steamState() };
 });
@@ -6271,8 +6347,27 @@ ipcMain.handle('update:restart', (event) => {
   return { ok: true };
 });
 
+// TV Off (the tile Add to Steam makes runs the app with --tv-off; --tv-on too, for scripts): send the TV
+// its command and close again, without opening the app's window. (A SOFA King already running is
+// left alone: this is a separate, short-lived copy.)
+const TV_COMMAND = process.argv.includes('--tv-on') ? 'on' : process.argv.includes('--tv-off') ? 'off' : null;
+const tvPower = createTvPower({ log });
+// The helper that wakes the TV on a button press even with SOFA King closed (tvwake.js, tv-wake.py).
+const tvWake = createTvWake({ appDir: __dirname, configDir: app.getPath('userData'), env: apps.cleanEnv(), log });
+const tvReady = () => Boolean(CONFIG && CONFIG.tv && CONFIG.tv.host && CONFIG.tv.psk);
+async function tvCommandAndQuit(which) {
+  try {
+    if (!tvReady()) log.warn(`[tv] TV ${which}: no TV set up yet (Settings → Setup → Steam → Your TV)`);
+    else await tvPower.setPower(CONFIG.tv, which === 'on');
+  } catch (err) {
+    log.warn(`[tv] TV ${which} failed: ${err.code || err.message}`);
+  }
+  app.exit(0);
+}
+
 app.whenReady().then(async () => {
   CONFIG = loadConfig();
+  if (TV_COMMAND) return tvCommandAndQuit(TV_COMMAND);
   // Paths set by hand in Settings → Setup → Apps. (Only once the settings are read: done any earlier, it
   // saw the defaults, so a path you'd set was forgotten every time the app restarted.)
   for (const [id, p] of Object.entries(CONFIG.appPaths || {})) if (p) apps.setCustomPath(id, p);
@@ -6317,6 +6412,8 @@ app.whenReady().then(async () => {
   setupServiceSession();
   protocol.handle('jfimg', (request) => serverImage(request.url));
   createWindow();
+  try { tvWake.refresh(); } catch (err) { log.warn(`[tv-wake] couldn't update the helper: ${err.message}`); }
+  if (CONFIG.tv.onAtStart && tvReady()) tvPower.on(CONFIG.tv).catch((err) => log.warn(`[tv] couldn't turn the TV on: ${err.code || err.message}`));
   // Live TV: last known channels straight away, then fresh ones (and every few hours).
   loadLiveHealth();
   loadLiveQuality();

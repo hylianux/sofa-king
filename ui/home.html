@@ -722,6 +722,40 @@
       </div>
       <p class="fine">Adds SOFA King to your Steam library as a non-Steam game, with its pictures: the library tile, the wide tile, the banner, the logo and the icon. Already there (added by hand, say)? It gets the pictures, and is pointed at this copy of the app. Steam only takes new games while it's closed, so if it's open you'll be asked whether it can close for a moment; it starts again by itself. Your other games aren't touched (the old list is kept beside it, as a backup).</p>
 
+      <h3 class="part-title" id="tv-title">Your TV: on and off from Steam</h3>
+      <p class="fine">A computer can't switch a TV on and off through the HDMI cable the way a games console or a Shield does, but Sony Bravia TVs (Android TV and Google TV) can be switched over your home network. Set it up once on the TV:</p>
+      <ol class="fine steps" id="tv-steps">
+        <li>On the TV: <b>Settings → Network &amp; Internet → Home network → IP control</b> (older Android TVs: Settings → Network → Home network setup → IP control).</li>
+        <li><b>Authentication:</b> choose <i>Normal and Pre-Shared Key</i>.</li>
+        <li><b>Pre-Shared Key:</b> make up a key (a few numbers is fine) and type the same one in the box below.</li>
+        <li>Turn on <b>Remote start</b> (Settings → Network &amp; Internet → Remote start), so the TV can be turned on from standby. It uses a little more power while the TV is off.</li>
+        <li>The TV's address is under Settings → Network &amp; Internet → your network (an IP like 192.168.1.40). Your router can keep it from changing: look for "address reservation" or "static lease".</li>
+      </ol>
+      <div class="tv-fields">
+        <button class="pill field-box" data-nav id="tv-host"><span class="fb-label">TV's address</span><span class="fb-value" id="tv-host-value">Not set</span></button>
+        <button class="pill field-box secret" data-nav id="tv-key"><span class="fb-label">Pre-Shared Key</span><span class="fb-value" id="tv-key-value">Not set</span></button>
+      </div>
+      <div class="status" id="tv-status"></div>
+      <div class="actions">
+        <button class="pill" data-nav id="tv-check">Check</button>
+        <button class="pill" data-nav id="tv-on">Turn on</button>
+        <button class="pill" data-nav id="tv-off">Turn off</button>
+      </div>
+      <button class="pill toggle" data-nav id="tv-start">
+        <span>Turn the TV on when SOFA King starts</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <button class="pill toggle" data-nav id="tv-quit">
+        <span>Turn the TV off when you quit SOFA King</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <button class="pill toggle" data-nav id="tv-wake">
+        <span>Wake the TV with any controller button, even with SOFA King closed</span><span class="switch" aria-hidden="true"></span>
+      </button>
+      <p class="fine" id="tv-wake-note">A small helper that starts when you log in and runs in the background: when the TV is in standby and any button on any controller is pressed, the TV comes on. It works in Steam, in Game Mode, on the desktop, whether SOFA King is open or not. It's put in your home folder (no admin password, and it works on SteamOS, Bazzite and other systems that can't be changed), and switching this off removes it again.</p>
+      <div class="actions">
+        <button class="pill" data-nav id="tv-steam">Add TV Off to Steam</button>
+      </div>
+      <p class="fine">A TV Off tile in your Steam library, with its own picture, that works anywhere in Steam, Game Mode and Big Picture included: start it like a game and the TV switches off, then it closes straight away (SOFA King doesn't open). There's no TV On tile, since you couldn't see it to pick it: the switch above, or turning the TV on when SOFA King starts, does that. It uses the address and key saved here.</p>
+
       <h2 class="section-title" data-group="Channel sources">Live TV</h2>
       <p class="lede">Channels come from IPTV channel lists (like FastChannels) and from Live TV on your Jellyfin servers. A channel that's in several places shows once, and plays from the first place on this list that has it (the next one if that doesn't work).</p>
       <div class="live-sources" id="live-sources"></div>
