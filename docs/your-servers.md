@@ -30,7 +30,7 @@ SOFA King also keeps a list of which films and shows each server has (their TMDB
 
 Your servers show up all over the app:
 
-- **Jump back in** and **Up next** on Home.
+- **Jump back in**, **New films on your servers** and **New series on your servers** on Home, and **Up next** if you switch it on (Settings → Interface → Screen).
 - **Video Library**, with every movie and show on your server, A to Z (and the **Music Library** for its music: see [Getting started](getting-started.md)).
 - On a title's page, a button for each server that has it, always first. Movies offer *Resume* or *Start over*; shows open their episodes. Titles are matched by their TMDB id, so your copy is found even when its name on the server differs from TMDB's ("Christmas Vacation" on the server, "National Lampoon's Christmas Vacation" on TMDB).
 

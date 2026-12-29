@@ -268,6 +268,7 @@ function loadConfig() {
     padFamily: ['xbox', 'playstation', 'nintendo', 'steam', 'generic'].includes(merged.padFamily) ? merged.padFamily : 'generic',
     padModel: PAD_NAMES.MODELS[merged.padModel] ? merged.padModel : null, // the exact controller, when known (padModel())
     tasteRows: merged.tasteRows !== false, // "… for you" rows on Home, from what you watch (taste.js)
+    upNext: merged.upNext === true, // the Up next row on Home (off unless you ask for it)
     hideWatched: merged.hideWatched === true, // a genre's list leaves out what you watched in the past month
     // The paid streaming services you have (Settings → Setup → Your services); null: not picked yet,
     // so all of them count. Free services always count.
@@ -594,6 +595,7 @@ const settingsState = () => ({
   motion: CONFIG.motion,
   trailers: CONFIG.trailers,
   tasteRows: CONFIG.tasteRows,
+  upNext: CONFIG.upNext,
   myServices: CONFIG.myServices, onlyMine: CONFIG.onlyMine, searchMine: CONFIG.searchMine, selectDoes: CONFIG.selectDoes,
   drawSize: CONFIG.drawSize,
   // (SOFA_SAVER_MS / SOFA_SAVER_SLIDE_MS: tests only, to wait seconds instead of minutes)
@@ -2196,12 +2198,12 @@ async function attachShows(server, cards) {
   return cards;
 }
 
-// "Jump back in" and "Up next", across every server, most recently watched first.
+// "Jump back in" and (when it's switched on) "Up next", across every server, most recently watched first.
 async function jellyfinRows() {
   const servers = mediaServers();
   const triedP = triedCards().catch(() => []);
   const got = await Promise.all(servers.map(async (s) => {
-    const [resume, next] = await Promise.all([be(s).resumeItems(s).catch(() => []), be(s).nextUpItems(s).catch(() => [])]);
+    const [resume, next] = await Promise.all([be(s).resumeItems(s).catch(() => []), CONFIG.upNext ? be(s).nextUpItems(s).catch(() => []) : []]);
     await enrichEpisodes(s, [...resume, ...next], { plots: false }).catch(() => {});
     return { s, resume: await attachShows(s, resume.map((it) => jfCard(s, it))), next: await attachShows(s, next.map((it) => jfCard(s, it))) };
   }));
@@ -2220,6 +2222,29 @@ async function jellyfinRows() {
   if (jump.length) rows.push({ title: 'Jump back in', items: jump, more: false });
   if (next.length) rows.push({ title: 'Up next', items: next, more: false });
   return rows;
+}
+
+// "New films" and "New series" on Home: what was added to your servers last, newest first, across
+// all of them. A title on more than one server shows once (the copy added last).
+const NEW_PAGE = 60;
+const NEW_MAX = 1200; // (as far back as More goes)
+async function newOnServers(type, limit) {
+  const lists = await Promise.all(mediaServers().map(async (s) => {
+    const items = await be(s).newest(s, { type, limit }).catch((err) => { log.debug('[new]', s.name, type, err.message); return []; });
+    return items.map((it) => ({ card: jfCard(s, it), added: Date.parse(it.added || '') || 0 }));
+  }));
+  const seen = new Set();
+  return lists.flat().sort((a, b) => b.added - a.added).map((x) => x.card).filter((c) => {
+    const key = c.item.tmdbId ? `tmdb:${c.item.tmdbId}` : `${c.title.toLowerCase()}:${c.item.year || ''}`;
+    return !seen.has(key) && seen.add(key);
+  });
+}
+async function newRows() {
+  const rows = await Promise.all([['movie', 'New films on your servers'], ['tv', 'New series on your servers']].map(async ([type, title]) => {
+    const items = await newOnServers(type, 25);
+    return { title, spec: { source: 'jf-new', type }, items: items.slice(0, 24), more: items.length > 24 };
+  }));
+  return rows.filter((r) => r.items.length);
 }
 
 // "… for you": the kinds of things you watch most (see taste.js), each a genre's list without
@@ -2259,6 +2284,13 @@ ipcMain.handle('ui:set-taste-rows', (event, on) => {
   CONFIG.tasteRows = on === true;
   saveUserConfig({ tasteRows: CONFIG.tasteRows });
   tasteCache = { at: 0, rows: [] };
+  return settingsState();
+});
+
+ipcMain.handle('ui:set-up-next', (event, on) => {
+  if (!fromHome(event)) return null;
+  CONFIG.upNext = on === true;
+  saveUserConfig({ upNext: CONFIG.upNext });
   return settingsState();
 });
 
@@ -2340,7 +2372,11 @@ ipcMain.handle('ui:set-only-mine', (event, on) => {
 
 ipcMain.handle('browse:home', async (event) => {
   if (!fromHome(event)) return { error: 'failed' };
-  const jfRows = await jellyfinRows().catch(() => []);
+  const own = await Promise.all([
+    jellyfinRows().catch(() => []),
+    newRows().catch((err) => { log.debug('[new] rows:', err.message); return []; }),
+  ]);
+  const jfRows = own.flat(); // your servers' rows come before everything else
   if (!CONFIG.tmdbKey) return { ok: await parental.filter({ rows: jfRows, tmdbError: 'no-key' }) };
   try {
     const [forYou, tRows, tmdbRows] = await Promise.all([
@@ -2369,6 +2405,11 @@ ipcMain.handle('browse:page', async (event, spec, n) => {
         letter: typeof spec.letter === 'string' ? spec.letter : null,
       });
       return { ok: await parental.filter({ items: r.items.map((it) => jfCard(server, it)), more: r.more }) };
+    }
+    if (spec.source === 'jf-new') {
+      const want = page * NEW_PAGE;
+      const items = want > NEW_MAX ? [] : await newOnServers(spec.type === 'tv' ? 'tv' : 'movie', want + 1);
+      return { ok: await parental.filter({ items: items.slice(want - NEW_PAGE, want), more: items.length > want && want < NEW_MAX }) };
     }
     return { ok: await parental.filter(await tmdb.page(spec, page, spec.source === 'inspired' ? await seeds() : [])) };
   } catch (err) {

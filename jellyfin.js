@@ -387,6 +387,15 @@ function createJellyfin({ deviceId, version, log = { debug() {}, info() {} }, in
     return ((r && r.Items) || []).map(playable);
   }
 
+  // The newest films or series on the server, newest first (each with when it was added).
+  async function newest(server, { type, limit = 24 }) {
+    const r = await itemsQuery(server, {
+      recursive: 'true', includeItemTypes: type === 'tv' ? 'Series' : 'Movie',
+      sortBy: 'DateCreated', sortOrder: 'Descending', limit: String(limit), fields: `${ROW_FIELDS},DateCreated`,
+    });
+    return ((r && r.Items) || []).map((it) => ({ ...playable(it), added: it.DateCreated || null }));
+  }
+
   // What you've watched lately, as TMDB ids: seeds for "Inspired by what you've watched".
   // Films watched since a moment (ms), with when: [{ kind: 'movie', id (TMDB), at (ms) }].
   // ("Jump back in" keeps a title you tried until you've watched it since.)
@@ -884,7 +893,7 @@ function createJellyfin({ deviceId, version, log = { debug() {}, info() {} }, in
     musicAlbums, musicAlbum, musicRecent, musicRandom, musicSongs, musicFind, musicLyrics, musicLibrary,
     normalize, publicInfo, discover, quickConnectStart, quickConnectCheck, quickConnectFinish, signIn, find, hasTmdb,
     showInDesktop, webSignInScript, webUrl, getItem, seasons, episodes, nextUp, playbackInfo, report, extras, seriesExtras,
-    allEpisodes, streamUrl, segments, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, libraries, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,
+    allEpisodes, streamUrl, segments, resumeItems, nextUpItems, newest, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, libraries, seriesTmdbId, liveChannels, livePrograms, openLive, closeLive,
   };
 }
 

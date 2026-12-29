@@ -181,7 +181,8 @@ const cardKey = (item) => (item.kind === 'jf' ? `jf:${item.serverId}:${item.item
 const ARROW_RIGHT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
 const ARROW_BACK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>';
 
-// Rows of things to watch: Jump back in and Up next from Jellyfin, then suggestions from TMDB.
+// Rows of things to watch: your servers' (Jump back in, Up next if it's on, new films and series),
+// then suggestions from TMDB.
 // Each row ends in a card with "More" (the whole list, as a big grid) and "Back to the start".
 let rowsSeq = 0;
 // While Home loads: placeholder rows (and a placeholder big panel), shaped by the layout like real
@@ -191,7 +192,7 @@ function showSkeleton() {
   const rows = $('rows');
   if (rows.querySelector('.card') || rows.querySelector('.skeleton')) return;
   const line = (w) => el('span', { class: 'skeleton-line', style: { width: w } });
-  const titles = ['Jump back in', 'Up next', 'Trending', 'Popular'];
+  const titles = ['Jump back in', 'New films', 'Trending', 'Popular'];
   rows.replaceChildren(...titles.slice(0, 3).map((t, r) => {
     const cards = el('div', { class: 'row-cards' });
     for (let i = 0; i < 10; i++) {
@@ -261,8 +262,10 @@ async function loadRows() {
   skeletonFocus = null;
   if (focused) {
     // Keep your place after a refresh (e.g. back from mpv).
-    const same = focusKey && rows.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
+    // (The same row first: a new film you're partway through is in two of them.)
     const sameRow = focusRow && [...rows.querySelectorAll('.row:not(.ghost)')].find((r) => r.dataset.title === focusRow);
+    const find = (box) => box && focusKey && box.querySelector(`[data-key="${CSS.escape(focusKey)}"]`);
+    const same = find(sameRow) || find(rows);
     (same || (sameRow && sameRow.querySelector('[data-nav]')) || $('open-search')).focus();
   }
 }
@@ -1261,7 +1264,11 @@ function resultCard(item) {
   if (item.image) {
     const src = item.kind === 'jf' ? item.image : `${IMG}${item.kind === 'person' ? 'w185' : 'w342'}${item.image}`;
     const img = el('img', { alt: '', loading: 'lazy', src });
-    img.addEventListener('error', () => img.remove());
+    // (No wide picture? The poster again; no poster either, just the name.)
+    img.addEventListener('error', () => {
+      const poster0 = card.dataset.posterSrc;
+      if (poster0 && img.src !== poster0) img.src = poster0; else img.remove();
+    });
     poster.append(img);
   }
   if (item.kind === 'jf') {
@@ -4549,7 +4556,7 @@ const WIZARD = [
     extra: 'Optional, further down: a free Watchmode key fills in Tubi, Pluto TV and other free services TMDB often misses.' },
   { tab: 'setup', group: 'Your services', title: 'Your streaming services', why: 'Which services do you pay for and sign in to? Genre lists then show only what you can actually watch. Free services like Tubi and Pluto TV always count.',
     how: ['Switch off each service you don\'t have; leave on the ones you do.', 'You can still see everything: a genre\'s list has <b>Only what\'s on your services</b> at the top to switch it off.'] },
-  { tab: 'setup', group: 'Home servers', title: 'Your servers', why: 'Films, shows or music on a server of your own? Add it, and what you have shows on Home (Jump back in, Up next, the Library) and plays in mpv.',
+  { tab: 'setup', group: 'Home servers', title: 'Your servers', why: 'Films, shows or music on a server of your own? Add it, and what you have shows on Home (Jump back in, new films and series, the Library) and plays in mpv.',
     how: ['<b>Jellyfin:</b> choose Add a server, then type its address (like http://mediaserver:8096), your Jellyfin user name and password. Your phone can type them: scan the code on the typing screen.', '<b>Plex:</b> choose Sign in to Plex, then on your phone go to plex.tv/link and enter the code shown. Your servers, and ones shared with you, are found by themselves.', '<b>Navidrome</b>, or another Subsonic music server: Add a server, then its address, user name and password.'],
     extra: 'No server? Choose Next.' },
   { tab: 'setup', group: 'TV stations', title: 'Live TV', why: 'Live channels come from channel lists (free ones like iptv-org) and from Live TV on your Jellyfin server. That\'s why this comes after your servers.',
@@ -4903,6 +4910,7 @@ function layoutRows() {
   for (const card of $('rows').querySelectorAll('.card')) {
     if (B().widePictures) widePicture(card); else if (!card.classList.contains('wide')) posterPicture(card);
   }
+  widenFronts();
   // Where each row sits among the others, for layouts that show it ("2 of 5", the rows around it).
   rows.forEach((r, i) => {
     r.dataset.pos = `${i + 1} of ${rows.length}`;
@@ -4963,6 +4971,12 @@ function fitRows() {
   if (!n || !rows.offsetParent) { style.textContent = ''; rows.style.height = ''; rows.style.flex = ''; return; }
   rows.style.height = ''; rows.style.flex = '';
   style.textContent = '';
+  // (A row with a single title has only the wide one: it's measured as a poster, then widened again.)
+  const lone = [...rows.querySelectorAll('.row:not(.ghost) .card.wide:only-child')];
+  for (const c of lone) c.classList.remove('wide');
+  try { fitCards(n, rows, style); } finally { for (const c of lone) c.classList.add('wide'); }
+}
+function fitCards(n, rows, style) {
   const avail = rows.clientHeight;
   const shown = [...rows.querySelectorAll('.row:not(.ghost)')].filter((r) => r.offsetParent && r.querySelector('.card:not(.skeleton)'));
   const card = shown[0] && shown[0].querySelector('.card:not(.wide)');
@@ -6202,10 +6216,30 @@ function unwiden(card) {
   posterPicture(card);
 }
 
+// The Netflix row (carousel): the title at the front of every row is always the wide one, whether
+// or not it's selected, so nothing changes shape as you arrive on a row.
+const frontsWide = () => Boolean(B().widenSelected && B().carousel);
+function widenFronts(selected = null) {
+  if (!frontsWide()) return;
+  const rows = [...$('rows').querySelectorAll('.row:not(.ghost)')];
+  const at = rows.findIndex((r) => r.classList.contains('active'));
+  rows.forEach((row, i) => {
+    const cards = [...row.querySelectorAll('.row-cards .card:not(.ghost):not(.beyond)')];
+    const front = cards.includes(selected) ? selected : cards.find((c) => c.classList.contains('wide')) || cards[0];
+    for (const c of cards) if (c !== front && c.classList.contains('wide')) unwiden(c);
+    if (!front) return;
+    widen(front);
+    // (The rows just above and below have theirs ready before you get there.)
+    const img = front.querySelector('.poster img');
+    if (img && Math.abs(i - Math.max(0, at)) <= 1) img.loading = 'eager';
+  });
+}
+
 $('rows').addEventListener('focusin', (e) => {
   if (!heroOn()) return;
   const card = e.target.closest('.card');
-  for (const c of $('rows').querySelectorAll('.card.wide')) if (c !== card) unwiden(c);
+  if (frontsWide()) widenFronts(card);
+  else for (const c of $('rows').querySelectorAll('.card.wide')) if (c !== card) unwiden(c);
   if (!card || !card.tvItem) return;
   if (card.closest('.row')) card.closest('.row').dataset.lastKey = card.dataset.key;
   if (!B().widenSelected) { showHero(card.tvItem, card.closest('.row') && card.closest('.row').dataset.title); return; }
@@ -6400,6 +6434,12 @@ async function renderMyServices(s) {
   $('my-note').hidden = Array.isArray(st.myServices);
 }
 renderMyServices();
+// The Up next row on Home (Settings → Interface → Screen), off to start.
+tv.settings().then((s) => { if (s) $('s-up-next').classList.toggle('on', s.upNext === true); });
+$('s-up-next').addEventListener('click', async () => {
+  const s = await tv.setUpNext(!$('s-up-next').classList.contains('on'));
+  if (s) { $('s-up-next').classList.toggle('on', s.upNext); loadRows(); }
+});
 $('s-taste').addEventListener('click', async () => {
   const s = await tv.setTasteRows(!$('s-taste').classList.contains('on'));
   if (s) { $('s-taste').classList.toggle('on', s.tasteRows); loadRows(); }

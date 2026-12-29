@@ -278,7 +278,7 @@ And `var(--font-display)` / `var(--font-text)` for the fonts.
 | `trailerInCard` | `false` | With `widenSelected`: a title's trailer (Settings → Interface → Screen → Trailers on Home) plays inside the selected, wide card, as Netflix does, instead of in the big picture at the top. |
 | `fillScreen` | `false` | For rows your CSS wraps into a grid: as many whole lines as fit on screen, filled exactly, with More as the last tile. If only one line of the usual size fits, the tiles shrink so there are two. |
 | `maxTitles` | `0` | Show at most this many titles in each row, with More right after them (Grid uses `9`, so More is the tenth tile). Titles left out get `.beyond`. `0` shows every title. |
-| `carousel` | `false` | Loop each row like a tape: the selected title stays at the left, and moving right slides the next one in; after the last title comes the first again. |
+| `carousel` | `false` | Loop each row like a tape: the selected title stays at the left, and moving right slides the next one in; after the last title comes the first again. With `widenSelected`, the title at the front of every row is always the wide one, selected or not. |
 | `moreAt` | `"end"` | Where each row's More goes: `"end"` (a tile after the last title) or `"title"` (a small button at the right of the row's name: Up from the row's titles reaches it, Down goes back). |
 
 Every layout gets the "▲ / ▼ more rows" hints at the edges of the rows, and placeholder rows while Home loads. Both use the same pieces as real rows, so your CSS shapes them too.

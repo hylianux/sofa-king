@@ -24,7 +24,8 @@ body.layout-netflix .row-cards { position: relative; scroll-behavior: auto; }
 body.layout-netflix .row-cards .card,
 body.layout-netflix .row-end { width: 10rem; }
 
-/* widenSelected: the selected card is .wide, and shows the wide picture */
+/* The card at the front of every row is .wide (widenSelected with carousel), selected or not, and
+   shows the wide picture */
 body.layout-netflix .row-cards .card.wide { width: 19.2rem; }
 
 body.layout-netflix .row-cards .card.wide .poster { aspect-ratio: 16 / 9; }

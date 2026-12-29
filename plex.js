@@ -250,6 +250,15 @@ function createPlex({ clientId, version, log = { debug() {} }, onAnswer = () => 
   async function nextUpItems(server, limit = 24) {
     return (await onDeck(server, limit)).filter((it) => !it.viewOffset && it.type === 'episode').slice(0, limit).map(playable);
   }
+  // The newest films or series on the server, newest first (each with when it was added).
+  async function newest(server, { type, limit = 24 }) {
+    const lists = await Promise.all((await sections(server, type === 'tv' ? 'show' : 'movie')).map((d) => get(server, `/library/sections/${d.key}/all`, {
+      type: type === 'tv' ? '2' : '1', sort: 'addedAt:desc', includeGuids: '1',
+      'X-Plex-Container-Start': '0', 'X-Plex-Container-Size': String(limit),
+    }).then((r) => mc(r).Metadata || [], () => [])));
+    return lists.flat().sort((a, b) => (b.addedAt || 0) - (a.addedAt || 0)).slice(0, limit)
+      .map((it) => ({ ...playable(it), added: it.addedAt ? new Date(it.addedAt * 1000).toISOString() : null }));
+  }
   // (Seeds for "Inspired by what you've watched": the films and shows you're watching now.)
   // Films watched since a moment (ms), with when (Plex's lastViewedAt is in seconds).
   async function watchedMoviesSince(server, since, limit = 60) {
@@ -611,7 +620,7 @@ function createPlex({ clientId, version, log = { debug() {} }, onAnswer = () => 
 
   return {
     pinStart, pinCheck, account, servers, reconnect, find, hasTmdb, getItem, seasons, episodes, allEpisodes, nextUp, seriesTmdbId,
-    musicRandom, resumeItems, nextUpItems, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, libraries, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras, seriesExtras,
+    musicRandom, resumeItems, nextUpItems, newest, recentlyPlayedTmdb, watchedMoviesSince, watchedShowsSince, library, libraries, streamUrl, segments, playbackInfo, report, webUrl, imagePath, extras, seriesExtras,
     headers, musicAlbums, musicAlbum, musicRecent, musicSongs, musicFind, musicLibrary,
   };
 }

@@ -40,7 +40,8 @@ const BEHAVIOR = {
   rowScroll: 'nearest',    // a row coming into view: 'nearest' (just enough) or 'start' (to the top)
   rowsPerScreen: 0,        // size the cards so exactly this many whole rows fit on screen (0: as they are)
   carousel: false,         // the selected title stays at the front of its row, and the row slides
-                           //   past it, looping endlessly (the last title is followed by the first)
+                           //   past it, looping endlessly (the last title is followed by the first);
+                           //   with widenSelected, every row's front title is always the wide one
   moreAt: 'end',           // where a row's More button is: 'end' (its last stop) or 'title' (beside the
                            //   row's name: up from the row reaches it)
   maxTitles: 0,            // at most this many titles per row (0: all), More after them

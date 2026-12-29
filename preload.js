@@ -144,6 +144,7 @@ if (location.protocol === 'file:') {
     setMotion: (on) => ipcRenderer.invoke('ui:set-motion', Boolean(on)),
     setTrailers: (key, on) => ipcRenderer.invoke('ui:set-trailers', String(key), Boolean(on)),
     setTasteRows: (on) => ipcRenderer.invoke('ui:set-taste-rows', on === true),
+    setUpNext: (on) => ipcRenderer.invoke('ui:set-up-next', on === true),
     setMyServices: (ids) => ipcRenderer.invoke('ui:set-my-services', Array.isArray(ids) ? ids.map(String) : []),
     setOnlyMine: (on) => ipcRenderer.invoke('ui:set-only-mine', on === true),
     setSearchMine: (on) => ipcRenderer.invoke('ui:set-search-mine', on === true),
