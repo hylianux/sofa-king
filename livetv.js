@@ -493,4 +493,17 @@ function vibeOf(genre) {
 // Does this channel fit that genre? (Its name and category; Ambient also by what it shows, "Fireplace".)
 const fitsVibe = (genre, c) => { const re = vibeOf(genre); return Boolean(re && re.test(`${c.name || ''} | ${c.group || ''}`)); };
 
-module.exports = { VIBES, vibeOf, fitsVibe, providerOf, parseM3u, parseXmltv, xmltvTime, fetchText, resolveList, mergeChannels, tidyName, qualityFromName, qualityLabel };
+// A music video in the guide ("Metallica - Halo On Fire", as Tunarr names them): who and what, or null.
+function songOf(p) {
+  if (!p || p.sub || p.stop - p.start > 15 * 60000) return null;
+  const m = /^(\S.*?)\s+[-–—]\s+(\S.*)$/.exec(p.title || '');
+  return m ? { artist: m[1], song: m[2] } : null;
+}
+// A music video channel: most of its guide reads like that (a sports or news channel has the odd
+// title with a dash in it, never most of them).
+function playsVideos(c) {
+  const all = (c && c.programmes) || [];
+  return all.length >= 3 && all.filter(songOf).length >= all.length * 0.6;
+}
+
+module.exports = { songOf, playsVideos, VIBES, vibeOf, fitsVibe, providerOf, parseM3u, parseXmltv, xmltvTime, fetchText, resolveList, mergeChannels, tidyName, qualityFromName, qualityLabel };

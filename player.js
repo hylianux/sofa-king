@@ -211,7 +211,8 @@ function notePanel(raw, k) {
   const pad = 24;
   const w = Math.min(620, Math.max(textW, keysW) + pad * 2);
   const h = lines.reduce((s, l) => s + l.h, 0) + (keys.length ? ksz + (lines.length ? 14 : 0) : 0) + 32;
-  const x0 = 1280 - 48 - w + Math.round((1 - k) * 12);
+  // (On the right; `left`: on the left, as music channels name their videos.)
+  const x0 = n.left ? 48 - Math.round((1 - k) * 12) : 1280 - 48 - w + Math.round((1 - k) * 12);
   const y0 = 590 - h;
   const pill = !lines.length; // (just a button: "Y Skip the intro")
   const out = [panel(x0, y0, w, h, pill ? h / 2 : 20, k, 0x14)];
@@ -977,6 +978,8 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       if (cmd[0] === 'playlist-play-index' && Number(cmd[1]) === state.index) again = true;
       ipc.send(cmd);
     },
+    // (A question for mpv, a property's value say: its answer, or null.)
+    ask: (cmd) => ipc.ask(cmd),
     append,
     dropLast,
     get count() { return entries.length; },

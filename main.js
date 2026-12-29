@@ -3267,13 +3267,14 @@ const DEFAULT_PLAYBACK = {
   seek: { ...player.SEEK_DEFAULTS }, // how far each skip button goes, in seconds
   rewindOnResume: false, // after a pause, carry on from a second earlier
   appPad: true, // the app reads the controller in mpv (the menu, the hold buttons); off: mpv reads it itself
+  songCards: true, // live music video channels: the artist and song, as each video starts
   seasonExtras: true, // a show's extras play after their season's last episode (the whole show's after the last one)
 };
 
 function cleanPlayback(saved) {
   const p = { ...DEFAULT_PLAYBACK, stillWatching: { ...DEFAULT_PLAYBACK.stillWatching }, seek: { ...DEFAULT_PLAYBACK.seek } };
   if (!saved || typeof saved !== 'object') return p;
-  for (const k of ['autoplay', 'skipIntro', 'skipCredits', 'confirmStop', 'rewindOnResume', 'appPad', 'seasonExtras']) if (typeof saved[k] === 'boolean') p[k] = saved[k];
+  for (const k of ['autoplay', 'skipIntro', 'skipCredits', 'confirmStop', 'rewindOnResume', 'appPad', 'seasonExtras', 'songCards']) if (typeof saved[k] === 'boolean') p[k] = saved[k];
   for (const k of Object.keys(p.seek)) if (saved.seek && player.SEEK_STEPS.includes(saved.seek[k])) p.seek[k] = saved.seek[k];
   const sw = saved.stillWatching || {};
   if (['off', 'episodes', 'time'].includes(sw.mode)) p.stillWatching.mode = sw.mode;
@@ -6079,6 +6080,30 @@ function sayOnNow(sess, ctl, i) {
   ctl.say(lines.join('\n'), 5000);
 }
 
+// On a music video channel, the artist and song as each video starts, for 5 seconds. The guide says
+// when each one starts, but what's on screen runs behind it, by about as much as mpv has waiting to
+// play: so the card waits that long too (and a second more, to be past the last video).
+const SONG_CARD_MS = 5000;
+async function saySong(sess, ctl) {
+  const quiet = () => !CONFIG.playback.songCards || !sess.stall.armed || sess.stall.paused || sess.asking || sess.noteUntil > Date.now();
+  const i = sess.index;
+  const c = findChannel(sess.chans[i] && sess.chans[i].id) || sess.chans[i];
+  if (!c || quiet() || !livetv.playsVideos(c)) return;
+  const waiting = await ctl.ask(['get_property', 'demuxer-cache-duration']);
+  if (typeof waiting !== 'number' || quiet() || sess.index !== i) return;
+  const at = Date.now() - waiting * 1000 - 1000;
+  const on = c.programmes.find((p) => p.start <= at && p.stop > at);
+  if (!on) return;
+  const last = sess.song;
+  if (last && last.id === c.id && on.start <= last.start) return; // (said already)
+  sess.song = { id: c.id, start: on.start };
+  // (Just tuned in: the channel's own card has said what's on. Well into it: too late to say.)
+  const song = livetv.songOf(on);
+  if (!last || last.id !== c.id || !song || at - on.start > 30000) return;
+  log.debug(`[live] ${c.name}: song card, ${Math.round(waiting)} s behind the guide`);
+  ctl.say({ title: song.song, sub: song.artist, left: true }, SONG_CARD_MS);
+}
+
 async function playLive(ids, startId) {
   if (externalApp) throw Object.assign(new Error('busy'), { code: 'busy' });
   const how = await apps.locate('mpv');
@@ -6223,6 +6248,7 @@ async function playLive(ids, startId) {
     },
     onExit: (error) => {
       clearInterval(stallTimer);
+      clearInterval(songTimer);
       closeStreams(sess);
       if (liveSess === sess) liveSess = null;
       stepBack();
@@ -6230,6 +6256,7 @@ async function playLive(ids, startId) {
       home.webContents.send('live:played', { error, note: sess.gaveUp || '' });
     },
   });
+  const songTimer = setInterval(() => saySong(sess, ctl), 1000);
   // A frozen picture (the clock hasn't moved for a while, not paused): tune in to the channel again,
   // which starts it fresh from where it is now. A channel that keeps freezing is left alone.
   const stallTimer = setInterval(() => {

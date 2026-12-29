@@ -3041,6 +3041,7 @@ function renderPlayback(p) {
   playback = p;
   $('pb-autoplay').classList.toggle('on', p.autoplay);
   $('pb-extras').classList.toggle('on', p.seasonExtras);
+  $('pb-songs').classList.toggle('on', p.songCards);
   $('pb-intro').classList.toggle('on', p.skipIntro);
   $('pb-credits').classList.toggle('on', p.skipCredits);
   $('pb-stop').classList.toggle('on', p.confirmStop);
@@ -3063,6 +3064,7 @@ async function setPlayback(patch) {
 
 $('pb-autoplay').addEventListener('click', () => setPlayback({ autoplay: !playback.autoplay }));
 $('pb-extras').addEventListener('click', () => setPlayback({ seasonExtras: !playback.seasonExtras }));
+$('pb-songs').addEventListener('click', () => setPlayback({ songCards: !playback.songCards }));
 $('pb-intro').addEventListener('click', () => setPlayback({ skipIntro: !playback.skipIntro }));
 $('pb-credits').addEventListener('click', () => setPlayback({ skipCredits: !playback.skipCredits }));
 $('pb-stop').addEventListener('click', () => setPlayback({ confirmStop: !playback.confirmStop }));
@@ -3820,11 +3822,12 @@ function addLiveRows(list, rows) {
   let block = isBlock(list.lastElementChild);
   while (rows.length) {
     if (!block || block.childElementCount >= LIVE_BLOCK) {
-      block = el('div', { class: 'live-block' });
-      block.addEventListener('contentvisibilityautostatechange', (e) => { if (!e.skipped) showLogos(block); });
-      list.append(block);
+      // (`mine`: each block shows its own logos, however many are made in one go.)
+      const mine = block = el('div', { class: 'live-block' });
+      mine.addEventListener('contentvisibilityautostatechange', (e) => { if (!e.skipped) showLogos(mine); });
+      list.append(mine);
       // (The first blocks are on screen straight away.)
-      if (list.querySelectorAll(':scope > .live-block').length <= 2) requestAnimationFrame(() => showLogos(block));
+      if (list.querySelectorAll(':scope > .live-block').length <= 2) requestAnimationFrame(() => showLogos(mine));
     }
     block.append(...rows.splice(0, LIVE_BLOCK - block.childElementCount));
     if (block.dataset.seen) showLogos(block);

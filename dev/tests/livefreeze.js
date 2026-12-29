@@ -86,6 +86,8 @@ app.whenReady().then(async () => {
   session.defaultSession.protocol.handle('https', async () => new Response('', { status: 404 }));
   try {
     await wait(5000);
+    for (let i = 0; i < 120 && !(BaseWindow.getAllWindows()[0] && BaseWindow.getAllWindows()[0].contentView.children[0]); i++) await wait(500); // (a busy computer takes a while)
+    await wait(2000);
     const wc = BaseWindow.getAllWindows()[0].contentView.children[0].webContents;
     const js = (c) => wc.executeJavaScript(c);
     await js("show('home'); setView('live'); 0");
