@@ -121,6 +121,8 @@ const stopMpv = async () => { const m = ourMpv(); if (m) process.kill(m.pid, 'SI
 app.whenReady().then(async () => {
   try {
     await wait(5000);
+    for (let i = 0; i < 120 && !(BaseWindow.getAllWindows()[0] && BaseWindow.getAllWindows()[0].contentView.children[0]); i++) await wait(500); // (a busy computer takes a while)
+    await wait(2000);
     const wc = BaseWindow.getAllWindows()[0].contentView.children[0].webContents;
     const js = (c) => wc.executeJavaScript(c);
 

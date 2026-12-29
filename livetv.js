@@ -112,6 +112,7 @@ function parseXmltv(text, { now = Date.now(), hours = 14 } = {}) {
     const id = unescapeXml(a.channel);
     (programmes[id] = programmes[id] || []).push({
       start, stop, title: t ? unescapeXml(t[1]) : '', sub: sub ? unescapeXml(sub[1]) : '', desc: desc ? unescapeXml(desc[1]).slice(0, 400) : '',
+      ...(isMusic([...m[2].matchAll(/<category\b[^>]*>([\s\S]*?)<\/category>/g)].map((x) => unescapeXml(x[1]))) ? { music: true } : {}),
     });
   }
   for (const list of Object.values(programmes)) list.sort((x, y) => x.start - y.start);
@@ -493,9 +494,11 @@ function vibeOf(genre) {
 // Does this channel fit that genre? (Its name and category; Ambient also by what it shows, "Fireplace".)
 const fitsVibe = (genre, c) => { const re = vibeOf(genre); return Boolean(re && re.test(`${c.name || ''} | ${c.group || ''}`)); };
 
-// A music video in the guide ("Metallica - Halo On Fire", as Tunarr names them): who and what, or null.
+// A guide's category that says "music" (Tunarr marks music videos with it).
+const isMusic = (categories) => (categories || []).some((c) => /^music( videos?)?$/i.test(String(c).trim()));
+// What reads as a music video ("Metallica - Halo On Fire", as Tunarr names them): who and what, or null.
 function songOf(p) {
-  if (!p || p.sub || p.stop - p.start > 15 * 60000) return null;
+  if (!p || p.sub || p.stop - p.start > 15 * 60000 || /\btrailer\b/i.test(p.title || '')) return null;
   const m = /^(\S.*?)\s+[-–—]\s+(\S.*)$/.exec(p.title || '');
   return m ? { artist: m[1], song: m[2] } : null;
 }
@@ -505,5 +508,11 @@ function playsVideos(c) {
   const all = (c && c.programmes) || [];
   return all.length >= 3 && all.filter(songOf).length >= all.length * 0.6;
 }
+// An obvious music video, or null: it reads like one, and either the guide says it's music or that's
+// what the channel plays (not every video is marked: some say "Alternative", or nothing).
+function videoOf(c, p) {
+  const song = songOf(p);
+  return song && (p.music || playsVideos(c)) ? song : null;
+}
 
-module.exports = { songOf, playsVideos, VIBES, vibeOf, fitsVibe, providerOf, parseM3u, parseXmltv, xmltvTime, fetchText, resolveList, mergeChannels, tidyName, qualityFromName, qualityLabel };
+module.exports = { isMusic, songOf, playsVideos, videoOf, VIBES, vibeOf, fitsVibe, providerOf, parseM3u, parseXmltv, xmltvTime, fetchText, resolveList, mergeChannels, tidyName, qualityFromName, qualityLabel };

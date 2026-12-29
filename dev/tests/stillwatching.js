@@ -39,6 +39,8 @@ const A = 0; const B = 1;
 app.whenReady().then(async () => {
   try {
     await wait(4500);
+    for (let i = 0; i < 120 && !(BaseWindow.getAllWindows()[0] && BaseWindow.getAllWindows()[0].contentView.children[0]); i++) await wait(500); // (a busy computer takes a while)
+    await wait(2000);
     const wc = BaseWindow.getAllWindows()[0].contentView.children[0].webContents;
     const js = (c) => wc.executeJavaScript(c);
     const pad = async (b, phase = 'down', ms = 250) => { ipcMain.emit('pad-raw', { sender: wc }, b, phase); await wait(ms); };

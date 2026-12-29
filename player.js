@@ -197,6 +197,18 @@ function asNote(note) {
   return { title, sub };
 }
 const hintsWidth = (list, size) => list.reduce((s, [keys, label]) => s + keys.length * (size + 5) + 6 + textWidth(label, Math.round(size * 0.68), 500), 0) + (list.length - 1) * 26;
+// A music video's card, as MTV had them: white lettering low in the bottom-left corner, nothing
+// behind it. Artist, "song", album, lines too long for the screen made smaller. raised: above the
+// menu or the seek line while one is up.
+function songPanel({ artist, song, album }, k, raised = false) {
+  const lines = [[artist, 30, 700], [`\u201c${song}\u201d`, 27, 600], ...(album ? [[album, 23, 500]] : [])]
+    .map(([s, fs, w]) => { const wide = textWidth(s, fs, w); return { s, w, fs: wide > 1080 ? Math.max(15, Math.floor(fs * 1080 / wide)) : fs }; });
+  let y = (raised ? 560 : 662) - lines.length * 36 + 18;
+  const out = [];
+  for (const l of lines) { out.push(text(l.s, { x: 72, y, an: 4, fs: l.fs, w: l.w, color: C.white, a: alpha(0x00, k) })); y += 36; }
+  return out.join('\n');
+}
+
 function notePanel(raw, k) {
   const n = asNote(raw);
   if (n.center) return askPanel(n, k);
@@ -211,8 +223,7 @@ function notePanel(raw, k) {
   const pad = 24;
   const w = Math.min(620, Math.max(textW, keysW) + pad * 2);
   const h = lines.reduce((s, l) => s + l.h, 0) + (keys.length ? ksz + (lines.length ? 14 : 0) : 0) + 32;
-  // (On the right; `left`: on the left, as music channels name their videos.)
-  const x0 = n.left ? 48 - Math.round((1 - k) * 12) : 1280 - 48 - w + Math.round((1 - k) * 12);
+  const x0 = 1280 - 48 - w + Math.round((1 - k) * 12);
   const y0 = 590 - h;
   const pill = !lines.length; // (just a button: "Y Skip the intro")
   const out = [panel(x0, y0, w, h, pill ? h / 2 : 20, k, 0x14)];
@@ -397,6 +408,9 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     ...(token ? [`--http-header-fields=${tokenHeader}: ${token}`] : []),
     ...(SOUND_CHOICES.some((c) => c.value === sound) && sound !== 'auto-safe' ? [`--audio-channels=${sound}`] : []),
     ...(Number.isFinite(volume) && volume >= 0 && volume <= 130 ? [`--volume=${Math.round(volume)}`] : []),
+    // Films, shows and clips whose files say how loud they are (ReplayGain tags) play at an even
+    // loudness; files without the tags play as they are.
+    ...(kind === 'video' ? ['--replaygain=track'] : []),
     // (Music: the picture is there from the start; see visualStart below.)
     `--playlist-start=${startIndex}`,
     // Autoplay off: stop (paused) at the end of each episode instead of moving on.
@@ -1001,6 +1015,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     noteAction: (button, ms, run) => { if (controls) controls.noteAction(button, ms, run); return Boolean(controls); },
     say: (note, ms = 4000) => {
       const n = asNote(note);
+      if (n.songCard) { showPanel(NOTE_ID, (k) => songPanel(n.songCard, k, subLift.size > 0), ms); return; }
       if (!n.title && !(n.sub && n.sub.length) && !(n.keys && n.keys.length)) { hidePanel(NOTE_ID); return; }
       showPanel(NOTE_ID, (k) => notePanel(n, k), ms);
     },
@@ -1011,4 +1026,4 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
   };
 }
 
-module.exports = { play, canGamepad, MPV_COMMANDS, MPV_BUTTON, SOUND_CHOICES, SEEK_DEFAULTS, SEEK_STEPS, inputConf, sharedDir, helpPanel, toastPanel, notePanel, volumePanel };
+module.exports = { play, canGamepad, MPV_COMMANDS, MPV_BUTTON, SOUND_CHOICES, SEEK_DEFAULTS, SEEK_STEPS, inputConf, sharedDir, helpPanel, toastPanel, notePanel, songPanel, volumePanel };

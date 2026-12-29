@@ -3267,14 +3267,17 @@ const DEFAULT_PLAYBACK = {
   seek: { ...player.SEEK_DEFAULTS }, // how far each skip button goes, in seconds
   rewindOnResume: false, // after a pause, carry on from a second earlier
   appPad: true, // the app reads the controller in mpv (the menu, the hold buttons); off: mpv reads it itself
-  songCards: true, // live music video channels: the artist and song, as each video starts
+  songStart: true, // music videos on live TV: the song, artist and album as each one starts
+  songEnd: true, // … and for its last few seconds
   seasonExtras: true, // a show's extras play after their season's last episode (the whole show's after the last one)
 };
 
 function cleanPlayback(saved) {
   const p = { ...DEFAULT_PLAYBACK, stillWatching: { ...DEFAULT_PLAYBACK.stillWatching }, seek: { ...DEFAULT_PLAYBACK.seek } };
   if (!saved || typeof saved !== 'object') return p;
-  for (const k of ['autoplay', 'skipIntro', 'skipCredits', 'confirmStop', 'rewindOnResume', 'appPad', 'seasonExtras', 'songCards']) if (typeof saved[k] === 'boolean') p[k] = saved[k];
+  for (const k of ['autoplay', 'skipIntro', 'skipCredits', 'confirmStop', 'rewindOnResume', 'appPad', 'seasonExtras', 'songStart', 'songEnd']) if (typeof saved[k] === 'boolean') p[k] = saved[k];
+  // (1.3.6 had one switch for it: switched off there, both stay off.)
+  if (saved.songCards === false && saved.songStart == null && saved.songEnd == null) p.songStart = p.songEnd = false;
   for (const k of Object.keys(p.seek)) if (saved.seek && player.SEEK_STEPS.includes(saved.seek[k])) p.seek[k] = saved.seek[k];
   const sw = saved.stillWatching || {};
   if (['off', 'episodes', 'time'].includes(sw.mode)) p.stillWatching.mode = sw.mode;
@@ -6080,28 +6083,67 @@ function sayOnNow(sess, ctl, i) {
   ctl.say(lines.join('\n'), 5000);
 }
 
-// On a music video channel, the artist and song as each video starts, for 5 seconds. The guide says
-// when each one starts, but what's on screen runs behind it, by about as much as mpv has waiting to
-// play: so the card waits that long too (and a second more, to be past the last video).
+// A music video on live TV: the song, artist and album for 5 seconds as it starts, and again for its
+// last 5. The guide says when each one starts and ends, but what's on screen runs behind it, by
+// about as much as mpv has waiting to play: so the cards wait that long too.
 const SONG_CARD_MS = 5000;
 async function saySong(sess, ctl) {
-  const quiet = () => !CONFIG.playback.songCards || !sess.stall.armed || sess.stall.paused || sess.asking || sess.noteUntil > Date.now();
+  const quiet = () => !(CONFIG.playback.songStart || CONFIG.playback.songEnd) || !sess.stall.armed || sess.stall.paused || sess.asking || sess.noteUntil > Date.now();
   const i = sess.index;
   const c = findChannel(sess.chans[i] && sess.chans[i].id) || sess.chans[i];
-  if (!c || quiet() || !livetv.playsVideos(c)) return;
-  const waiting = await ctl.ask(['get_property', 'demuxer-cache-duration']);
-  if (typeof waiting !== 'number' || quiet() || sess.index !== i) return;
-  const at = Date.now() - waiting * 1000 - 1000;
+  if (!c || quiet() || !c.programmes.some((p) => livetv.videoOf(c, p))) return;
+  const held = await ctl.ask(['get_property', 'demuxer-cache-duration']);
+  if (typeof held !== 'number' || quiet() || sess.index !== i) return;
+  const now = Date.now();
+  // (It drops as it plays and jumps up as each piece of the stream arrives: the most it held lately
+  // is how far behind it really is.)
+  if (!sess.held || sess.held.id !== c.id) sess.held = { id: c.id, list: [] };
+  sess.held.list = sess.held.list.filter((x) => now - x.at < 15000).concat({ at: now, held });
+  const waiting = Math.max(...sess.held.list.map((x) => x.held));
+  const at = now - waiting * 1000;
   const on = c.programmes.find((p) => p.start <= at && p.stop > at);
   if (!on) return;
-  const last = sess.song;
-  if (last && last.id === c.id && on.start <= last.start) return; // (said already)
-  sess.song = { id: c.id, start: on.start };
-  // (Just tuned in: the channel's own card has said what's on. Well into it: too late to say.)
-  const song = livetv.songOf(on);
-  if (!last || last.id !== c.id || !song || at - on.start > 30000) return;
-  log.debug(`[live] ${c.name}: song card, ${Math.round(waiting)} s behind the guide`);
-  ctl.say({ title: song.song, sub: song.artist, left: true }, SONG_CARD_MS);
+  let v = sess.song;
+  if (!v || v.id !== c.id || on.start > v.start) {
+    // (Just tuned in: the channel's own card says what's on, so no card for its start.)
+    v = sess.song = { id: c.id, start: on.start, since: now, begun: !v || v.id !== c.id, ended: false };
+    // (This one's album and the next one's, looked up ahead: a card never waits for it.)
+    for (const p of [on, c.programmes.find((x) => x.start >= on.stop - 1000)]) { const s = p && livetv.videoOf(c, p); if (s) videoAlbum(s); }
+  }
+  const song = on.start === v.start && livetv.videoOf(c, on);
+  if (!song) return;
+  const say = (ms, when) => {
+    const album = videoAlbum(song).name;
+    log.debug(`[live] ${c.name}: song card, ${when} (${Math.round(waiting)} s behind the guide${album ? '' : ', no album'})`);
+    ctl.say({ songCard: { artist: song.artist, song: song.song, album } }, ms);
+  };
+  const into = at - on.start;
+  const left = on.stop - at;
+  // (A second in, to be past the last video. Well into it: too late to say.)
+  if (!v.begun && into >= 1000) { v.begun = true; if (into < 30000 && CONFIG.playback.songStart) say(SONG_CARD_MS, 'at the start'); return; }
+  // (Gone again by the time the next one starts. Not for a very short video, or right after tuning in.)
+  if (!v.ended && left <= SONG_CARD_MS + 500) {
+    v.ended = true;
+    if (CONFIG.playback.songEnd && left > 1500 && on.stop - on.start >= 15000 && now - v.since > 7000) say(Math.min(SONG_CARD_MS, left), 'at the end');
+  }
+}
+// Which album a video's song is on: { name } ('' until it's known, or when nobody knows). Deezer's
+// catalogue first (it knows albums from singles and best-ofs), then your own music servers.
+const videoAlbums = new Map(); // "artist|song" -> { name }
+function videoAlbum({ artist, song }) {
+  const key = `${artist}|${song}`;
+  const have = videoAlbums.get(key);
+  if (have) return have;
+  const it = { name: '' };
+  videoAlbums.set(key, it);
+  if (videoAlbums.size > 500) videoAlbums.delete(videoAlbums.keys().next().value);
+  (async () => {
+    it.name = await music.albumOfSong(artist, song, async (title) => {
+      const got = await Promise.allSettled(musicServers().map((s) => musicBe(s).songs(title)));
+      return got.flatMap((r) => (r.status === 'fulfilled' && r.value) || []);
+    });
+  })().catch((err) => { videoAlbums.delete(key); log.debug(`[live] album of ${key}: ${err.code || err.message}`); });
+  return it;
 }
 
 async function playLive(ids, startId) {

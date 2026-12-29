@@ -195,6 +195,42 @@ function createMusic({ getRegion = () => 'US', getServices = () => null, log = {
     return out;
   }
 
+  // The album a song first came out on, by name ('' when nobody knows): for a music video's card.
+  // A live or remixed version gets none, since the studio album would be wrong. Best-ofs, live albums
+  // and singles don't count. own(title): the songs with that title on your servers, asked if
+  // Deezer doesn't know.
+  const OTHER_VERSION = /\b(live|unplugged|acoustic|remix|mix|demo|festival|concert|session|sessions|performance|awards)\b/i;
+  const NOT_THE_ALBUM = /\b(greatest|best of|very best|hits|essential|collection|anthology|singles|compilation|live|unplugged|remix(es)?|demos?|karaoke|tribute|soundtrack|playlist)\b/i;
+  async function albumOfSong(artistName, song, own) {
+    if (OTHER_VERSION.test((String(song).match(/[([][^)\]]*[)\]]/g) || []).join(' '))) return '';
+    const title = String(song).replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/\s+(feat|ft)\.?\s.*$/i, '').replace(/"/g, '').trim();
+    const want = norm(title); const who = norm(artistName);
+    if (!want || !who) return '';
+    const inBrackets = (t) => (String(t).match(/[([][^)\]]*[)\]]/g) || []).join(' ');
+    const sameSong = (t) => !OTHER_VERSION.test(inBrackets(t)) && norm(String(t).replace(/\s+-\s+.*\b(remaster|version|edit)\w*\b.*$/i, '')) === want;
+    const sameArtist = (a) => norm(a) === who;
+    const tidy = (a) => a.replace(/\s*[([][^)\]]*\b(remaster|deluxe|edition|expanded|anniversary|version|reissue)\w*\b[^)\]]*[)\]]/gi, '').trim() || a;
+    let failed = null;
+    try {
+      // (Plain words: its exact search, artist:"…" track:"…", misses songs it has.)
+      const r = await deezer('/search/track', { q: `${String(artistName).replace(/"/g, '')} ${title}`, limit: 40 });
+      const ids = [...new Set((r.data || []).filter((t) => sameSong(t.title) && sameArtist(t.artist && t.artist.name) && t.album && !NOT_THE_ALBUM.test(t.album.title)).map((t) => t.album.id))].slice(0, 8);
+      const albums = (await Promise.all(ids.map((id) => deezer(`/album/${id}`).catch(() => null))))
+        .filter((a) => a && a.record_type === 'album' && sameArtist(a.artist && a.artist.name));
+      // The one with the most editions, then the oldest. (Not simply the oldest: a remaster has its
+      // own date, which can make a best-of with a plain name look older than the album.)
+      const editions = new Map();
+      for (const a of albums) { const k = norm(tidy(a.title)); editions.set(k, (editions.get(k) || 0) + 1); }
+      const count = (a) => editions.get(norm(tidy(a.title)));
+      albums.sort((a, b) => count(b) - count(a) || String(a.release_date || '9').localeCompare(String(b.release_date || '9')));
+      if (albums.length) return tidy(albums[0].title);
+    } catch (err) { failed = err; }
+    const mine = (own ? await own(title) : []).filter((t) => sameSong(t.title) && sameArtist(t.artist) && t.album && !NOT_THE_ALBUM.test(t.album) && norm(t.album) !== want);
+    if (mine.length) return tidy(mine[0].album);
+    if (failed) throw failed; // (not known yet, rather than no album: asked again next time)
+    return '';
+  }
+
   // ---------------------------------------------------------------- an artist's page
 
   // The MusicBrainz artist for a name (the best match, as MusicBrainz ranks them).
@@ -510,7 +546,7 @@ function createMusic({ getRegion = () => 'US', getServices = () => null, log = {
     ].filter((r) => r.items.length);
   }
 
-  return { search, artist, artistExtra, album, charts, serviceFor, releaseGroups, related, lastfmCheck, madeFor, playlist };
+  return { search, albumOfSong, artist, artistExtra, album, charts, serviceFor, releaseGroups, related, lastfmCheck, madeFor, playlist };
 }
 
 module.exports = { createMusic, MUSIC_SERVICES, SHELVES, norm };

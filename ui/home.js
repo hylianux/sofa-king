@@ -3041,7 +3041,8 @@ function renderPlayback(p) {
   playback = p;
   $('pb-autoplay').classList.toggle('on', p.autoplay);
   $('pb-extras').classList.toggle('on', p.seasonExtras);
-  $('pb-songs').classList.toggle('on', p.songCards);
+  $('pb-song-start').classList.toggle('on', p.songStart);
+  $('pb-song-end').classList.toggle('on', p.songEnd);
   $('pb-intro').classList.toggle('on', p.skipIntro);
   $('pb-credits').classList.toggle('on', p.skipCredits);
   $('pb-stop').classList.toggle('on', p.confirmStop);
@@ -3064,7 +3065,8 @@ async function setPlayback(patch) {
 
 $('pb-autoplay').addEventListener('click', () => setPlayback({ autoplay: !playback.autoplay }));
 $('pb-extras').addEventListener('click', () => setPlayback({ seasonExtras: !playback.seasonExtras }));
-$('pb-songs').addEventListener('click', () => setPlayback({ songCards: !playback.songCards }));
+$('pb-song-start').addEventListener('click', () => setPlayback({ songStart: !playback.songStart }));
+$('pb-song-end').addEventListener('click', () => setPlayback({ songEnd: !playback.songEnd }));
 $('pb-intro').addEventListener('click', () => setPlayback({ skipIntro: !playback.skipIntro }));
 $('pb-credits').addEventListener('click', () => setPlayback({ skipCredits: !playback.skipCredits }));
 $('pb-stop').addEventListener('click', () => setPlayback({ confirmStop: !playback.confirmStop }));

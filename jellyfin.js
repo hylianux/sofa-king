@@ -8,6 +8,7 @@ const dgram = require('dgram');
 const os = require('os');
 const { tidy } = require('./lyrics');
 const { seasonOfPath, fileSort } = require('./extraseason');
+const { isMusic } = require('./livetv');
 
 const CLIENT = 'SOFA King';
 const TIMEOUT = 8000;
@@ -525,7 +526,7 @@ function createJellyfin({ deviceId, version, log = { debug() {}, info() {} }, in
           token: server.token,
           query: {
             userId: server.userId, channelIds: chunk.join(','), minEndDate: new Date(from).toISOString(),
-            maxStartDate: new Date(to).toISOString(), fields: 'Overview', enableImages: 'false', enableUserData: 'false', limit: '10000',
+            maxStartDate: new Date(to).toISOString(), fields: 'Overview,Genres', enableImages: 'false', enableUserData: 'false', limit: '10000',
           },
         });
       } catch { continue; }
@@ -533,6 +534,7 @@ function createJellyfin({ deviceId, version, log = { debug() {}, info() {} }, in
         (out[p.ChannelId] = out[p.ChannelId] || []).push({
           start: Date.parse(p.StartDate), stop: Date.parse(p.EndDate),
           title: p.Name || '', sub: p.EpisodeTitle || '', desc: (p.Overview || '').slice(0, 400),
+          ...(isMusic(p.Genres) ? { music: true } : {}), // (a guide's categories, as Jellyfin keeps them)
         });
       }
     }

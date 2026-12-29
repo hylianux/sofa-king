@@ -89,6 +89,8 @@ Change any of these in **Settings → Controller → Buttons in mpv**. The app r
 
 **Playback options** (Settings → Playback → Playing): play the next episode automatically, play a season's extras after its last episode, skip intros and credits automatically (your server needs to have them marked, e.g. with Jellyfin's Intro Skipper plugin), ask before stopping, and ask "Are you still watching?" after a while. These show as small cards in the bottom-right corner with the button to press ("Y Skip the intro"); "Are you still watching?" sits in the middle of the dimmed picture. Changing the volume, subtitles or audio track shows a short note at the top.
 
+**Even loudness:** a video whose file has ReplayGain tags (how loud it is, written in by tools such as rsgain) is turned up or down to match the others, so a loud clip doesn't jump out after a quiet one. Your own volume stays where you set it, and files without the tags play as they are. This works for videos played from your server in mpv. A live TV channel's stream doesn't carry the tags, even when the channel plays those same files.
+
 **Skipping** (Settings → Playback → Skipping): how far each skip button goes, anywhere from 5 seconds to 10 minutes, back and ahead set separately. *After a pause, carry on from a second earlier* (off to start with) backs up a second whenever you carry on after pausing, so you don't miss the line you paused on.
 
 **Play with** can also be *Jellyfin Desktop*, or the *built-in player* (Jellyfin's web player inside the app). Without mpv, the built-in player is used.
