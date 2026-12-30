@@ -41,7 +41,7 @@ On a title's page, your services come first under **Watch on** (the first one is
 
 ## Getting around
 
-Home has two sides, **Video** and **Music**, with a switch at the top left. Each has its own tabs; **L1 / R1** (or **Tab** / **Shift+Tab** on a keyboard) go through the tabs of the side you're on, and the app opens on the side you used last. Video has Home, Live TV, Genres and Library; Music has its own Home and Library.
+Home has two sides, **Video** and **Music**, with a switch at the top left. Each has its own tabs; **L1 / R1** (or **Ctrl** with **◀ ▶** on a keyboard) go through the tabs of the side you're on, and the app opens on the side you used last. Video has Home, Live TV, Genres and Library; Music has its own Home and Library.
 
 The tabs:
 
@@ -70,7 +70,7 @@ These are the defaults. Change any of them in **Settings → Controller**.
 | D-pad / left stick | Move around |
 | A | Select |
 | B | Back (on websites, a page back). On a tab other than Home, B goes to Home. Where there's nothing to go back to, B opens the menu; in the menu, B closes it |
-| Start | Open or close the menu (F10 on a keyboard) |
+| Start | Open or close the menu (Tab on a keyboard) |
 | Select | Search, from anywhere in the app (films, shows, episodes, live TV and music at once). Or, if you'd rather, switch between the Video and Music sides: **Settings → Controller**. On websites, a video's full screen: on, and off again |
 | R3 | On-screen keyboard on websites (A on a text box works too) |
 | Y | Play / pause; a space when typing; **back to the top** of any long list: Home's rows (to the first row), the Live channel list, a genre's list, the library, search results, episode lists, Settings, a title's page. Home's footer shows *Y Back to top* when it would take you somewhere |
@@ -85,7 +85,23 @@ These are the defaults. Change any of them in **Settings → Controller**.
 
 The buttons on screen look like your controller's: PlayStation (✕ ○ □ △ in their colours, Options, Create), Xbox (A B X Y in their colours, ☰ Menu, ⧉ View, LB/RB), Nintendo (B and A swapped, +/−), the Steam Deck and the 2026 Steam Controller (☰ Menu, ⧉ View), the first Steam Controller (its ◁ ▷ arrows), or plain names for anything else. The exact model is read from the controller itself; through Steam, where every controller looks like Steam's own, Steam says which one it really is (otherwise it's the last one connected, if there are several). Use the keyboard and they turn into keys instead (Enter, Esc, F10, Backspace, Space, Tab); press a button and they're the controller's again. **Settings → Controller** shows which it's going by.
 
-A keyboard works everywhere too. **Ctrl+V** (or Shift+Insert) pastes into the app's own typing screens and search boxes. **Quit SOFA King** is the last item in the menu (it asks first). B on Home opens the menu; B in the menu closes it again. You sign in to each streaming service once; it's remembered.
+**On a keyboard:**
+
+| Key | What it does |
+| --- | --- |
+| Arrows | Move around |
+| Enter | Select. After typing: Done, or over to the search results |
+| Backspace, Esc | Go back; with nothing to go back to, open the menu. In a text box, Backspace deletes a letter |
+| Tab | Open or close the menu (F10 too). In a website's text box it goes to the next box, as usual |
+| Ctrl + ◀ ▶ | Change tabs |
+| / | Search (what Select does) |
+| Space | Back to the top |
+| Page Up / Page Down | A screenful up or down |
+| Del | Take a title out of Jump back in |
+
+In mpv: the arrows skip back and ahead, Space or Enter pauses, Tab opens the menu, S skips an intro or credits, and Esc or Backspace stops (or steps out of the menu). On live TV, Page Up and Page Down change channel.
+
+**Ctrl+V** (or Shift+Insert) pastes into the app's own typing screens and search boxes. **Quit SOFA King** is the last item in the menu (it asks first). B on Home opens the menu; B in the menu closes it again. You sign in to each streaming service once; it's remembered.
 
 ## Settings
 

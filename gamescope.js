@@ -97,11 +97,11 @@ async function steamPage() {
 }
 
 // Run a script in Steam's page and get its answer.
-async function inSteam(expression) {
+async function inSteam(expression, ms = 5000) {
   const url = await steamPage();
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
-    const timer = setTimeout(() => { try { ws.close(); } catch { /* gone */ } reject(Object.assign(new Error('no answer'), { code: 'no-answer' })); }, 5000);
+    const timer = setTimeout(() => { try { ws.close(); } catch { /* gone */ } reject(Object.assign(new Error('no answer'), { code: 'no-answer' })); }, ms);
     ws.onopen = () => ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
     ws.onmessage = (m) => {
       let msg;
@@ -249,4 +249,4 @@ function createPerson({ log, every = 30 } = {}) {
   };
 }
 
-module.exports = { inGameMode, steamDirs, flagOn, setFlag, hasDecky, deckyPlugin, steamPortOpen, readIdleTimes, setIdleTimes, goodTimes, NEVER, dimScript, createPerson, uinputOk, PYTHON };
+module.exports = { inGameMode, steamDirs, flagOn, setFlag, hasDecky, deckyPlugin, steamPortOpen, inSteam, readIdleTimes, setIdleTimes, goodTimes, NEVER, dimScript, createPerson, uinputOk, PYTHON };

@@ -14,7 +14,7 @@ The **Live** tab gathers channels from:
 
 - **A** tunes in. **Right, then A** stars a channel; favourites come first.
 - **Recently watched** (among the categories) lists the channels you've tuned in to lately, newest first. ✕ beside a channel takes it off; *Clear all* (at the top of the list) empties it after asking.
-- Categories from your lists run along the top, plus **Ambient**: fireplaces, aquariums, scenery, rain and other calm channels, going by their names and categories. **Y** in the channel list jumps back up to the categories (and Down from there goes to the first channel). Along the categories, ◀ ▶ stop at either end. **B** goes back to Home.
+- Categories from your lists run along the top (Up from them goes to the tabs), plus **Ambient**: fireplaces, aquariums, scenery, rain and other calm channels, going by their names and categories. **Y** in the channel list jumps back up to the categories (and Down from there goes to the first channel). Along the categories, ◀ ▶ stop at either end. **B** goes back to Home.
 - **L2 / R2** jump a screenful of channels up or down.
 - **Who provides a channel** shows under its name: *The Roku Channel · via FastChannels*, *Plex · via …*, *Pluto TV · via iptv-org*. It's read from the channel's stream address, so channels only Jellyfin gives show their provider once you've tuned in.
 - While watching: **L1 / R1** flip channels, **Y** shows what's on now and next, and **B** (twice) stops. The menu (▲ or Start) and the trigger panel show the channel at the top: its number, its name, who provides it, what's on until when, and what's next. It goes by itself after 5 seconds without a press.

@@ -6,7 +6,7 @@
 
 - **Steam / Steam Deck:** Steam Input can be on or off for SOFA King; a Steam Controller needs it on. If a controller does nothing, try the other setting. [Adding it to Steam](install.md#adding-it-to-steam-and-the-steam-deck) has the steps, and pictures for its library tile, banner, logo and icon.
 - **Sharper picture (FSR / NIS):** run the app inside gamescope, which can upscale with FSR or NIS. The Steam Deck's Game Mode already uses gamescope; on a desktop, try `gamescope -F fsr -- ./SOFA-King-*.AppImage` (or `-F nis`).
-- **TV remotes:** a Flirc USB receiver (or a CEC adapter) can turn remote buttons into arrow keys, Enter, Escape and F10. Remotes that act as a keyboard work as they are, if the system passes their keys on: arrows, OK, Back, Menu, Home (goes to Home from anywhere) and channel up / down (a screenful in long lists).
+- **TV remotes:** a Flirc USB receiver (or a CEC adapter) can turn remote buttons into arrow keys, Enter, Escape and Tab (the menu). Remotes that act as a keyboard work as they are, if the system passes their keys on: arrows, OK, Back, Menu, Home (goes to Home from anywhere) and channel up / down (a screenful in long lists).
 - **Video quality:** on Linux, Netflix and the like play at about 720p–1080p. That's a limit set by the services, not the app.
 - **Your services:** `services.json` lists the streaming services you use, including free ones. Remove the ones you don't have.
 - **Pausing for the menu:** the menu leaves your video playing. *Pause the video while the menu is open* (Settings → Controller) changes that.

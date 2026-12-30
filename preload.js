@@ -261,6 +261,7 @@ if (location.protocol === 'file:') {
     updateState: () => ipcRenderer.invoke('update:state'),
     steamState: () => ipcRenderer.invoke('steam:state'),
     steamAdd: (which) => ipcRenderer.invoke('steam:add', which === 'tv' ? 'tv' : 'app'),
+    steamOpenDoor: () => ipcRenderer.invoke('steam:open-door'),
     steamRestartAdd: (which) => ipcRenderer.invoke('steam:restart-add', which === 'tv' ? 'tv' : 'app'),
     tvState: () => ipcRenderer.invoke('tv:state'),
     tvSet: (key, value) => ipcRenderer.invoke('tv:set', String(key), value),
@@ -402,6 +403,7 @@ function padFamily(id) {
   return 'generic';
 }
 let inputKind = null;
+ipcRenderer.on('input:kind', (_e, s) => { if (s && s.kind) inputKind = s.kind; }); // (another page or mpv saw it change)
 let inputId = null;
 let lastPadAt = -1e9;
 let kindAt = -1e9; // when the controller the hints are for last did something

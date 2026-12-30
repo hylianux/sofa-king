@@ -9,7 +9,7 @@ require(require('path').join(__dirname, '..', '..', 'main.js'));
 const LOG = (...a) => fs.appendFileSync(path.join(__dirname, 'out', 'kb-out.txt'), a.join(' ') + '\n');
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 app.whenReady().then(async () => { try {
-  await wait(3500);
+  await wait(6000);
   const views = BaseWindow.getAllWindows()[0].contentView.children;
   const wc = views[0].webContents;
   const js = (c) => wc.executeJavaScript(c);

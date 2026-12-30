@@ -144,6 +144,19 @@ app.whenReady().then(async () => {
   for (const k of ['VOLUME_UP', 'VOLUME_UP', 'WHEEL_UP', 'VOLUME_DOWN', 'VOLUME_DOWN', 'VOLUME_DOWN', 'WHEEL_DOWN', 'MUTE']) { await ask(['keypress', k]); await wait(120); }
   const vk1 = await ask(['get_property', 'volume']); const mute = await ask(['get_property', 'mute']);
   say(`volume keys and wheel: volume ${vk0} → ${vk1}, mute ${mute}`, vk0 === vk1 && mute === false ? 'PASS' : 'FAIL');
+  // A real keyboard: arrows skip, Space and Enter pause, Tab opens and closes the menu, where the arrows
+  // choose and Escape or Backspace steps out without stopping the film.
+  const type = async (k, ms = 350) => { await ask(['keypress', k]); await wait(ms); };
+  const up = async () => (await ask(['get_property', 'sub-pos'])) < 100;
+  await wait(2300); // (the seek line has gone)
+  const k0 = await pos(); await type('RIGHT', 600); const k1 = await pos(); await type('LEFT', 600); const k2 = await pos();
+  const kp0 = await ask(['get_property', 'pause']); await type('ENTER'); const kp1 = await ask(['get_property', 'pause']); await type('SPACE'); const kp2 = await ask(['get_property', 'pause']);
+  say(`keys: ▶ ${k0}→${k1}, ◀ →${k2}, Enter and Space ${kp0}→${kp1}→${kp2}`, k1 - k0 >= 30 && k1 - k0 < 34 && k1 - k2 > 6 && kp0 !== kp1 && kp0 === kp2 ? 'PASS' : 'FAIL');
+  await wait(2300);
+  const m0 = await up(); await type('TAB'); const m1 = await up(); const t0 = await pos(); await type('RIGHT'); await type('LEFT'); const t1 = await pos(); await shot('keys');
+  await type('BS', 500); const m2 = await up(); await type('TAB'); const m3 = await up(); await type('ESC', 500); const m4 = await up(); await type('TAB'); await type('TAB', 500); const m5 = await up();
+  const kAlive = await ask(['get_property', 'path']);
+  say(`keys: Tab opened it (${m0}→${m1}), arrows only chose (${t0}→${t1}), Backspace closed (${m2}), Escape closed (${m3}→${m4}), Tab twice (${m5}), still playing: ${Boolean(kAlive)}`, !m0 && m1 && t1 - t0 < 4 && !m2 && m3 && !m4 && !m5 && kAlive ? 'PASS' : 'FAIL');
   // mpv's own overlays stay off (owner: a key "made the old basic mpv overlay pop up and it won't
   // auto close"): Shift+O leaves the corner time off; each overlay key's winning binding is ours.
   const lvl0 = await ask(['get_property', 'osd-level']);
@@ -151,7 +164,7 @@ app.whenReady().then(async () => {
   const lvl1 = await ask(['get_property', 'osd-level']);
   const binds = (await ask(['get_property', 'input-bindings'])) || [];
   const wins = (key) => binds.filter((b) => b.key === key).sort((a, b) => (b.priority || 0) - (a.priority || 0))[0]?.cmd || '';
-  const keys = { DEL: 'ignore', O: 'ignore', I: 'ignore', '?': 'ignore', '`': 'ignore', 'g-m': 'ignore', 'Ctrl+p': 'ignore', MBTN_RIGHT: 'ignore', o: 'script-message tv-overlay-time' };
+  const keys = { DEL: 'script-message tv-overlay-key 2', O: 'ignore', I: 'ignore', '?': 'ignore', '`': 'ignore', 'g-m': 'ignore', 'Ctrl+p': 'ignore', MBTN_RIGHT: 'ignore', o: 'script-message tv-overlay-time' };
   const wrong = Object.entries(keys).filter(([k, c]) => wins(k) !== c).map(([k]) => `${k}=${wins(k)}`);
   say(`mpv's own overlay keys: osd-level ${lvl0} → ${lvl1}; not ours: ${wrong.join(', ') || 'none'}`, lvl0 === lvl1 && !wrong.length ? 'PASS' : 'FAIL');
   await ask(['quit']); await wait(1500);

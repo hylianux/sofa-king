@@ -64,8 +64,11 @@ function createJellyfin({ deviceId, version, log = { debug() {}, info() {} }, in
       throw Object.assign(new Error('unreachable'), { code: 'unreachable' });
     }
     if (down.delete(url.origin)) log.info(`[jellyfin] ${url.host} is answering again`);
-    onAnswer(url.origin, !token ? 'answered' : res.status === 401 || res.status === 403 ? 'unauthorized' : 'ok');
+    // (Refused only for live TV: signed in all right, but the account isn't allowed to watch it there.)
+    const notAllowed = token && res.status === 403 && /^\/LiveTv\//i.test(pathname);
+    onAnswer(url.origin, notAllowed ? 'ok' : !token ? 'answered' : res.status === 401 || res.status === 403 ? 'unauthorized' : 'ok');
     log.debug(`[jellyfin] ${method} ${url.origin}${url.pathname} -> ${res.status} (${Date.now() - started} ms)`);
+    if (notAllowed) throw Object.assign(new Error('not allowed'), { code: 'not-allowed', status: 403 });
     if (res.status === 401 || res.status === 403) throw Object.assign(new Error('unauthorized'), { code: 'unauthorized', status: res.status });
     if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { code: 'failed', status: res.status });
     const text = await res.text();
@@ -506,7 +509,7 @@ function createJellyfin({ deviceId, version, log = { debug() {}, info() {} }, in
         query: { userId: server.userId, enableImageTypes: 'Primary', enableUserData: 'false', sortBy: 'SortName', limit: '5000' },
       });
     } catch (err) {
-      if (err.code === 'unauthorized') throw err;
+      if (err.code === 'unauthorized' || err.code === 'not-allowed') throw err;
       return []; // Live TV not set up (servers answer with an error)
     }
     return ((r && r.Items) || []).map((c) => ({

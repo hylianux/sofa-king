@@ -354,12 +354,26 @@ function setView(name, { focus = true } = {}) {
 
 for (const t of document.querySelectorAll('#tabs .tab')) t.addEventListener('click', () => setView(t.dataset.view));
 
-// Tab and Shift+Tab on a keyboard do what L1 and R1 do.
+// On a keyboard: Ctrl with ◀ ▶ (or Ctrl+Tab) does what L1 and R1 do, / what Select does. (Tab opens
+// the menu: main.js.)
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || screen === 'ask') return;
-  e.preventDefault();
-  viewStep(e.shiftKey ? -1 : 1);
-});
+  if (e.altKey || e.metaKey) return;
+  const tab = e.key === 'Tab';
+  if (tab || (e.ctrlKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight'))) {
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.ctrlKey && screen !== 'ask') viewStep(tab ? (e.shiftKey ? -1 : 1) : e.key === 'ArrowLeft' ? -1 : 1);
+  } else if (e.key === '/' && !e.ctrlKey && !['ask', 'search'].includes(screen) && !(screen === 'settings' && settingsTab === 'find')) {
+    e.preventDefault();
+    tv.action('select');
+  }
+}, true);
+// Whether Backspace takes a letter off here (else it's Back: nav.js).
+window.tvTypes = () => {
+  const a = document.activeElement;
+  if (screen === 'ask' || (a && a.closest('input, textarea'))) return true;
+  if (screen === 'search') return Boolean(search.query) && !search.person && !(a && a.closest('#results'));
+  return screen === 'settings' && settingsTab === 'find' && Boolean(settingsFind.query);
+};
 tv.onViewStep((dir) => viewStep(dir));
 function viewStep(dir) {
   if (screen === 'episodes') return stepSeason(dir);
@@ -1334,6 +1348,18 @@ async function openPerson(item, card) {
   tvNav.focusIn($('results'));
 }
 
+// Typed on a real keyboard: Enter then means "that's it" (Done, or over to the results), not the
+// on-screen key that happens to be lit, until you move with the arrows.
+let typedByKeys = false;
+document.addEventListener('keydown', (e) => {
+  if (e.key.startsWith('Arrow') || !['ask', 'search'].includes(screen)) { typedByKeys = false; return; }
+  if (e.key !== 'Enter' || !typedByKeys) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  typedByKeys = false;
+  if (screen === 'ask') askKeys.handle('menu');
+  else (document.querySelector('#results > [data-nav]'))?.focus();
+}, true);
+
 // Physical keyboards work too, pasting included (Ctrl+V or Shift+Insert): these screens aren't
 // real text boxes, so the clipboard is read through the app.
 document.addEventListener('keydown', async (e) => {
@@ -1349,14 +1375,13 @@ document.addEventListener('keydown', async (e) => {
     return;
   }
   if (screen === 'ask' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-    if (e.key === 'Backspace') { e.preventDefault(); askErase(); }
-    else if (e.key.length === 1 && e.key !== ' ') { e.preventDefault(); askType(e.key); }
-    else if (e.key === ' ') { e.preventDefault(); askType(' '); }
+    if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); askErase(); }
+    else if (e.key.length === 1) { e.preventDefault(); askType(e.key); typedByKeys = e.isTrusted && e.key !== ' '; }
     return;
   }
   if (screen !== 'search' || e.ctrlKey || e.altKey || e.metaKey) return;
-  if (e.key === 'Backspace') { e.preventDefault(); erase(); }
-  else if (e.key.length === 1 && !/\p{C}/u.test(e.key)) { e.preventDefault(); type(e.key.toLowerCase()); }
+  if ((e.key === 'Backspace' && window.tvTypes()) || e.key === 'Delete') { e.preventDefault(); erase(); }
+  else if (e.key.length === 1 && !/\p{C}/u.test(e.key)) { e.preventDefault(); type(e.key.toLowerCase()); if (e.key !== ' ') typedByKeys = true; }
 });
 
 // ------------------------------------------------------------ detail
@@ -1784,7 +1809,7 @@ async function renderTried(d, seq) {
 const inJump = (card) => Boolean(card && card.classList && card.classList.contains('card') && card.tvItem
   && card.closest('#rows .row') && card.closest('.row').dataset.title === 'Jump back in');
 document.addEventListener('keydown', (e) => {
-  if (screen !== 'home' || view !== 'home' || (e.key !== 'Backspace' && e.key !== 'Delete')) return;
+  if (screen !== 'home' || view !== 'home' || e.key !== 'Delete') return;
   const card = document.activeElement;
   if (!inJump(card)) return;
   e.preventDefault();
@@ -3899,7 +3924,7 @@ function liveNowKey(c) {
 // Up and down in the guide go straight to the row above or below (a guide can have thousands of
 // channels, too many to measure on every press).
 // Along the categories: left and right go to the next one and stop at the ends (no looping round,
-// even while more are still arriving); up goes nowhere; down goes into the channels.
+// even while more are still arriving); up goes to the tabs; down goes into the channels.
 document.addEventListener('keydown', (e) => {
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) || view !== 'live' || screen !== 'home') return;
   const btn = document.activeElement;
@@ -3908,6 +3933,7 @@ document.addEventListener('keydown', (e) => {
   let to = null;
   if (e.key === 'ArrowLeft') to = btn.previousElementSibling;
   else if (e.key === 'ArrowRight') to = btn.nextElementSibling;
+  else if (e.key === 'ArrowUp') to = document.querySelector('#tabs .tab.chosen');
   else if (e.key === 'ArrowDown') {
     // (Back to the channel you were on, if it's in this category.)
     to = (live.lastId && $('live-list').querySelector(`.live-row[data-id="${CSS.escape(live.lastId)}"] .live-ch`)) || $('live-list').querySelector('.live-ch');
@@ -4158,7 +4184,7 @@ async function renderLiveSettings() {
   const box = $('live-sources');
   box.replaceChildren(...st.sources.map((s, i) => {
     const bits = [KIND_LABEL[s.kind]];
-    if (s.error) bits.push(s.error === 'unauthorized' ? 'needs signing in again' : 'couldn\'t reach it');
+    if (s.error) bits.push(s.error === 'not-allowed' ? 'you\'re signed in, but this account isn\'t allowed to watch Live TV there. The server\'s owner can allow it (Jellyfin\'s Dashboard → Users)' : s.error === 'unauthorized' ? 'signed out: sign in again under Home servers' : 'couldn\'t reach it');
     else if (s.count != null) bits.push(`${s.count} channel${s.count === 1 ? '' : 's'}`, s.count ? (s.guide ? 'with guide' : 'no guide') : '');
     if (s.kind === 'jellyfin' && !s.error && s.count === 0) bits.push('(no Live TV set up on this server)');
     const row = el('div', { class: 'live-src' },
@@ -4585,7 +4611,7 @@ $('sf-type').addEventListener('click', async () => {
 // A plugged-in keyboard types straight in while you're on the Search tab.
 document.addEventListener('keydown', (e) => {
   if (screen !== 'settings' || settingsTab !== 'find' || e.ctrlKey || e.altKey || e.metaKey) return;
-  if (e.key === 'Backspace') { e.preventDefault(); settingsFind.query = settingsFind.query.slice(0, -1); }
+  if ((e.key === 'Backspace' && settingsFind.query) || e.key === 'Delete') { e.preventDefault(); settingsFind.query = settingsFind.query.slice(0, -1); }
   else if (e.key.length === 1 && /[\p{L}\p{N} '-]/u.test(e.key)) { e.preventDefault(); settingsFind.query = (settingsFind.query + e.key).replace(/^\s+/, '').slice(0, 60); }
   else return;
   renderSettingsFind();
@@ -5644,8 +5670,19 @@ function renderSteam(st) {
   if (!st.steam) { say('none', 'Steam isn\'t installed on this computer (or hasn\'t been started yet).'); btn.disabled = true; return; }
   if (st.unreadable) { say('none', 'Steam\'s list of non-Steam games couldn\'t be read, so it\'s been left alone.'); btn.disabled = true; return; }
   if (st.added) { say('good', 'SOFA King is in your Steam library.'); btn.textContent = 'Put the pictures on it again'; return; }
-  say('none', st.running ? 'Not in your Steam library yet. Steam is open: it will close for a moment.' : 'Not in your Steam library yet.');
+  say('none', st.running && !st.gameMode ? 'Not in your Steam library yet. Steam is open: it may have to close for a moment.' : 'Not in your Steam library yet.');
   btn.textContent = 'Add to Steam';
+}
+// Game Mode, and Steam isn't listening: Steam can't close there, so offer to make it listen from its
+// next start (then the same button adds the tile with Steam open).
+async function steamDoor(btn, st) {
+  const again = 'Now restart Steam once (Steam button → Power → Restart), then press this button again.';
+  if (st.doorSet) { toast(`Steam has to restart once before it can take new tiles in Game Mode. ${again.replace('Now restart', 'Restart')}`, 8000); return; }
+  const ok = await askSure({ eyebrow: 'Add to Steam', title: 'Let SOFA King talk to Steam?', yes: 'Yes, let it', no: 'No, not now', fine: 'Steam can take new tiles while it\'s open, but only if it listens for them: the same way in that Decky Loader uses. It starts listening the next time Steam starts. While it does, other programs on this computer could talk to Steam too. SOFA King switches it off again afterwards, unless something else here needs it.' });
+  btn.focus();
+  if (!ok) return;
+  const r = await tv.steamOpenDoor();
+  toast(r && r.ok ? again : 'That didn\'t work. The log says why.', 9000);
 }
 const refreshSteam = async () => renderSteam(await tv.steamState());
 refreshSteam();
@@ -5658,7 +5695,7 @@ $('st-add').addEventListener('click', async () => {
     const st = r.state || {};
     if (st.gameMode) {
       renderSteam(st);
-      toast('Steam can\'t close in Game Mode (it\'s the whole screen). Switch to Desktop Mode and press this again there.', 6000);
+      await steamDoor(btn, st);
       return;
     }
     const ok = await askSure({ eyebrow: 'Add to Steam', title: 'Close Steam for a moment?', yes: 'Yes, close it', no: 'No, not now', fine: 'Steam only takes new games while it\'s closed. It starts again by itself straight after, with SOFA King in your library. A game you\'re playing in Steam would close too.' });
@@ -5671,7 +5708,7 @@ $('st-add').addEventListener('click', async () => {
   if (!r) return;
   renderSteam(r.state);
   if (r.ok) {
-    toast(r.added ? (r.restarted ? 'Added to Steam. Steam is starting again.' : 'Added to Steam, with its pictures. It\'s there next time Steam starts.')
+    toast(r.live ? (r.added ? 'Added to Steam. It\'s in your library now.' : 'The pictures are on it.') : r.added ? (r.restarted ? 'Added to Steam. Steam is starting again.' : 'Added to Steam, with its pictures. It\'s there next time Steam starts.')
       : 'The pictures are on it. Steam shows them after it restarts.', 5000);
   } else {
     const why = { 'still-running': 'Steam didn\'t close, so nothing was changed.', 'game-mode': 'Steam can\'t close in Game Mode. Switch to Desktop Mode and press this again there.', 'no-steam': 'Steam isn\'t installed on this computer.', unreadable: 'Steam\'s list of non-Steam games couldn\'t be read, so it\'s been left alone.' };
@@ -5808,7 +5845,7 @@ $('tv-steam').addEventListener('click', async () => {
   const btn = $('tv-steam');
   let r = await tv.steamAdd('tv');
   if (r && r.error === 'running') {
-    if ((r.state || {}).gameMode) { toast('Steam can\'t close in Game Mode (it\'s the whole screen). Switch to Desktop Mode and press this again there.', 6000); return; }
+    if ((r.state || {}).gameMode) { await steamDoor(btn, r.state); return; }
     const ok = await askSure({ eyebrow: 'Add to Steam', title: 'Close Steam for a moment?', yes: 'Yes, close it', no: 'No, not now', fine: 'Steam only takes new games while it\'s closed. It starts again by itself straight after, with TV Off in your library. A game you\'re playing in Steam would close too.' });
     if (!ok) { btn.focus(); return; }
     tvSay('none', 'Closing Steam…');
@@ -5818,7 +5855,7 @@ $('tv-steam').addEventListener('click', async () => {
   if (!r) return;
   renderSteam(r.state);
   if (r.state && r.state.tvAdded) btn.textContent = 'Put the pictures on TV Off again';
-  if (r.ok) toast(r.added ? (r.restarted ? 'TV Off added. Steam is starting again.' : 'TV Off added, with its pictures.') : 'The pictures are on it. Steam shows them after it restarts.', 5000);
+  if (r.ok) toast(r.live ? (r.added ? 'TV Off is in your Steam library now, under Non-Steam.' : 'The pictures are on it.') : r.added ? (r.restarted ? 'TV Off added. Steam is starting again.' : 'TV Off added, with its pictures.') : 'The pictures are on it. Steam shows them after it restarts.', 5000);
   else toast({ 'still-running': 'Steam didn\'t close, so nothing was changed.', 'game-mode': 'Steam can\'t close in Game Mode. Switch to Desktop Mode and press this again there.', 'no-steam': 'Steam isn\'t installed on this computer.', 'no-appimage': 'Only the AppImage can be added to Steam.', unreadable: 'Steam\'s list of non-Steam games couldn\'t be read, so it\'s been left alone.' }[r.error] || 'That didn\'t work. The log says why.', 6000);
 });
 

@@ -707,7 +707,8 @@ function makeView({ partition, transparent } = {}) {
 
   // Catch our keys before the website sees them.
   view.webContents.on('before-input-event', (event, input) => {
-    if (input.type !== 'keyDown') return;
+    if (input.type !== 'keyDown' || pressing) return; // (pressing: a key the app itself is sending)
+    if (keyboardKey(view, input)) { event.preventDefault(); return; }
     if (MENU_KEYS.has(input.key)) {
       event.preventDefault();
       toggleOverlay();
@@ -724,6 +725,32 @@ function makeView({ partition, transparent } = {}) {
     }
   });
   return view;
+}
+
+// A real keyboard: Tab opens and closes the menu, Backspace and Escape go back (or open the menu
+// when there's nothing to go back to), as B does. Our own pages see to Backspace and Escape
+// themselves. On a website, a text box keeps its keys, and so does anything in a frame (a sign-in
+// box or a player we can't see into); Escape leaves full screen first. true: the key was ours.
+let siteFull = false; // the website has something full screen
+function keyboardKey(view, input) {
+  if (input.control || input.alt || input.meta || input.shift || keyboardOpen) return false;
+  const key = input.key;
+  if (key !== 'Tab' && key !== 'Backspace' && key !== 'Escape') return false;
+  const wc = view.webContents;
+  const site = service && view === service && !overlayOpen;
+  const frame = site ? wc.focusedFrame : null;
+  const inFrame = Boolean(frame && frame !== wc.mainFrame);
+  if (key === 'Tab') {
+    if (site && (serviceField || inFrame)) return false;
+    if (input.isAutoRepeat) return true;
+    if (home && view === home && homeTyping && !overlayOpen) home.webContents.send('typing:done'); // (as Start does there)
+    else toggleOverlay();
+    return true;
+  }
+  if (view === overlay && overlayOpen && key === 'Backspace') { if (!input.isAutoRepeat) handleAction(wc, 'back'); return true; }
+  if (!site || serviceField || (key === 'Escape' && siteFull) || (key === 'Backspace' && inFrame)) return false;
+  if (!input.isAutoRepeat) handleAction(wc, 'back');
+  return true;
 }
 
 // The size our screens are laid out for (Settings → Interface → Screen → Screen size), enlarged or
@@ -1011,6 +1038,9 @@ function openService(id, query) {
       } catch { /* the person can still sign in by hand */ }
     });
   }
+  siteFull = false;
+  service.webContents.on('enter-html-full-screen', () => { siteFull = true; });
+  service.webContents.on('leave-html-full-screen', () => { siteFull = false; });
   service.webContents.on('did-start-navigation', (_e, _url, _inPlace, isMainFrame) => {
     if (isMainFrame) { serviceField = null; updatePhoneState(); }
   });
@@ -1450,7 +1480,7 @@ function webSound(name) {
 
 const KEYMAP = { up: 'Up', down: 'Down', left: 'Left', right: 'Right', ok: 'Enter' };
 // On our own screens: delete a letter, and play/pause doubles as "type a space".
-const OUR_PAGE_KEYS = { delete: ['Backspace', null], playpause: ['Space', ' '], rclick: ['PageUp', null], lclick: ['PageDown', null] };
+const OUR_PAGE_KEYS = { delete: ['Delete', null], playpause: ['Space', ' '], rclick: ['PageUp', null], lclick: ['PageDown', null] };
 
 const EXIT_FULLSCREEN_JS = `(() => { if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return true; } return false; })()`;
 
@@ -1492,10 +1522,14 @@ function enterFullScreen(wc) {
   }, 600);
 }
 
+let pressing = false; // a key press of ours is on its way to a page (not the keyboard's)
 function pressKey(wc, keyCode, char) {
-  wc.sendInputEvent({ type: 'keyDown', keyCode });
-  if (char) wc.sendInputEvent({ type: 'char', keyCode: char });
-  wc.sendInputEvent({ type: 'keyUp', keyCode });
+  pressing = true;
+  try {
+    wc.sendInputEvent({ type: 'keyDown', keyCode });
+    if (char) wc.sendInputEvent({ type: 'char', keyCode: char });
+    wc.sendInputEvent({ type: 'keyUp', keyCode });
+  } finally { pressing = false; }
 }
 
 function handleAction(wc, action) {
@@ -1669,7 +1703,8 @@ function setPad(key, on) {
 ipcMain.handle('pads:list', (event) => (fromHome(event) ? padList() : []));
 ipcMain.handle('pads:set', (event, key, on) => { if (fromHome(event)) setPad(String(key), on === true); return fromHome(event) ? padList() : []; });
 
-ipcMain.on('input-kind', (event, kind, id) => {
+ipcMain.on('input-kind', (event, kind, id) => inputNow(kind, id));
+function inputNow(kind, id) {
   if (!INPUT_KINDS.includes(kind)) return;
   if (kind !== 'keyboard') {
     const v = /vendor:\s*([0-9a-f]{4})/i.exec(id || ''); const p = /product:\s*([0-9a-f]{4})/i.exec(id || '');
@@ -1685,7 +1720,7 @@ ipcMain.on('input-kind', (event, kind, id) => {
   saveUserConfig({ inputKind: CONFIG.inputKind, padFamily: CONFIG.padFamily, padModel: CONFIG.padModel });
   log.debug(`[input] now ${kind}${kind !== 'keyboard' ? ` (${model || 'model unknown'})` : ''}`);
   for (const v of [home, overlay, hints, service]) if (v && !v.webContents.isDestroyed()) v.webContents.send('input:kind', inputState());
-});
+}
 
 // The exact controller, for its own button pictures: from the USB ids in the name the controller
 // gives ("… (Vendor: 054c Product: 0ce6)"). Through Steam, every controller is Steam's own virtual
@@ -2821,6 +2856,7 @@ ipcMain.on('ui:action', (event, name, arg) => {
       break;
     case 'switch': openPage(arg); break;
     case 'grab-key': grabKeyFromPage(); break;
+    case 'select': if (fromHome(event)) home.webContents.send('select:pressed', CONFIG.selectDoes); break; // (/ on a keyboard)
     case 'back':
       if (fromOverlay(event)) handleAction(event.sender, 'back');
       // B where it has nothing to do on Home (nothing to step back to): open the menu.
@@ -3391,14 +3427,17 @@ function cleanMpvBindings(saved) {
 
 // Button names as printed on each kind of controller (by position: the bottom face button is A
 // on Xbox, ✕ on PlayStation, B on Nintendo). mpv's panels use the last controller you used.
-const buttonName = (i) => PAD_NAMES.nameOf(CONFIG.padModel || CONFIG.padFamily, i);
+const padButton = (i) => PAD_NAMES.nameOf(CONFIG.padModel || CONFIG.padFamily, i);
+// The same for a prompt in mpv: the key instead, when the keyboard was used last (player.js's MPV_KEYS).
+const buttonName = (i) => (byKeyboard() && (i === CONFIG.mpvBindings.skip ? 'S' : { 0: 'Enter', 1: 'Esc', 2: 'Del' }[i])) || padButton(i);
+const byKeyboard = () => CONFIG.inputKind === 'keyboard' && CONFIG.playback.appPad;
 
 // The panel of buttons mpv shows, for what's playing: 'video' (films and shows), 'song', 'station'
 // or 'live'. When the app reads the controller, that's the trigger menu (while L2 or R2 is held);
 // otherwise mpv's own panel (when it starts, while paused, and on the time button).
 function mpvHelp(kind = 'video') {
   const b = CONFIG.mpvBindings;
-  const keys = (...actions) => (actions.every((a) => b[a] != null) ? actions.map((a) => buttonName(b[a])) : null);
+  const keys = (...actions) => (actions.every((a) => b[a] != null) ? actions.map((a) => padButton(b[a])) : null);
   const items = [];
   const add = (label, ...actions) => { const k = keys(...actions); if (k) items.push({ keys: k, label }); };
   const one = { video: 'episode', song: 'song', station: 'station', live: 'channel' }[kind];
@@ -3425,7 +3464,7 @@ function mpvHelp(kind = 'video') {
   add('Stop', 'stop');
   return items;
 }
-const triggerNames = () => [CONFIG.mpvBindings.meta, CONFIG.mpvBindings.meta2].filter((x) => x != null).map(buttonName);
+const triggerNames = () => [CONFIG.mpvBindings.meta, CONFIG.mpvBindings.meta2].filter((x) => x != null).map(padButton);
 function mpvHelpFooter() {
   if (CONFIG.playback.appPad) {
     const t = triggerNames();
@@ -3448,8 +3487,11 @@ const mpvCommon = () => ({
   // The theme's colours, for the menus and panels drawn on mpv's screen.
   colors: (() => { const l = currentLook(); const c = { ...themes.scheme(l.colors).colors }; if (l.accent) c.accent = l.accent; return c; })(),
   // (Shown once when something starts, when the app reads the controller.)
+  keyboard: byKeyboard,
+  onKeys: () => { if (CONFIG.inputKind !== 'keyboard') inputNow('keyboard', null); },
   padHint: (() => {
     const b = CONFIG.mpvBindings;
+    if (byKeyboard()) return ['Tab for the menu', 'Space pauses · ◀ ▶ skip · Esc stops'];
     const menu = [b.menu2, b.menu].filter((x) => x != null).map((i) => PAD_NAMES.wordOf(CONFIG.padModel || CONFIG.padFamily, i)).join(' or ');
     const plain = [0, 1, 14, 15].filter((btn) => Object.keys(b).some((a) => b[a] === btn && !['menu', 'menu2'].includes(a))).map(buttonName).join(' ');
     return [menu ? `${menu} for the menu${plain ? ` · ${plain} work as usual` : ''}` : `${plain} work as usual`,
@@ -3685,6 +3727,7 @@ function cleanGamescope(saved) {
     personHow: g.personHow === 'keyboard' ? 'keyboard' : 'controller',
     webSize: WEB_SIZES.includes(g.webSize) ? g.webSize : 0, // websites in their own window this tall (0: off)
     madePort: g.madePort === true, // we opened Steam's debugging port (so we may close it again)
+    portForTiles: g.portForTiles === true, // ...opened only to add a tile to Steam: closed again after
     // Steam's dim and sleep times as they were before a film turned them off (put back when it
     // stops, or at the next start if the app was closed or killed meanwhile); null: nothing to put back.
     dimSaved: gamescope.goodTimes(g.dimSaved) ? g.dimSaved : null,
@@ -5878,7 +5921,11 @@ async function gamescopeState() {
 }
 // ---- Settings → Setup → Steam (steam.js)
 // Only the AppImage can be added (it's the one file that stays put; the updater replaces it in place).
-const steamState = () => ({ ...steam.state({ exe: process.env.APPIMAGE }), appImage: Boolean(process.env.APPIMAGE), gameMode: gamescope.inGameMode() });
+const steamLive = new Set(); // tiles put into the running Steam (its file may take a moment to say so)
+const steamState = () => {
+  const st = steam.state({ exe: process.env.APPIMAGE });
+  return { ...st, added: st.added || steamLive.has('app'), tvAdded: st.tvAdded || steamLive.has('tv'), appImage: Boolean(process.env.APPIMAGE), gameMode: gamescope.inGameMode(), doorSet: gamescope.flagOn() };
+};
 function runSteam(args) {
   if (process.env.SOFA_STEAM_RUNNING) { log.info(`[steam] (test) would run steam ${args.join(' ')}`); return; } // (tests: never the real Steam)
   // (Steam from the Flathub, when there's no steam command.)
@@ -5897,6 +5944,27 @@ function steamAdd(which = 'app') {
   } catch (err) {
     log.warn(`[steam] add to Steam failed: ${err.message}`);
     return { error: 'failed', detail: err.message };
+  }
+}
+// Steam open: ask it to add the tile itself, if it's listening (Decky's way in: gamescope.js). Nothing
+// closes, so this works in Game Mode. Otherwise as before: the list can only change with Steam closed.
+async function steamAddNow(which) {
+  const r = steamAdd(which);
+  if (!steam.steamRunning() || (!r.ok && r.error !== 'running') || !(await gamescope.steamPortOpen())) return r;
+  try {
+    const live = await steam.addLive({ exe: process.env.APPIMAGE, tiles: which === 'tv' ? ['tvOff'] : ['app'], run: gamescope.inSteam, log });
+    if (!live.ok) return r;
+    steamLive.add(which === 'tv' ? 'tv' : 'app');
+    log.info(`[steam] ${which === 'tv' ? 'TV Off' : 'SOFA King'} ${live.added ? 'added to Steam while it was open' : 'was in Steam already'}, pictures ${live.pictures ? 'put on' : 'missing'}`);
+    // (Opened only for this: closed again from Steam's next start.)
+    if (CONFIG.gamescope.portForTiles) {
+      if (!CONFIG.gamescope.steamDim && !gamescope.hasDecky()) gamescope.setFlag(false);
+      saveGamescope({ portForTiles: false });
+    }
+    return live;
+  } catch (err) {
+    log.warn(`[steam] the open Steam wouldn't add it: ${err.message}`);
+    return r.ok ? r : { error: 'live-failed' };
   }
 }
 // ---- Settings → Setup → Steam → Your TV (tvpower.js)
@@ -5980,7 +6048,22 @@ ipcMain.handle('tv:try', async (event, what) => {
   } catch (err) { return { error: err.code || 'failed' }; }
 });
 ipcMain.handle('steam:state', (event) => (fromHome(event) ? steamState() : null));
-ipcMain.handle('steam:add', (event, which) => (fromHome(event) ? { ...steamAdd(which), state: steamState() } : null));
+ipcMain.handle('steam:add', async (event, which) => {
+  if (!fromHome(event)) return null;
+  const r = await steamAddNow(which);
+  return { ...r, state: steamState() };
+});
+// Let SOFA King talk to Steam from Steam's next start (asked for first, in Settings).
+ipcMain.handle('steam:open-door', (event) => {
+  if (!fromHome(event)) return null;
+  if (!gamescope.flagOn()) {
+    const r = gamescope.setFlag(true);
+    if (!r.ok || !gamescope.flagOn()) return { error: 'failed' };
+    saveGamescope({ portForTiles: true });
+    log.info('[steam] Steam will listen for new tiles from its next start');
+  }
+  return { ok: true };
+});
 // Close Steam, add SOFA King, start Steam again (not in Game Mode: Steam is the whole screen there,
 // and closing it ends the session, this app included).
 ipcMain.handle('steam:restart-add', async (event, which) => {
@@ -6003,6 +6086,7 @@ ipcMain.handle('gamescope:set', async (event, key, value) => {
     const on = Boolean(value);
     // On: Steam opens its debugging port from its next start (a file in Steam's folder). Off:
     // closed again, if we opened it and Decky Loader doesn't need it.
+    if (on && CONFIG.gamescope.portForTiles) saveGamescope({ portForTiles: false, madePort: true }); // (opened for a tile: kept for this)
     if (on && !gamescope.flagOn()) { const r = gamescope.setFlag(true); if (r.ok) saveGamescope({ madePort: true }); }
     if (!on && CONFIG.gamescope.madePort && !gamescope.hasDecky()) { gamescope.setFlag(false); saveGamescope({ madePort: false }); }
     if (!on && CONFIG.gamescope.dimSaved) await steamDimmingBack();

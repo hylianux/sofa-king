@@ -113,12 +113,26 @@ const MPV_TIME_KEYS = ['o', 'P'];
 // mpv's own keys for moving the subtitles (z sooner, x or Shift+Z later): the app says how far.
 const MPV_TIMING_KEYS = { z: -0.1, Z: 0.1, x: 0.1 };
 
-function inputConf(bindings, seeks = {}) {
+// The keyboard in mpv, when the app does the menus: each key is a controller button (mpvcontrols.js),
+// so both work alike. (mpv's own Enter went to the next file, and its Escape only left full screen.)
+const MPV_KEYS = { ENTER: 0, KP_ENTER: 0, ESC: 1, BS: 1, DEL: 2, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15, TAB: 'menu', F10: 'menu', s: 'skip' };
+function keyLines(bindings, kind) {
+  const out = [];
+  for (const [key, to] of Object.entries(MPV_KEYS)) {
+    const b = to === 'menu' ? bindings.menu ?? bindings.menu2 : to === 'skip' ? bindings.skip : to;
+    if (b != null) out.push(`${key} ${b >= 12 && b <= 15 ? 'repeatable ' : ''}script-message tv-overlay-key ${b}`);
+  }
+  if (kind === 'live') out.push('PGUP playlist-prev', 'PGDWN playlist-next'); // (as up and down the guide)
+  return out;
+}
+
+function inputConf(bindings, seeks = {}, keys = null) {
   return Object.entries(bindings)
     .filter(([action, b]) => MPV_COMMANDS[action] && MPV_BUTTON[b])
     .map(([action, b]) => `${MPV_BUTTON[b]} ${action in SEEK_DEFAULTS ? seekCommand(action, SEEK_STEPS.includes(seeks[action]) ? seeks[action] : SEEK_DEFAULTS[action]) : MPV_COMMANDS[action]}`)
     .concat(NOT_MPV_VOLUME.map((k) => `${k} ignore`))
     .concat(NOT_MPV_OVERLAYS.map((k) => `${k} ignore`))
+    .concat(keys ? keyLines(bindings, keys) : [])
     .concat(MPV_TIME_KEYS.map((k) => `${k} script-message tv-overlay-time`))
     .concat(Object.entries(MPV_TIMING_KEYS).map(([k, by]) => `${k} no-osd add sub-delay ${by}`))
     .join('\n') + '\n';
@@ -386,13 +400,13 @@ function connect(socketPath, onMessage, watch = []) {
 // visual: for music and radio, the picture to show (visuals.js: 'cover', 'bars', … 'off'); null
 // for films. cover(index): a promise of the cover picture's path on disk for that entry, or null.
 // show: { cover, words } the album art over the picture, and the song's details (both on by default).
-function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, lyrics: lyricsFor, karaoke = false, show: showStart = null, onShow, kind = 'video', links, liveInfo = null, appPad = true, padHint = null, colors = null, volume = null, onVolume, subTimingOf = null, onSubTiming, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onSeam, onDry, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
+function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, lyrics: lyricsFor, karaoke = false, show: showStart = null, onShow, kind = 'video', links, liveInfo = null, appPad = true, padHint = null, colors = null, volume = null, onVolume, keyboard = () => false, onKeys, subTimingOf = null, onSubTiming, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onSeam, onDry, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
   setColors(colors); // (the theme's colours for the panels: Settings → Interface)
   const dir = sharedDir(how.via);
   const id = `tv-overlay-${process.pid}-${Date.now()}`;
   const socketPath = path.join(dir, `${id}.sock`);
   const confPath = path.join(dir, 'tv-overlay-input.conf');
-  fs.writeFileSync(confPath, inputConf(bindings, seeks));
+  fs.writeFileSync(confPath, inputConf(bindings, seeks, appPad ? kind : null));
 
   const files = [];
   entries.forEach((e) => {
@@ -473,6 +487,19 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
   }
 
   let rate = null; let seamAt = 0; // (onSeam: the frame rate, and when it last moved)
+  // A key on the keyboard, as the controller button it stands for. Held arrows repeat, no faster than
+  // the D-pad does.
+  let lastKey = { button: null, at: 0, sent: 0 };
+  function keyPressed(button) {
+    if (!controls || !Number.isInteger(button)) return;
+    if (onKeys) onKeys();
+    const now = Date.now();
+    const again = button >= 12 && lastKey.button === button && now - lastKey.at < 260;
+    if (again && now - lastKey.sent < 90) { lastKey.at = now; return; }
+    lastKey = { button, at: now, sent: now };
+    controls.input(button, again ? 'repeat' : 'down');
+    controls.input(button, 'up');
+  }
   const ipc = connect(socketPath, (msg) => {
     started = true;
     if (msg.event === 'property-change') {
@@ -561,6 +588,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       showSeek(1800);
     } else if (msg.event === 'client-message') {
       const args = msg.args || [];
+      if (args[0] === 'tv-overlay-key') return keyPressed(Number(args[1]));
       if (args[0] === 'tv-overlay-time') return showSeek(4000, true);
       if (args[0] === 'tv-overlay-help') return showHelp(state.paused ? 0 : HELP_MS);
       if (args[0] === 'tv-overlay-sound') return nextSound();
@@ -931,6 +959,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
 
   // ---- the controller, read by the app: plain presses, the hold buttons, and the menu (mpvcontrols.js)
   const controls = appPad ? createControls({
+    keyboard,
     send: (cmd) => ipc.send(cmd),
     ask: (cmd) => ipc.ask(cmd),
     state,

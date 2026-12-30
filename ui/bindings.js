@@ -16,8 +16,7 @@
   // you have the mouse for clicking, and the website's own keys.
   function keyName(action) {
     if (page !== 'home.html' && ['rclick', 'lclick', 'keyboard'].includes(action)) return null;
-    if (page === 'hints.html') return { scrollup: 'PgUp', scrolldown: 'PgDn', menu: 'F10', esc: 'Esc' }[action] || null;
-    if (action === 'scrollup') return '⇧Tab';
+    if (page === 'hints.html') return { scrollup: 'PgUp', scrolldown: 'PgDn', menu: 'Tab', back: 'Esc' }[action] || null;
     return P.keyFor(action);
   }
   const textFor = (action) => (kind === 'keyboard' ? keyName(action) : (current[action] == null ? null : nameOf(current[action])));

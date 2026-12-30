@@ -23,6 +23,7 @@ if (QUICK) {
 fs.rmSync(HOME, { recursive: true, force: true });
 process.env.HOME = HOME;
 process.env.SOFA_STEAM_RUNNING = '0';
+process.env.SOFA_STEAM_CEF_PORT = '18098'; // (nothing there: never the real Steam)
 // The regular "is the TV on?" check every 1.5 s (30 s really), and the TV only woken once it's been
 // off 4 s (15 s really).
 process.env.SOFA_TV_POLL_MS = '1500';

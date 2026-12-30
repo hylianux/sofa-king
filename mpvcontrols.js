@@ -83,6 +83,9 @@ const MENU_ITEMS = {
 //   title()          what's playing, for the menu's top line
 //   motion           false: nothing slides (Settings → Interface → Screen → Animations off)
 function createControls(opts) {
+  // The panels' button hints, as keys when the keyboard is what you're using.
+  const AS_KEYS = { A: 'Enter', B: 'Esc', X: 'Del', Y: 'S' };
+  const hintsFor = (list, ...rest) => hints(opts.keyboard && opts.keyboard() ? list.map(([ks, label]) => [ks.map((k) => AS_KEYS[k] || k), label]) : list, ...rest);
   const { send, ask, state, kind, bindings } = opts;
   const seeks = opts.seeks || {};
   const items = (MENU_ITEMS[kind] || MENU_ITEMS.video).filter((x) => x !== 'qr' || opts.links)
@@ -138,7 +141,7 @@ function createControls(opts) {
     const out = [topBar(i0), scrimBottom(360, 1)];
     const hasBar = i0.duration > 0 && kind !== 'live' && kind !== 'station';
     out.push(progress(i0, BAR_Y, 1, { target: mode === 'playhead' ? target : null, big: mode === 'playhead' }));
-    if (MENU_HINTS[mode]) out.push(hints(MENU_HINTS[mode], 640, hasBar ? BAR_Y + 24 : BAR_Y + 8, 1, 22));
+    if (MENU_HINTS[mode]) out.push(hintsFor(MENU_HINTS[mode], 640, hasBar ? BAR_Y + 24 : BAR_Y + 8, 1, 22));
     // The buttons: round, icon only; the chosen one solid white with its name under it.
     const iconOf = (id) => (id === 'pause' ? (state.paused ? 'play' : 'pause') : ICON_OF[id]);
     const radius = (id) => (id === 'pause' ? 29 : 24);
@@ -207,7 +210,7 @@ function createControls(opts) {
     });
     if (first > 0) out.push(icon('up', x0 + W / 2 - 9, y0 - 26, C.white, '&H80&', 18));
     if (first + SHOW_ROWS < list.options.length) out.push(icon('down', x0 + W / 2 - 9, y0 + SHOW_ROWS * ROWH - 2, C.white, '&H80&', 18));
-    out.push(hints([[['▲', '▼'], 'Choose'], [['A'], 'Select'], [['B'], 'Back']], x0 + W / 2, 676, 1, 22));
+    out.push(hintsFor([[['▲', '▼'], 'Choose'], [['A'], 'Select'], [['B'], 'Back']], x0 + W / 2, 676, 1, 22));
     draw(POP_ID, out.join('\n'));
   }
 
@@ -222,7 +225,7 @@ function createControls(opts) {
     draw(POP_ID, [panel(x0, y0, W, H, 24, 1, 0x0C),
       text(`Subtitles: ${timingWords(state.subDelay, state.subSpeed)}`, { x: 640, y: y0 + 44, an: 5, fs: 28, w: 700, font: DISPLAY }),
       note ? text(note, { x: 640, y: y0 + 80, an: 5, fs: 18, w: 500, color: C.soft }) : '',
-      hints([[['◀'], 'Sooner'], [['▶'], 'Later'], [['Y'], 'Fix drift'], [['A'], 'Keep'], [['B'], 'Put it back'], [['X'], 'Reset']], 640, y0 + H - 36, 1, 24)].filter(Boolean).join('\n'));
+      hintsFor([[['◀'], 'Sooner'], [['▶'], 'Later'], [['Y'], 'Fix drift'], [['A'], 'Keep'], [['B'], 'Put it back'], [['X'], 'Reset']], 640, y0 + H - 36, 1, 24)].filter(Boolean).join('\n'));
   }
   function setTiming(delay, speed, note) {
     state.subDelay = Math.round(Math.max(-600, Math.min(600, delay)) * 1000) / 1000;
@@ -352,7 +355,7 @@ function createControls(opts) {
       out.push(text(page.qr.label || 'Scan for more', { x: qx + QR / 2, y: qy + QR + 26, an: 5, fs: 15, w: 600, color: C.soft }));
       out.push(text('Point your phone\'s camera at it', { x: qx + QR / 2, y: qy + QR + 48, an: 5, fs: 13, w: 400, color: C.dim }));
     }
-    out.push(hints([[['B'], 'Close']], 640, y0 + h - 30, 1, 22));
+    out.push(hintsFor([[['B'], 'Close']], 640, y0 + h - 30, 1, 22));
     mode = 'info';
     draw(POP_ID, out.join('\n'));
   }

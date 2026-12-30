@@ -8,6 +8,9 @@
 // only be added while Steam is closed. Pictures are plain files in config/grid/, named after the
 // game's number, and can be put there any time (Steam shows them after its next start). Every
 // other game in the file is kept exactly as it was.
+//
+// With Steam's debugging port open (Decky Loader keeps it open), a running Steam can be asked to add
+// the game itself, as Decky's plugins do: nothing closes, so it works in Game Mode too (addLive).
 
 const fs = require('fs');
 const os = require('os');
@@ -224,6 +227,57 @@ function addTile({ exe, home, tile }) {
   return { ok: true, added, updated, pictures, waiting };
 }
 
+// ---------------------------------------------------------------- while Steam is open
+
+// Steam's own numbers for the pictures: tall tile, banner, logo, wide tile. (The icon is a file, named in the shortcut.)
+const LIVE_PICTURES = [['library-600x900.png', 0], ['hero-3840x1240.png', 1], ['logo-1280x400.png', 2], ['wide-920x430.png', 3]];
+// Runs in Steam's page. Answers { id, added }. A tile that couldn't be finished is taken out again.
+const addScript = (o) => `(async () => {
+  const o = ${JSON.stringify(o)};
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const all = () => (typeof appStore === 'undefined' ? [] : [...(appStore.allApps || [])]);
+  const there = all().find((a) => a.app_type === 1073741824 && (o.id ? a.appid === o.id : a.display_name === o.name));
+  if (there) return { id: there.appid, added: false };
+  if (o.id) return { id: o.id, added: false };
+  const id = await SteamClient.Apps.AddShortcut(o.name, o.exe, o.launch, '');
+  if (!id) throw new Error('Steam gave it no number');
+  try {
+    for (let i = 0; i < 20 && !all().some((a) => a.appid === id); i++) await wait(150);
+    await SteamClient.Apps.SetShortcutName(id, o.name);
+    await SteamClient.Apps.SetShortcutExe(id, '"' + o.exe + '"');
+    await SteamClient.Apps.SetShortcutStartDir(id, '"' + o.dir + '"');
+    await SteamClient.Apps.SetAppLaunchOptions(id, o.launch);
+  } catch (err) { try { SteamClient.Apps.RemoveShortcut(id); } catch { /* gone */ } throw err; }
+  return { id, added: true };
+})()`;
+// run(script, ms): runs it in Steam's page (gamescope.inSteam).
+async function addLive({ exe, home, tiles = ['app'], run, log = null }) {
+  if (!exe) return { error: 'no-appimage' };
+  const sum = { ok: true, live: true, added: 0, updated: 0, pictures: 0, waiting: 0 };
+  for (const t of tiles) {
+    const tile = TILES[t];
+    // (The signed-in account is the one Steam has open.)
+    const place = look(exe, home, tile)[0];
+    if (!place) return { error: 'no-steam' };
+    const known = place.ours ? get(place.ours[2], 'appid') : null;
+    const r = await run(addScript({ id: known == null ? 0 : known >>> 0, name: tile.name, exe, dir: path.dirname(exe), launch: tile.launch }), 12000);
+    if (!r || !r.id) throw new Error('Steam gave no answer');
+    const id = r.id >>> 0;
+    if (r.added) sum.added++;
+    // The pictures: a missing one doesn't undo the tile.
+    try {
+      const icon = copyPictures(path.join(path.dirname(place.file), 'grid'), id, tile.art);
+      for (const [file, kind] of LIVE_PICTURES) {
+        const data = fs.readFileSync(path.join(tile.art, file)).toString('base64');
+        await run(`SteamClient.Apps.SetCustomArtworkForApp(${id}, '${data}', 'png', ${kind}).then(() => 1)`, 12000);
+      }
+      await run(`(async () => { await SteamClient.Apps.SetShortcutIcon(${id}, ${JSON.stringify(icon)}); return 1; })()`);
+      sum.pictures++;
+    } catch (err) { if (log) log.warn(`[steam] ${tile.name} is in Steam, but not all its pictures: ${err.message}`); }
+  }
+  return sum;
+}
+
 // Written beside it first, then swapped in, with the old one kept as shortcuts.vdf.sofa-king-backup.
 function save(p) {
   fs.mkdirSync(path.dirname(p.file), { recursive: true });
@@ -233,4 +287,4 @@ function save(p) {
   fs.renameSync(tmp, p.file);
 }
 
-module.exports = { state, add, steamRunning, parseVdf, buildVdf, shortcutId, NAME, TILES };
+module.exports = { state, add, addLive, steamRunning, parseVdf, buildVdf, shortcutId, NAME, TILES };

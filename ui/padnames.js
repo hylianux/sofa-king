@@ -38,8 +38,8 @@
   };
   // The keys that do the same on a keyboard (null: no key; that hint is hidden).
   const KEYS = {
-    ok: 'Enter', back: 'Esc', menu: 'F10', delete: 'Backspace', playpause: 'Space',
-    scrollup: 'Shift+Tab', scrolldown: 'Tab', rclick: 'PgUp', lclick: 'PgDn', esc: 'Esc', keyboard: null,
+    ok: 'Enter', back: 'Esc', menu: 'Tab', delete: 'Del', playpause: 'Space',
+    scrollup: 'Ctrl ◀', scrolldown: 'Ctrl ▶', rclick: 'PgUp', lclick: 'PgDn', esc: '/', keyboard: null,
   };
   const FAMILY_NAMES = { generic: 'Controller', xbox: 'Xbox controller', playstation: 'PlayStation controller', nintendo: 'Nintendo controller', steam: 'Steam controller' };
   // family: a family name or a model name (a model's own names first, then its family's).

@@ -18,6 +18,8 @@ Settings → Setup → Home servers (and Plex's list) says under each server how
 - **Can't be reached** (yellow): it didn't answer, since when, and when it last did. **Try again** asks it now.
 - **Signed out** (red): it answered but didn't accept SOFA King's sign-in (a password changed, or the sign-in was removed on the server). **Sign in** signs in again.
 
+A server can be signed in and still say no to Live TV: that's a permission of its own, which the server's owner gives each account (Jellyfin's Dashboard → Users). Settings → Setup → TV stations says so beside that server; signing in again doesn't change it.
+
 While any server can't be reached or is signed out, Home's top bar shows a small notice beside the clock naming it (or how many have trouble). Press it to go straight to that server in Settings. It goes away as soon as the server is fine again.
 
 ## A server that doesn't answer
@@ -74,7 +76,7 @@ How to control it:
 
 mpv's volume only changes this way: the keyboard's volume keys, the mouse wheel and Steam's *Steam button + stick* shortcut change your computer's volume as usual, and leave mpv's alone. Let go and the panel goes. **Trigger lock:** press L2 and R2 together, and the buttons keep working this way with nothing held and no panel in the way; press both again to go back.
 
-On a keyboard, mpv's own overlays are switched off, so a stray key can't leave them on screen: its old control bar (Delete), the time in the corner (Shift+O), its stats (I, ?), its command line (`) and its pop-up menus (g and a letter, Ctrl+P, right-click). O and P show SOFA King's own time and progress line instead. mpv's other keyboard shortcuts (Space to pause, the arrows to skip, and so on) still work.
+On a keyboard, mpv's own overlays are switched off, so a stray key can't leave them on screen: its old control bar, the time in the corner (Shift+O), its stats (I, ?), its command line (`) and its pop-up menus (g and a letter, Ctrl+P, right-click). O and P show SOFA King's own time and progress line instead. mpv's other keyboard shortcuts (Space to pause, the arrows to skip, and so on) still work.
 
 **The menu** (▲ or Start) looks like a streaming app's: the picture darkens softly at the top and bottom, the title sits at the top left (an episode's show, with the episode under it), the time and when it'll end at the top right, and a fine line runs across the bottom with a glowing dot travelling along it (small gaps in the line mark chapters), with the time so far and the time left under it. The same line shows for a moment whenever you skip back or ahead, and subtitles move up out of its way while it's there. Under it, a row of round buttons; the lit one says what it is. **◀ ▶** choose (while it's up they only choose: nothing skips behind it), **A** picks, **B** closes it (without stopping), and it goes by itself after 5 seconds without a press (QR codes stay until you close them). Subtitles, audio, speakers and the music picture open as a list down the right-hand side, with a tick by the one in use.
 

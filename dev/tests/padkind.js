@@ -34,7 +34,7 @@ app.whenReady().then(async () => {
     const tabKey = () => js(`document.querySelector('#tabs [data-bind="scrollup"]').textContent`);
 
     wc.sendInputEvent({ type: 'keyDown', keyCode: 'Down' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Down' }); await wait(600);
-    check('a key press: hints show keys (Enter, F10, ⇧Tab)', (await hint('ok')) === 'Enter' && (await hint('menu')) === 'F10' && (await tabKey()) === '⇧Tab', `${await hint('ok')} ${await hint('menu')} ${await tabKey()}`);
+    check('a key press: hints show keys (Enter, Tab, Ctrl ◀)', (await hint('ok')) === 'Enter' && (await hint('menu')) === 'Tab' && (await tabKey()) === 'Ctrl ◀', `${await hint('ok')} ${await hint('menu')} ${await tabKey()}`);
     check('kept as keyboard', readConfig().inputKind === 'keyboard');
 
     await pad('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)');
@@ -51,10 +51,10 @@ app.whenReady().then(async () => {
     await pad('8BitDo Something (STANDARD GAMEPAD Vendor: 2dc8 Product: 6001)');
     check('any other controller: A, Start, L1', (await hint('ok')) === 'A' && (await hint('menu')) === 'Start');
 
-    // Tab changes tab (as R1 does).
+    // Ctrl+Right changes tab (as R1 does).
     await js("setView('home'); document.querySelector('#tabs .tab.chosen').focus(); 0"); await wait(300);
-    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Tab' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Tab' }); await wait(700);
-    check('Tab goes to the next tab', (await js('view')) !== 'home', await js('view'));
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Right', modifiers: ['control'] }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Right', modifiers: ['control'] }); await wait(700);
+    check('Ctrl+Right goes to the next tab', (await js('view')) !== 'home', await js('view'));
     check('...and the hints are keys again', (await hint('ok')) === 'Enter');
     await js("setView('home'); 0");
     await js("openSettings({ focus: 'input-now' }); setSettingsTab('controller'); 0"); await wait(600);

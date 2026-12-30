@@ -9,6 +9,7 @@ const HOME = path.join(OUTDIR, 'home-steam');
 fs.rmSync(HOME, { recursive: true, force: true });
 process.env.HOME = HOME; // (before anything asks where home is)
 process.env.SOFA_STEAM_RUNNING = '1';
+process.env.SOFA_STEAM_CEF_PORT = '18099'; // (nothing there: never the real Steam)
 process.env.APPIMAGE = path.join(HOME, 'Applications', 'SOFA-King-0.1.0-beta.22-x86_64.AppImage');
 delete process.env.GAMESCOPE_WAYLAND_DISPLAY;
 const { app, BaseWindow } = require('electron');

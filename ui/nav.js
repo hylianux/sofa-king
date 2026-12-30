@@ -154,7 +154,7 @@
       move(ARROWS[e.key]);
     } else if (e.key === 'Enter' && document.activeElement && document.activeElement.matches('[data-nav]')) {
       sound('select');
-    } else if (e.key === 'Escape') {
+    } else if (e.key === 'Escape' || (e.key === 'Backspace' && !e.repeat && !(window.tvTypes && window.tvTypes()))) { // (Backspace: a letter while typing, else back)
       e.preventDefault();
       sound('back');
       // The page gets first go at "back" (e.g. close a detail screen); otherwise tell the app.
