@@ -11,7 +11,7 @@ const net = require('net');
 const path = require('path');
 const { spawn } = require('child_process');
 const visuals = require('./visuals');
-const { createControls } = require('./mpvcontrols');
+const { createControls, timingWords } = require('./mpvcontrols');
 const { lineAt } = require('./lyrics');
 
 // Standard gamepad button numbers -> mpv's names for them.
@@ -110,6 +110,8 @@ const NOT_MPV_VOLUME = ['VOLUME_UP', 'VOLUME_DOWN', 'MUTE', 'WHEEL_UP', 'WHEEL_D
 const NOT_MPV_OVERLAYS = ['DEL', 'O', 'I', 'i', '?', '`', 'F8', 'F9', 'Ctrl+p', 'MENU', 'Shift+F10', 'MBTN_RIGHT',
   ...'psSavtcelLdhwbrm'.split('').map((k) => `g-${k}`)];
 const MPV_TIME_KEYS = ['o', 'P'];
+// mpv's own keys for moving the subtitles (z sooner, x or Shift+Z later): the app says how far.
+const MPV_TIMING_KEYS = { z: -0.1, Z: 0.1, x: 0.1 };
 
 function inputConf(bindings, seeks = {}) {
   return Object.entries(bindings)
@@ -118,6 +120,7 @@ function inputConf(bindings, seeks = {}) {
     .concat(NOT_MPV_VOLUME.map((k) => `${k} ignore`))
     .concat(NOT_MPV_OVERLAYS.map((k) => `${k} ignore`))
     .concat(MPV_TIME_KEYS.map((k) => `${k} script-message tv-overlay-time`))
+    .concat(Object.entries(MPV_TIMING_KEYS).map(([k, by]) => `${k} no-osd add sub-delay ${by}`))
     .join('\n') + '\n';
 }
 
@@ -359,6 +362,8 @@ function connect(socketPath, onMessage, watch = []) {
 //   onMessage(args)                    a script-message from a button
 //   onExit(error)                      mpv closed
 //   onPlaying(index)                   it's open and starting (optional)
+//   onSeam(position)                   one video ran into the next inside the same stream (optional)
+//   onDry()                            it ran out of video and is waiting for more (optional)
 //   loadingText(index)                 text under the loading animation (optional)
 //   onMetadata(tags)                   the stream's tags changed: a radio station's "now playing" (optional)
 //   onPadless()                        this mpv can't read the controller: the app should pass
@@ -375,10 +380,13 @@ function connect(socketPath, onMessage, watch = []) {
 // title's pages [{ name, url }] for the menu's QR codes (films and shows). appPad: the app reads the
 // controller and drives mpv (the menu, the hold buttons); false lets mpv read it itself, if it can.
 // volume: mpv's volume to start at (0–130; null: mpv's own). onVolume(v): it changed (to keep).
+// subTimingOf(index): how that file's subtitles were moved before, { delay, speed } (seconds, and how
+// fast they run), or null; each file starts there, not where the last one was left.
+// onSubTiming(index, { delay, speed }): they were moved (to keep).
 // visual: for music and radio, the picture to show (visuals.js: 'cover', 'bars', … 'off'); null
 // for films. cover(index): a promise of the cover picture's path on disk for that entry, or null.
 // show: { cover, words } the album art over the picture, and the song's details (both on by default).
-function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, lyrics: lyricsFor, karaoke = false, show: showStart = null, onShow, kind = 'video', links, liveInfo = null, appPad = true, padHint = null, colors = null, volume = null, onVolume, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
+function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token', screenArgs = [], bindings, help = [], helpFooter = '', sound = 'auto-safe', motion = true, seeks, rewindOnResume = false, visual = null, cover, lyrics: lyricsFor, karaoke = false, show: showStart = null, onShow, kind = 'video', links, liveInfo = null, appPad = true, padHint = null, colors = null, volume = null, onVolume, subTimingOf = null, onSubTiming, autoplay, onFileStart, onFileEnd, onState, onMessage, onExit, onPlaying, onSeam, onDry, onMetadata, onPadless, onSound, onVisual, loadingText, logFile, log }) {
   setColors(colors); // (the theme's colours for the panels: Settings → Interface)
   const dir = sharedDir(how.via);
   const id = `tv-overlay-${process.pid}-${Date.now()}`;
@@ -427,16 +435,44 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
   let started = false; // mpv got as far as talking to us (so a later error exit isn't "failed to start")
 
   // A file of the list starts (index i).
+  let subTimingFrom = Infinity; // (changes before this are the file starting, not you)
+  // Words shown much sooner have to be read from further on in the film than mpv usually reads
+  // ahead (150 MB: under a minute of a big one), or nothing shows. Then it reads as far as needed,
+  // up to 1 GB.
+  let readAhead = false;
+  async function readSubsAhead() {
+    if (kind !== 'video') return;
+    // (A film mpv opened before we were connected told us its length too early to be kept: ask.)
+    const i = current;
+    if (state.duration == null) { const v = await ipc.ask(['get_property', 'duration']); if (i === current && state.duration == null && v > 0) state.duration = v; }
+    const d = state.duration;
+    if (!(d > 0)) return;
+    const own = (t) => (t - (state.subDelay || 0)) / (state.subSpeed || 1);
+    const ahead = Math.max(own(0), own(d) - d);
+    if (ahead < 10) { if (readAhead) { readAhead = false; ipc.send(['set_property', 'demuxer-max-bytes', 150 * 1024 ** 2]); } return; }
+    const size = await ipc.ask(['get_property', 'file-size']);
+    const want = size > 0 ? (size / d) * (ahead + 30) * 1.5 : 512 * 1024 ** 2;
+    readAhead = true;
+    ipc.send(['set_property', 'demuxer-max-bytes', Math.round(Math.min(1024 ** 3, Math.max(150 * 1024 ** 2, want)))]);
+  }
   function beginFile(i) {
     current = i;
     state.position = null;
     state.duration = null;
+    const { delay = 0, speed = 1 } = (subTimingOf && subTimingOf(i)) || {};
+    if (delay !== (state.subDelay || 0)) ipc.send(['set_property', 'sub-delay', delay]);
+    if (speed !== (state.subSpeed || 1)) ipc.send(['set_property', 'sub-speed', speed]);
+    state.subDelay = delay; state.subSpeed = speed;
+    subTimingFrom = Date.now() + 1000;
+    if (controls) controls.newFile();
+    readSubsAhead();
     startLoading(current);
     visualFile(current);
     lyricsFile(current);
     onFileStart(current);
   }
 
+  let rate = null; let seamAt = 0; // (onSeam: the frame rate, and when it last moved)
   const ipc = connect(socketPath, (msg) => {
     started = true;
     if (msg.event === 'property-change') {
@@ -454,7 +490,19 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
           if (rewindOnResume) ipc.send(['seek', -1, 'relative+exact']);
         }
       }
-      else if (msg.name === 'duration' && typeof msg.data === 'number') state.duration = msg.data;
+      else if (msg.name === 'duration' && typeof msg.data === 'number') {
+        const first = state.duration == null; state.duration = msg.data;
+        if (first) readSubsAhead(); // (subtitles moved last time)
+      }
+      else if (msg.name === 'sub-delay') {
+        // (Moved with the keyboard; the timing panel tells us itself, below.)
+        if (typeof msg.data !== 'number' || Date.now() < subTimingFrom || current == null) return;
+        const by = Math.round(msg.data * 1000) / 1000;
+        if (by === (state.subDelay || 0)) return;
+        state.subDelay = by;
+        subsMoved();
+        showPanel(TOAST_ID, (k) => toastPanel([`Subtitles: ${timingWords(by, state.subSpeed)}`], k), 2500);
+      }
       else if (msg.name === 'volume') {
         if (typeof msg.data !== 'number') return;
         // (Not the first answer, which is just where it starts.)
@@ -463,6 +511,18 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
         if (onVolume) onVolume(Math.round(msg.data));
         return;
       }
+      else if (msg.name === 'estimated-vf-fps') {
+        // Steady all through a video; where two were joined into one stream, the frames don't quite
+        // meet, and it moves.
+        const v = msg.data; const now = Date.now();
+        if (typeof v !== 'number' || !(v > 0)) { rate = null; return; }
+        if (rate && Math.abs(v / rate.v - 1) <= 0.0015) return;
+        const steady = rate && now - rate.at > 3000 && now - seamAt > 12000;
+        rate = { v, at: now };
+        if (steady && current != null && !state.paused) { seamAt = now; onSeam(state.position); }
+        return;
+      }
+      else if (msg.name === 'paused-for-cache') { if (msg.data === true && current != null && onDry) onDry(); return; }
       else if (msg.name === 'media-title') { state.title = typeof msg.data === 'string' ? msg.data : ''; return; }
       else if (msg.name === 'chapter-list') { state.chapters = Array.isArray(msg.data) ? msg.data.map((c) => c && c.time).filter((t) => typeof t === 'number') : []; return; }
       else if (msg.name === 'height') state.height = typeof msg.data === 'number' ? msg.data : null;
@@ -483,13 +543,16 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       // The same entry started again (a live channel tuned in again, asked for by us): mpv's position
       // didn't change, so it said nothing; it's the one it was on. (Here, not only once it's loaded: one that
       // fails to open must still be reported as that file ending.)
+      // (mpv may start the next entry for a blink before going back, so this stays until the one asked for
+      // has loaded or failed: forgotten too soon, a channel that didn't open went unnoticed, and mpv
+      // carried on to the next channel.)
       if (again && current == null && state.index != null) beginFile(state.index);
-      again = false;
     } else if (msg.event === 'end-file') {
       if (log) log.debug(`[mpv] file ${closedEarly ? '(the one before)' : current} ended: ${msg.reason}${msg.file_error ? ` (${msg.file_error})` : ''}`);
       // "redirect": mpv read it as a list and is opening what's in it; the file isn't done yet.
       if (msg.reason === 'redirect') return;
       if (closedEarly) { closedEarly = false; return; }
+      if (msg.reason === 'error') again = false;
       if (current != null) {
         onFileEnd(current, msg.reason, state.position, state.duration);
         current = null;
@@ -509,6 +572,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       // so it said nothing about it; the file is the one it was on. (By now a real change of
       // position has always been reported.)
       if (current == null && state.index != null) { beginFile(state.index); closedEarly = false; }
+      again = false;
       // The stream is open: pictures are about to appear.
       stopLoading();
       // The first time, the buttons show for a few seconds.
@@ -517,7 +581,7 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
       visualLoaded(current);
       if (current != null && onPlaying) onPlaying(current);
     }
-  }, ['media-title', 'volume', 'chapter-list', ...(onMetadata ? ['metadata'] : [])]);
+  }, ['media-title', 'volume', 'chapter-list', 'sub-delay', ...(onMetadata ? ['metadata'] : []), ...(onSeam ? ['estimated-vf-fps'] : []), ...(onDry ? ['paused-for-cache'] : [])]);
 
   // While a file (or a live channel) is opening, a little animation, so you know it's coming.
   // Drawn with mpv's osd-overlay (styled text straight to the screen). show-text can't be used for
@@ -699,6 +763,10 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     if (!graph) { ipc.send(['set_property', 'aid', 1]); ipc.send(['set_property', 'vid', 'auto']); }
   }
   // After changing subtitles or the audio track with a button: which one it is now.
+  function subsMoved() {
+    if (onSubTiming && current != null) onSubTiming(current, { delay: state.subDelay || 0, speed: state.subSpeed || 1 });
+    readSubsAhead();
+  }
   async function sayTrack(type) {
     const tracks = (await ipc.ask(['get_property', 'track-list'])) || [];
     const on = tracks.find((t) => t.type === type && t.selected);
@@ -884,6 +952,11 @@ function play({ how, entries, startIndex = 0, token, tokenHeader = 'X-Emby-Token
     visuals: visualNow ? visuals.VISUALS.map((v) => ({ id: v.id, name: v.name })) : null,
     visual: () => visualNow,
     setVisual,
+    setTiming: ({ delay, speed }) => {
+      ipc.send(['set_property', 'sub-speed', speed]);
+      ipc.send(['set_property', 'sub-delay', delay]);
+      subsMoved();
+    },
     show: () => ({ ...show }),
     setShow,
     queue: kind === 'song' && entries.length > 1 ? queueList : null,

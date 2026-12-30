@@ -543,7 +543,10 @@ function createJellyfin({ deviceId, version, log = { debug() {}, info() {} }, in
   }
 
   // Start a live channel: the server opens its tuner (or stream) and hands back where to watch.
+  const closing = new Map(); // server address -> the copies of channels it's still ending
   async function openLive(server, channelId) {
+    // (An old copy still being ended would take the new one with it.)
+    await closing.get(server.url);
     // Opening a tuner can take a while (Tunarr starts a stream from scratch; an antenna tuner has
     // to lock on), and the server only answers once it's open.
     const r = await req(server.url, `/Items/${channelId}/PlaybackInfo`, {
@@ -598,12 +601,23 @@ function createJellyfin({ deviceId, version, log = { debug() {}, info() {} }, in
     // at home), and Jellyfin repackages it into something mpv reads reliably. The channel's own
     // address is only tried first if Jellyfin can't pass the stream on at all.
     if (direct && !serverCanPass) return { url: direct, liveStreamId: src.LiveStreamId || null, alt: url, directFirst: true, why: 'server-cannot' };
-    return { url, liveStreamId: src.LiveStreamId || null, alt: direct };
+    return { url, liveStreamId: src.LiveStreamId || null, playSessionId: r.PlaySessionId || null, alt: direct };
   }
 
-  async function closeLive(server, liveStreamId) {
-    if (!liveStreamId) return;
-    await req(server.url, '/LiveTv/LiveStreams/Close', { method: 'POST', token: server.token, query: { liveStreamId } }).catch(() => {});
+  // Done with a channel: the copy the server was making for us ends first, then its stream. Left
+  // running, that copy ends by itself a minute later and closes the channel's stream as it goes,
+  // even when we've tuned in to the same channel again meanwhile: it then stopped every minute.
+  function closeLive(server, liveStreamId, playSessionId) {
+    if (!liveStreamId) return Promise.resolve();
+    const before = closing.get(server.url);
+    const done = (async () => {
+      await before;
+      if (playSessionId) await req(server.url, '/Videos/ActiveEncodings', { method: 'DELETE', token: server.token, query: { deviceId: deviceId(), playSessionId } }).catch(() => {});
+      await req(server.url, '/LiveTv/LiveStreams/Close', { method: 'POST', token: server.token, query: { liveStreamId } }).catch(() => {});
+    })();
+    closing.set(server.url, done);
+    done.then(() => { if (closing.get(server.url) === done) closing.delete(server.url); });
+    return done;
   }
 
   // A show's TMDB id, for filling in episode titles and plots the server doesn't have.

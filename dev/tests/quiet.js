@@ -35,5 +35,7 @@ if (process.env.SOFA_TEST_SOUND !== '1') {
 const runtime = fs.mkdtempSync(path.join(require('os').tmpdir(), 'sofa-test-'));
 process.env.XDG_RUNTIME_DIR = runtime;
 process.on('exit', () => { try { fs.rmSync(runtime, { recursive: true, force: true }); } catch { /* fine */ } });
+// Tests don't listen to your real controllers: only to pretend ones (pads.js) a test makes here.
+process.env.SOFA_PADS_DIR = path.join(runtime, 'pads');
 const MPV_MARK = path.join(runtime, 'tv-overlay-input.conf').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 module.exports.killMpv = () => { try { require('child_process').execFileSync('pkill', ['-f', MPV_MARK]); } catch { /* none running */ } };

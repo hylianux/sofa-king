@@ -20,6 +20,7 @@ const gamescope = require('./gamescope');
 const apps = require('./apps');
 const steam = require('./steam');
 const { createTvPower, tvBase } = require('./tvpower');
+const { createPads } = require('./pads');
 const tvBrands = require('./tvbrands');
 const { createTvWake } = require('./tvwake');
 const { watchMedia } = require('./medialog');
@@ -143,6 +144,8 @@ app.commandLine.appendSwitch('enable-spatial-navigation');
 const WINDOWED = process.argv.includes('--windowed') || app.commandLine.hasSwitch('windowed');
 const SERVICE_PARTITION = 'persist:tv'; // logins survive restarts
 const MENU_KEYS = new Set(['F10', 'ContextMenu']); // keyboard / remote keys that open the overlay
+// Keys that remote controls send, by what they do here (the arrows, Enter and Escape already work).
+const REMOTE_KEYS = { BrowserBack: 'back', GoBack: 'back', Exit: 'back', Cancel: 'back', Select: 'ok', Accept: 'ok', ChannelUp: 'rclick', ChannelDown: 'lclick' };
 const PRELOAD = path.join(__dirname, 'preload.js');
 const ui = (file) => path.join(__dirname, 'ui', file);
 
@@ -264,6 +267,8 @@ function loadConfig() {
       ? merged.history.filter((h) => h && (h.kind === 'movie' || h.kind === 'tv') && Number.isInteger(h.id)).slice(0, 30) : [],
     tried: cleanTried(merged.tried),
     jumpHidden: cleanJumpHidden(merged.jumpHidden),
+    subDelays: cleanSubDelays(merged.subDelays),
+    pads: cleanPads(merged.pads), // controllers seen so far, and the ones switched off
     inputKind: ['keyboard', 'xbox', 'playstation', 'nintendo', 'steam', 'generic'].includes(merged.inputKind) ? merged.inputKind : 'generic',
     padFamily: ['xbox', 'playstation', 'nintendo', 'steam', 'generic'].includes(merged.padFamily) ? merged.padFamily : 'generic',
     padModel: PAD_NAMES.MODELS[merged.padModel] ? merged.padModel : null, // the exact controller, when known (padModel())
@@ -403,7 +408,7 @@ function saveUserConfig(patch) {
 
 let CONFIG = {
   tmdbKey: '', region: 'US', phonePort: 8765, showHints: true, jellyfinServers: [], jellyfinDeviceId: '', bindings: null,
-  playback: null, mpvBindings: null, music: { servers: [], services: null, useJellyfin: true, usePlex: true, listenbrainz: '', lastfmKey: '', lastfm: cleanLastfm(null), lbScrobble: cleanLbScrobble(null), shelves: { unofficial: true, tribute: true, appears: true, related: true } },
+  playback: null, mpvBindings: null, subDelays: [], music: { servers: [], services: null, useJellyfin: true, usePlex: true, listenbrainz: '', lastfmKey: '', lastfm: cleanLastfm(null), lbScrobble: cleanLbScrobble(null), shelves: { unofficial: true, tribute: true, appears: true, related: true } },
   radio: { stations: [], favorites: [], recent: [], somafm: true, country: null },
   youtube: { open: 'auto', adblock: false, sponsorblock: false, dislikes: false, dearrow: false, sbCategories: ['sponsor'] },
   updates: cleanUpdatesConfig(null),
@@ -706,9 +711,16 @@ function makeView({ partition, transparent } = {}) {
     if (MENU_KEYS.has(input.key)) {
       event.preventDefault();
       toggleOverlay();
-    } else if (input.key === 'BrowserBack') {
+    } else if (input.key === 'BrowserHome') { // (a remote's Home button)
       event.preventDefault();
-      handleAction(view.webContents, 'back');
+      if (overlayOpen) hideOverlay(true);
+      goHome();
+      home.webContents.send('home:top');
+    } else if (REMOTE_KEYS[input.key]) {
+      const action = REMOTE_KEYS[input.key];
+      if (service && view === service && action.endsWith('click')) return; // (channel up and down: only our own lists)
+      event.preventDefault();
+      handleAction(view.webContents, action);
     }
   });
   return view;
@@ -1612,8 +1624,60 @@ function cleanBindings(saved) {
 const INPUT_KINDS = ['keyboard', 'xbox', 'playstation', 'nintendo', 'steam', 'generic'];
 const inputState = () => ({ kind: CONFIG.inputKind, family: CONFIG.padFamily, model: CONFIG.padModel || null });
 ipcMain.handle('input:get', () => inputState());
+
+// Every controller plugged in, read by the app itself (pads.js says why); the pages act on what's
+// pressed, whichever of them has your attention.
+const pads = createPads({
+  log,
+  childEnv: apps.cleanEnv(),
+  onState: (state) => {
+    for (const v of [home, overlay, service]) if (v && !v.webContents.isDestroyed()) v.webContents.send('pads:state', state);
+  },
+  onList: () => { for (const p of pads.list()) knowPad(p.key, p.name); sendPadList(); },
+  onPress: (key) => { if (home && !home.webContents.isDestroyed()) home.webContents.send('pads:pressed', key); },
+  // Start held for 5 seconds on one that's switched off: it's on again (nobody gets locked out).
+  onWanted: (key) => { if (setPad(key, true)) home?.webContents.send('toast', `${padNamed(key)} is switched on again.`); },
+});
+ipcMain.handle('pads:get', () => pads.state);
+
+// Settings → Controller → Your controllers: every one seen so far, and a switch for each. Known by
+// its maker's and model's numbers, so two of the same kind share a switch.
+let padInUse = null;
+const padNamed = (key) => (CONFIG.pads.known.find((p) => p.key === key) || {}).name || 'That controller';
+function knowPad(key, name) {
+  const was = CONFIG.pads.known.find((p) => p.key === key);
+  if (was && was.name === name) return;
+  CONFIG.pads.known = [{ key, name: String(name || 'Controller').slice(0, 80) }, ...CONFIG.pads.known.filter((p) => p.key !== key)].slice(0, 40);
+  saveUserConfig({ pads: CONFIG.pads });
+}
+function padList() {
+  const here = new Set(pads.list().map((p) => p.key));
+  if (padInUse && !CONFIG.pads.off.includes(padInUse)) here.add(padInUse);
+  return CONFIG.pads.known.map((p) => ({ ...p, here: here.has(p.key), on: !CONFIG.pads.off.includes(p.key), using: CONFIG.inputKind !== 'keyboard' && p.key === padInUse }))
+    .sort((a, b) => b.here - a.here || a.name.localeCompare(b.name));
+}
+const sendPadList = () => { if (home && !home.webContents.isDestroyed()) home.webContents.send('pads:list', padList()); };
+function setPad(key, on) {
+  if (!CONFIG.pads.known.some((p) => p.key === key) || on === !CONFIG.pads.off.includes(key)) return false;
+  CONFIG.pads.off = on ? CONFIG.pads.off.filter((k) => k !== key) : [...CONFIG.pads.off, key];
+  saveUserConfig({ pads: CONFIG.pads });
+  log.info(`[pads] ${padNamed(key)} (${key}) switched ${on ? 'on' : 'off'}`);
+  pads.setOff(CONFIG.pads.off);
+  sendPadList();
+  return true;
+}
+ipcMain.handle('pads:list', (event) => (fromHome(event) ? padList() : []));
+ipcMain.handle('pads:set', (event, key, on) => { if (fromHome(event)) setPad(String(key), on === true); return fromHome(event) ? padList() : []; });
+
 ipcMain.on('input-kind', (event, kind, id) => {
   if (!INPUT_KINDS.includes(kind)) return;
+  if (kind !== 'keyboard') {
+    const v = /vendor:\s*([0-9a-f]{4})/i.exec(id || ''); const p = /product:\s*([0-9a-f]{4})/i.exec(id || '');
+    padInUse = v && p ? `${v[1]}:${p[1]}`.toLowerCase() : null;
+    // (One only Chromium sees, as on other systems.)
+    if (padInUse && !CONFIG.pads.known.some((k) => k.key === padInUse)) knowPad(padInUse, String(id).split(' (')[0]);
+  }
+  setImmediate(sendPadList);
   const model = kind === 'keyboard' ? CONFIG.padModel : padModel(id, kind);
   if (kind === CONFIG.inputKind && model === CONFIG.padModel) return;
   CONFIG.inputKind = kind;
@@ -1656,8 +1720,9 @@ function padModel(id, kind) {
   const ids = v && p ? `${v}:${p}`.toLowerCase() : '';
   const direct = ids && ids !== '28de:11ff' ? modelOfIds(ids) : null;
   if (direct) return direct;
-  const pads = pluggedInPads();
-  if (pads.length) return pads[pads.length - 1].model;
+  if (ids && ids !== '28de:11ff') return null; // (it says what it is, and it isn't one we know)
+  const found = pluggedInPads();
+  if (found.length) return found[found.length - 1].model;
   return null;
 }
 
@@ -2121,6 +2186,11 @@ ipcMain.handle('tried:remove', (event, kind, id) => {
 // tried list; one from your server is hidden here only (the server isn't changed) until you play
 // it again: a later "last played" brings it back.
 const JUMP_HIDDEN_MAX = 200;
+function cleanPads(p) {
+  const key = (k) => typeof k === 'string' && /^[0-9a-f]{4}:[0-9a-f]{4}$/.test(k);
+  const known = (Array.isArray(p?.known) ? p.known : []).filter((x) => x && key(x.key) && typeof x.name === 'string').map((x) => ({ key: x.key, name: x.name.slice(0, 80) })).slice(0, 40);
+  return { known, off: (Array.isArray(p?.off) ? p.off : []).filter((k) => key(k) && known.some((x) => x.key === k)) };
+}
 function cleanJumpHidden(list) {
   if (!Array.isArray(list)) return [];
   return list.filter((h) => h && typeof h.serverId === 'string' && typeof h.itemId === 'string' && h.serverId && h.itemId)
@@ -3498,6 +3568,27 @@ async function withSeasonExtras(server, seriesId, all) {
   return out;
 }
 
+// Subtitles moved to match the film (mpv's menu → Subtitles → Timing), kept for each film and
+// episode, so they're still right when you come back to it. The newest 300.
+const SUB_DELAYS_MAX = 300;
+function cleanSubDelays(list) {
+  return (Array.isArray(list) ? list : []).filter((d) => d && typeof d.serverId === 'string' && typeof d.itemId === 'string' && Number.isFinite(d.delay))
+    .map((d) => ({ serverId: d.serverId, itemId: d.itemId, delay: Math.max(-600, Math.min(600, d.delay)), speed: d.speed > 0.9 && d.speed < 1.1 ? d.speed : 1 }))
+    .filter((d) => d.delay !== 0 || d.speed !== 1).slice(0, SUB_DELAYS_MAX);
+}
+const isSubDelay = (server, item) => (d) => d.serverId === server.id && d.itemId === String(item.id);
+let subDelaySave = null;
+function keepSubDelay(server, item, { delay, speed }) {
+  const rest = CONFIG.subDelays.filter((d) => !isSubDelay(server, item)(d));
+  CONFIG.subDelays = cleanSubDelays([{ serverId: server.id, itemId: String(item.id), delay, speed }, ...rest]);
+  // (Written once you've stopped pressing.)
+  clearTimeout(subDelaySave);
+  subDelaySave = setTimeout(() => {
+    log.info(`[mpv] subtitles moved: ${delay} s, speed ${speed.toFixed(4)}`);
+    saveUserConfig({ subDelays: CONFIG.subDelays });
+  }, 500);
+}
+
 // choice: { sourceId, aid } (a version and a sound track picked on the title's page; first file only).
 async function playInMpv(server, itemId, resume, how, choice = null) {
   if (externalApp) throw Object.assign(new Error('busy'), { code: 'busy' });
@@ -3534,6 +3625,8 @@ async function playInMpv(server, itemId, resume, how, choice = null) {
     ...mpvCommon(),
     rewindOnResume: CONFIG.playback.rewindOnResume,
     links: (i) => titleLinks(server, list[i]),
+    subTimingOf: (i) => CONFIG.subDelays.find(isSubDelay(server, list[i])) || null,
+    onSubTiming: (i, moved) => keepSubDelay(server, list[i], moved),
     keepAwake: true,
     loadingText: (i) => `Loading ${entries[i] ? entries[i].title : ''}…`,
     log, logFile: mpvLogFile(how),
@@ -5688,7 +5781,7 @@ async function openCopy(src, opened) {
   if (src.play.type === 'url') return src.play;
   const server = serverFor(src.play.serverId);
   const r = await jf.openLive(server, src.play.channelId);
-  if (r.liveStreamId) opened.push({ server, id: r.liveStreamId });
+  if (r.liveStreamId) opened.push({ server, id: r.liveStreamId, session: r.playSessionId });
   return { url: r.url };
 }
 
@@ -5742,7 +5835,7 @@ async function checkPair(aId, bId) {
   } catch (err) {
     return { ok: { verdict: 'unclear', reason: err.code === 'unreachable' ? 'A server didn\'t answer.' : 'One of them wouldn\'t open.' } };
   } finally {
-    for (const o of opened) jf.closeLive(o.server, o.id);
+    for (const o of opened) jf.closeLive(o.server, o.id, o.session);
   }
 }
 
@@ -5985,7 +6078,9 @@ function liveRedirector() {
   liveRedirect = new Promise((resolve, reject) => {
     const srv = http.createServer(async (req, res) => {
       const u = new URL(req.url, 'http://local');
-      const m = /^\/live\/([^/]+)$/.exec(u.pathname);
+      // (Ends in .m3u8: mpv only takes something for a channel's playlist by its address or by the type the
+      // server says, and tuning in again quickly it sometimes misses the type.)
+      const m = /^\/live\/([^/]+?)(?:\.m3u8)?$/.exec(u.pathname);
       if (!m || u.searchParams.get('t') !== liveToken) { res.writeHead(403); res.end(); return; }
       const sess = liveSess;
       const ch = findChannel(decodeURIComponent(m[1]));
@@ -6012,12 +6107,12 @@ function liveRedirector() {
           // and its copy stops for good at ad breaks that switch the picture or sound. The server's
           // copy stays as the second try (and away from home, where the address can't be reached).
           if (!viaServer && !r.directFirst && r.alt && /\.m3u8(\?|$)|\/play\//i.test(r.alt) && await liveReachable(r.alt)) {
-            if (r.liveStreamId) jf.closeLive(server, r.liveStreamId).catch(() => {});
+            if (r.liveStreamId) jf.closeLive(server, r.liveStreamId, r.playSessionId);
             sess.direct.set(ch.id, { url: null, now: false, reopen: true });
             log.info(`[live] ${ch.name}: playing it straight from where ${liveSourceName(src.sourceId)} gets it (${new URL(r.alt).host}); its own copy is the second try`);
             url = r.alt;
           } else {
-            if (r.liveStreamId) sess.openStreams.push({ channelId: ch.id, server, id: r.liveStreamId });
+            if (r.liveStreamId) sess.openStreams.push({ channelId: ch.id, server, id: r.liveStreamId, session: r.playSessionId });
             if (r.alt && !sess.direct.has(ch.id)) sess.direct.set(ch.id, { url: r.alt, now: false });
             if (viaServer) log.info(`[live] ${ch.name}: second try, ${liveSourceName(src.sourceId)}'s own copy`);
             if (r.directFirst) log.info(`[live] ${ch.name}: ${r.why === 'same-machine' ? `playing it from where ${liveSourceName(src.sourceId)} gets it (same machine as the server)` : `${liveSourceName(src.sourceId)} can't pass this stream on, so playing it from where it gets it`}`);
@@ -6047,7 +6142,7 @@ function liveRedirector() {
 function closeStreams(sess, channelId) {
   const keep = [];
   for (const s of sess.openStreams) {
-    if (!channelId || s.channelId === channelId) jf.closeLive(s.server, s.id); else keep.push(s);
+    if (!channelId || s.channelId === channelId) jf.closeLive(s.server, s.id, s.session); else keep.push(s);
   }
   sess.openStreams = keep;
 }
@@ -6059,7 +6154,7 @@ const hhmm = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minu
 function liveInfoOf(sess, i) {
   const c = findChannel(sess.chans[i] && sess.chans[i].id) || sess.chans[i];
   if (!c) return null;
-  const now = Date.now();
+  const now = i === sess.index ? guideNow(sess) : Date.now();
   const on = c.programmes.find((p) => p.start <= now && p.stop > now);
   const next = c.programmes.find((p) => p.start >= (on ? on.stop - 1000 : now));
   return {
@@ -6072,7 +6167,7 @@ function liveInfoOf(sess, i) {
 function sayOnNow(sess, ctl, i) {
   const c = findChannel(sess.chans[i] && sess.chans[i].id) || sess.chans[i];
   if (!c) return;
-  const now = Date.now();
+  const now = i === sess.index ? guideNow(sess) : Date.now();
   const on = c.programmes.find((p) => p.start <= now && p.stop > now);
   const next = c.programmes.find((p) => p.start >= (on ? on.stop - 1000 : now));
   const lines = [`${c.number ? `${c.number} · ` : ''}${c.name}`];
@@ -6083,48 +6178,45 @@ function sayOnNow(sess, ctl, i) {
   ctl.say(lines.join('\n'), 5000);
 }
 
+// The guide's time of what's on screen: the picture can run a minute or more ahead of the guide, or
+// behind it (livetv.createGuideClock). Until that's known, the time now.
+const guideNow = (sess) => sess.clock.time(sess.position) || Date.now();
+
 // A music video on live TV: the song, artist and album for 5 seconds as it starts, and again for its
-// last 5. The guide says when each one starts and ends, but what's on screen runs behind it, by
-// about as much as mpv has waiting to play: so the cards wait that long too.
+// last 5. Only once a change of video has been seen since tuning in: before that nobody knows how far
+// the picture is from the guide, and the card would come up over the wrong video.
 const SONG_CARD_MS = 5000;
-async function saySong(sess, ctl) {
-  const quiet = () => !(CONFIG.playback.songStart || CONFIG.playback.songEnd) || !sess.stall.armed || sess.stall.paused || sess.asking || sess.noteUntil > Date.now();
-  const i = sess.index;
-  const c = findChannel(sess.chans[i] && sess.chans[i].id) || sess.chans[i];
-  if (!c || quiet() || !c.programmes.some((p) => livetv.videoOf(c, p))) return;
-  const held = await ctl.ask(['get_property', 'demuxer-cache-duration']);
-  if (typeof held !== 'number' || quiet() || sess.index !== i) return;
+function saySong(sess, ctl) {
+  if (!sess.stall.armed) return;
+  sess.clock.tick(sess.position);
+  if (!(CONFIG.playback.songStart || CONFIG.playback.songEnd) || sess.stall.paused || sess.asking || sess.noteUntil > Date.now()) return;
+  const c = findChannel(sess.chans[sess.index] && sess.chans[sess.index].id) || sess.chans[sess.index];
+  if (!c || !c.programmes.some((p) => livetv.videoOf(c, p))) return;
   const now = Date.now();
-  // (It drops as it plays and jumps up as each piece of the stream arrives: the most it held lately
-  // is how far behind it really is.)
-  if (!sess.held || sess.held.id !== c.id) sess.held = { id: c.id, list: [] };
-  sess.held.list = sess.held.list.filter((x) => now - x.at < 15000).concat({ at: now, held });
-  const waiting = Math.max(...sess.held.list.map((x) => x.held));
-  const at = now - waiting * 1000;
+  // (This one's album and the next one's, looked up ahead: a card never waits for it.)
+  const known = sess.clock.known();
+  const at = guideNow(sess);
+  for (const p of c.programmes) if (p.stop > at - 1000 && p.start < at + (known ? 60_000 : 180_000)) { const s = livetv.videoOf(c, p); if (s) videoAlbum(s); }
+  if (!known) return;
   const on = c.programmes.find((p) => p.start <= at && p.stop > at);
   if (!on) return;
   let v = sess.song;
-  if (!v || v.id !== c.id || on.start > v.start) {
-    // (Just tuned in: the channel's own card says what's on, so no card for its start.)
-    v = sess.song = { id: c.id, start: on.start, since: now, begun: !v || v.id !== c.id, ended: false };
-    // (This one's album and the next one's, looked up ahead: a card never waits for it.)
-    for (const p of [on, c.programmes.find((x) => x.start >= on.stop - 1000)]) { const s = p && livetv.videoOf(c, p); if (s) videoAlbum(s); }
-  }
+  if (!v || v.id !== c.id || on.start > v.start) v = sess.song = { id: c.id, start: on.start, begun: false, ended: false };
   const song = on.start === v.start && livetv.videoOf(c, on);
   if (!song) return;
   const say = (ms, when) => {
     const album = videoAlbum(song).name;
-    log.debug(`[live] ${c.name}: song card, ${when} (${Math.round(waiting)} s behind the guide${album ? '' : ', no album'})`);
+    log.debug(`[live] ${c.name}: song card, ${when} (the picture is ${Math.abs(Math.round((at - now) / 1000))} s ${at > now ? 'ahead of' : 'behind'} the guide${album ? '' : ', no album'})`);
     ctl.say({ songCard: { artist: song.artist, song: song.song, album } }, ms);
   };
   const into = at - on.start;
   const left = on.stop - at;
   // (A second in, to be past the last video. Well into it: too late to say.)
   if (!v.begun && into >= 1000) { v.begun = true; if (into < 30000 && CONFIG.playback.songStart) say(SONG_CARD_MS, 'at the start'); return; }
-  // (Gone again by the time the next one starts. Not for a very short video, or right after tuning in.)
+  // (Gone again by the time the next one starts. Not for a very short video.)
   if (!v.ended && left <= SONG_CARD_MS + 500) {
     v.ended = true;
-    if (CONFIG.playback.songEnd && left > 1500 && on.stop - on.start >= 15000 && now - v.since > 7000) say(Math.min(SONG_CARD_MS, left), 'at the end');
+    if (CONFIG.playback.songEnd && left > 1500 && on.stop - on.start >= 12000) say(Math.min(SONG_CARD_MS, left), 'at the end');
   }
 }
 // Which album a video's song is on: { name } ('' until it's known, or when nobody knows). Deezer's
@@ -6146,6 +6238,9 @@ function videoAlbum({ artist, song }) {
   return it;
 }
 
+// How much of a live channel is kept in hand (seconds), and how much when that wasn't enough.
+const LIVE_RESERVE = 6; const LIVE_RESERVE_MORE = 12;
+
 async function playLive(ids, startId) {
   if (externalApp) throw Object.assign(new Error('busy'), { code: 'busy' });
   const how = await apps.locate('mpv');
@@ -6160,7 +6255,7 @@ async function playLive(ids, startId) {
   const chans = all.slice(from, at + LIVE_AROUND + 1);
   const start = at - from;
   const sess = { chans, index: start, failed: new Map(), why: new Map(), used: new Map(), direct: new Map(), openStreams: [], lastActivity: Date.now(), asking: false, stopAskedAt: 0, askTimer: null,
-    stall: { armed: false, pos: null, at: Date.now(), paused: false, retunes: [] }, behind: new Map(), played: new Set() };
+    stall: { armed: false, pos: null, at: Date.now(), paused: false, retunes: [] }, behind: new Map(), played: new Set(), clock: livetv.createGuideClock(), position: null, dry: [] };
   liveSess = sess;
   stepAside('mpv');
   const ctl = playMpv({
@@ -6172,21 +6267,43 @@ async function playLive(ids, startId) {
       // shuffle the playlist, and the channel buttons with it).
       const opts = ['--demuxer=lavf',
         // A proper buffer for live streams, so a slow segment doesn't pause playback every few
-        // seconds: start a few segments behind live, and read well ahead.
+        // seconds: start a few segments behind live, and read well ahead. A server that has only just
+        // started the channel has one piece (often 4 s) to give: starting on that alone, mpv ran dry
+        // just before every piece after it. So it waits for the second one first.
         '--cache=yes', '--cache-secs=30', '--demuxer-readahead-secs=20', '--demuxer-max-bytes=256MiB',
-        '--cache-pause-wait=3', '--demuxer-lavf-o=live_start_index=-3', '--hls-bitrate=max',
+        '--cache-pause-initial=yes', `--cache-pause-wait=${LIVE_RESERVE}`, '--demuxer-lavf-o=live_start_index=-3', '--hls-bitrate=max',
         // Ad breaks often switch the sound (48 kHz stereo to 44.1 kHz 5.1, say) just as the clock
         // starts again, and mpv then waits for the old sound forever: a frozen picture. A fixed
         // sound output rides over the switch. (Speakers set to 5.1 or 7.1 are kept.)
         '--audio-samplerate=48000', ...(LIVE_FIXED_SOUND.includes(CONFIG.mpvSound) ? [] : ['--audio-channels=stereo'])];
       if (direct && direct.ua) opts.push(`--user-agent=${direct.ua}`);
       if (direct && direct.referrer) opts.push(`--referrer=${direct.referrer}`);
-      return { url: `http://127.0.0.1:${port}/live/${encodeURIComponent(c.id)}?t=${liveToken}`, title: `${c.number ? `${c.number} · ` : ''}${c.name}`, opts };
+      return { url: `http://127.0.0.1:${port}/live/${encodeURIComponent(c.id)}.m3u8?t=${liveToken}`, title: `${c.number ? `${c.number} · ` : ''}${c.name}`, opts };
     }),
     log, logFile: mpvLogFile(how),
     loadingText: (i) => { if (sess.returning != null) i = sess.returning; return `Tuning in to ${sess.chans[i] ? `${sess.chans[i].number ? `${sess.chans[i].number} · ` : ''}${sess.chans[i].name}` : 'the channel'}…`; },
+    onSeam: (pos) => {
+      const c = findChannel(sess.chans[sess.index] && sess.chans[sess.index].id) || sess.chans[sess.index];
+      if (!c || !c.programmes || !c.programmes.length) return;
+      const was = sess.clock.known();
+      sess.clock.seam(pos, c.programmes);
+      const by = Math.round((guideNow(sess) - Date.now()) / 1000);
+      log.debug(`[live] ${c.name}: the video changed${sess.clock.known() ? ` (the picture is ${Math.abs(by)} s ${by > 0 ? 'ahead of' : 'behind'} the guide)` : ', which one isn\'t clear yet'}`);
+      if (!was && sess.clock.known()) saySong(sess, ctl);
+    },
+    // Out of video twice in a minute: one longer wait now, for more in hand, beats a hiccup every few seconds.
+    onDry: () => {
+      const now = Date.now();
+      sess.dry = sess.dry.filter((t) => now - t < 60_000).concat(now);
+      if (sess.dry.length !== 2) return;
+      const c = sess.chans[sess.index];
+      log.info(`[live] ${c ? c.name : 'the channel'} keeps running out of video: keeping ${LIVE_RESERVE_MORE} s in hand`);
+      ctl.command(['set', 'cache-pause-wait', String(LIVE_RESERVE_MORE)]);
+      sess.stall.at = now + LIVE_RESERVE_MORE * 1000; // (that wait isn't a frozen picture)
+    },
     onPlaying: (i) => {
       Object.assign(sess.stall, { armed: true, pos: null, at: Date.now() });
+      sess.clock.reset(); sess.position = null; sess.song = null; sess.dry = [];
       sess.played.add(sess.chans[i] && sess.chans[i].id);
       if (!(sess.noteUntil > Date.now())) sayOnNow(sess, ctl, i);
       const c = sess.chans[i];
@@ -6263,8 +6380,9 @@ async function playLive(ids, startId) {
       }
     },
     onState: (st) => {
+      sess.position = st.position;
       // (For the frozen-picture check: the clock moved, or it's paused on purpose.)
-      if (st.position !== sess.stall.pos || st.paused) { sess.stall.pos = st.position; sess.stall.at = Date.now(); }
+      if (st.position !== sess.stall.pos || st.paused) { sess.stall.pos = st.position; sess.stall.at = Math.max(Date.now(), st.paused ? 0 : sess.stall.at); }
       sess.stall.paused = st.paused;
       // How sharp this copy really is: next time, the sharpest copy goes first.
       const cur = sess.chans[sess.index];
@@ -6623,6 +6741,8 @@ app.whenReady().then(async () => {
   setupServiceSession();
   protocol.handle('jfimg', (request) => serverImage(request.url));
   createWindow();
+  pads.setOff(CONFIG.pads.off);
+  pads.start();
   try { tvWake.refresh(); } catch (err) { log.warn(`[tv-wake] couldn't update the helper: ${err.message}`); }
   if (CONFIG.tv.onAtStart && tvCan('on')) wakeTv('starting');
   pollTv();
@@ -6637,4 +6757,4 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => app.quit());
-app.on('will-quit', () => { phone.stop(); pretendPerson.stop(); forgetCovers(); });
+app.on('will-quit', () => { pads.stop(); phone.stop(); pretendPerson.stop(); forgetCovers(); });

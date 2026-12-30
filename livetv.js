@@ -515,4 +515,52 @@ function videoOf(c, p) {
   return song && (p.music || playsVideos(c)) ? song : null;
 }
 
-module.exports = { isMusic, songOf, playsVideos, videoOf, VIBES, vibeOf, fitsVibe, providerOf, parseM3u, parseXmltv, xmltvTime, fetchText, resolveList, mergeChannels, tidyName, qualityFromName, qualityLabel };
+// How far the picture is from the guide. The guide says when each programme starts, but what's on
+// screen can be behind it (the stream takes a while to arrive) or well ahead (Tunarr makes its video
+// up to a minute or more early, and a player joins at the newest part): it's different each time you
+// tune in. So the picture itself says: `seam` is told each time one video runs into the next, and the
+// guide's times are lined up with those. Everything goes by mpv's own clock (seconds played), so
+// pausing doesn't upset it.
+const SEAM_BEHIND = 90_000; const SEAM_AHEAD = 180_000; const SEAM_NEAR = 1500;
+function createGuideClock() {
+  let from = null; // { pos, at }: where the picture was when we started watching it
+  let last = null; let seams = []; let offset = null; // guide time (ms) of mpv's second 0
+  const reset = () => { from = null; last = null; seams = []; offset = null; };
+  // The clock now: called about once a second. A jump in it means it starts again from nothing.
+  const tick = (pos, at = Date.now()) => {
+    if (typeof pos !== 'number') return;
+    if (last && (pos < last.pos - 1 || pos - last.pos > (at - last.at) / 1000 + 5)) reset();
+    if (!from) from = { pos, at };
+    last = { pos, at };
+  };
+  const seam = (pos, programmes, at = Date.now()) => {
+    tick(pos, at);
+    if (typeof pos !== 'number') return null;
+    seams = seams.concat(pos).slice(-8);
+    const starts = programmes.map((p) => p.start);
+    const about = from.at + (pos - from.pos) * 1000; // (when this would be on, if the picture kept to the guide)
+    // Each change seen should be a start in the guide, and each start since then a change seen.
+    const fits = (off) => seams.filter((s) => starts.some((x) => Math.abs(x - off - s * 1000) <= SEAM_NEAR)).length
+      - starts.filter((x) => { const s = (x - off) / 1000; return s > from.pos + 6 && s < pos - 3 && !seams.some((y) => Math.abs(y - s) * 1000 <= SEAM_NEAR); }).length;
+    let best = null; let tied = false;
+    for (const b of starts) {
+      if (b - about < -SEAM_BEHIND || b - about > SEAM_AHEAD) continue;
+      const off = b - pos * 1000;
+      const score = fits(off);
+      if (!best || score > best.score) { best = { off, score }; tied = false; } else if (score === best.score) tied = true;
+    }
+    // (Two that fit equally well: the next change tells them apart. What's already known stays.)
+    const kept = offset != null && starts.some((x) => Math.abs(x - offset - pos * 1000) <= SEAM_NEAR);
+    if (kept) offset = starts.reduce((a, x) => (Math.abs(x - offset - pos * 1000) < Math.abs(a - offset - pos * 1000) ? x : a)) - pos * 1000;
+    else if (best && best.score > 0 && !tied && (offset == null || best.score > fits(offset))) offset = best.off;
+    return offset;
+  };
+  return {
+    reset, tick, seam,
+    known: () => offset != null,
+    // The guide's time of what's on screen (null until a change has been seen).
+    time: (pos) => (offset == null || typeof pos !== 'number' ? null : offset + pos * 1000),
+  };
+}
+
+module.exports = { isMusic, songOf, playsVideos, videoOf, VIBES, vibeOf, fitsVibe, providerOf, parseM3u, parseXmltv, xmltvTime, fetchText, resolveList, mergeChannels, tidyName, qualityFromName, qualityLabel, createGuideClock };

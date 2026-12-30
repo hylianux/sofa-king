@@ -13,6 +13,9 @@
 //     B closes. Its
 //     Playhead moves through the film with ◀ ▶ (A jumps there, B puts it back); Subtitles, Audio,
 //     Speakers and Picture open a short list (▲ ▼, A); QR codes shows the title's TMDB and IMDb pages.
+//     Subtitles' list has Timing: a small panel at the top, the film playing on underneath, where
+//     ◀ ▶ show the words sooner or later (A keeps it, B puts it back, X is no change at all); for
+//     words that drift further out as the film goes on, Y works out the speed they should run at.
 //
 // Everything is drawn with mpv's osd-overlay on a 1280×720 canvas, with osd.js's parts (a modern
 // player's look: the title at the top, the progress bar and round buttons at the bottom).
@@ -26,14 +29,29 @@ const POP_ID = 66;
 const DPAD = { up: 12, down: 13, left: 14, right: 15 };
 // How long the menu stays up without a press.
 const MENU_IDLE_MS = Number(process.env.SOFA_MENU_IDLE_MS) || 5000;
+// The subtitle timing panel stays much longer: you're waiting for someone to speak.
+const TIMING_IDLE_MS = Number(process.env.SOFA_TIMING_IDLE_MS) || 60000;
 const A = 0;
 const B = 1;
+const X = 2;
+const Y = 3;
 // Buttons that work without a trigger held (as they're set in Settings).
 const ALWAYS = [A, B, DPAD.left, DPAD.right];
 // Actions whose button works without a trigger too, wherever it's set: skip ("Y Skip the intro";
 // with nothing to skip it just says so).
 const ALWAYS_ACTIONS = ['skip'];
 
+
+// How far the subtitles are moved, in words (mpv's sub-delay: seconds, more is later).
+// speed: how fast they run (mpv's sub-speed: their times × this), when a drift was fixed.
+const timingWords = (s, speed = 1) => {
+  const moved = Math.abs(s || 0) < 0.05 ? '' : `${Math.abs(s).toFixed(1)} s ${s > 0 ? 'later' : 'sooner'}`;
+  return [moved, speed && speed !== 1 ? 'drift fixed' : ''].filter(Boolean).join(', ') || 'not moved';
+};
+// The usual reasons subtitles drift: made for a version running at another speed (pictures a second).
+const RATES = [24000 / 1001, 24, 25];
+const USUAL_SPEEDS = RATES.flatMap((a) => RATES.filter((b) => b !== a).map((b) => a / b));
+const DRIFT_APART = Number(process.env.SOFA_DRIFT_APART) || 180; // seconds between two matched moments, to tell the speed
 
 // What the menu offers, by what's playing.
 const MENU_ITEMS = {
@@ -46,7 +64,8 @@ const MENU_ITEMS = {
 // opts:
 //   send(cmd)        an mpv command: an array, or a line as in input.conf
 //   ask(cmd)         an mpv question (resolves with the answer, or null)
-//   state            { position, duration, paused } as mpv last said
+//   state            { position, duration, paused, subDelay, subSpeed } as mpv last said
+//   setTiming({ delay, speed })  move the subtitles (kept for this film)
 //   kind             'video', 'live', 'song' or 'station'
 //   bindings         { action: button } (Settings → Controller → Buttons in mpv)
 //   seeks            { back10, fwd30, back60, fwd60 } seconds
@@ -72,7 +91,7 @@ function createControls(opts) {
   const actionOf = (button) => Object.keys(bindings).find((a) => bindings[a] === button) || null;
   const metaButtons = () => [bindings.meta, bindings.meta2].filter((b) => b != null);
 
-  let mode = 'normal'; // normal | menu | playhead | list | qr | info
+  let mode = 'normal'; // normal | menu | playhead | list | timing | qr | info
   const held = new Set(); // hold buttons down now
   let locked = false;
   let pick = 0; // the menu item highlighted
@@ -114,7 +133,7 @@ function createControls(opts) {
     qr: [[['B'], 'Back']],
   };
   function drawMenu(fromGlide = false) {
-    if (mode === 'normal') { draw(MENU_ID, null); glide = null; return; }
+    if (mode === 'normal' || mode === 'timing') { draw(MENU_ID, null); glide = null; return; }
     const i0 = info();
     const out = [topBar(i0), scrimBottom(360, 1)];
     const hasBar = i0.duration > 0 && kind !== 'live' && kind !== 'station';
@@ -190,6 +209,62 @@ function createControls(opts) {
     if (first + SHOW_ROWS < list.options.length) out.push(icon('down', x0 + W / 2 - 9, y0 + SHOW_ROWS * ROWH - 2, C.white, '&H80&', 18));
     out.push(hints([[['▲', '▼'], 'Choose'], [['A'], 'Select'], [['B'], 'Back']], x0 + W / 2, 676, 1, 22));
     draw(POP_ID, out.join('\n'));
+  }
+
+  // ---- subtitle timing: the menu goes, so you can see the words where they always are
+  let timingFrom = null; // what it was, for B
+  let points = []; // moments the words were right: { t: the film's time, e: the subtitles' own time }
+  const timing = () => ({ delay: state.subDelay || 0, speed: state.subSpeed || 1 });
+  // The subtitles' own time showing at a moment of the film (mpv: film time = own time × speed + delay).
+  const ownTime = (t, m) => (t - m.delay) / m.speed;
+  function drawTiming(note = '') {
+    const W = 700; const H = note ? 160 : 128; const x0 = (1280 - W) / 2; const y0 = 36;
+    draw(POP_ID, [panel(x0, y0, W, H, 24, 1, 0x0C),
+      text(`Subtitles: ${timingWords(state.subDelay, state.subSpeed)}`, { x: 640, y: y0 + 44, an: 5, fs: 28, w: 700, font: DISPLAY }),
+      note ? text(note, { x: 640, y: y0 + 80, an: 5, fs: 18, w: 500, color: C.soft }) : '',
+      hints([[['◀'], 'Sooner'], [['▶'], 'Later'], [['Y'], 'Fix drift'], [['A'], 'Keep'], [['B'], 'Put it back'], [['X'], 'Reset']], 640, y0 + H - 36, 1, 24)].filter(Boolean).join('\n'));
+  }
+  function setTiming(delay, speed, note) {
+    state.subDelay = Math.round(Math.max(-600, Math.min(600, delay)) * 1000) / 1000;
+    state.subSpeed = speed;
+    opts.setTiming({ delay: state.subDelay, speed });
+    drawTiming(note);
+  }
+  // Drifting: they start right and get further and further out. They match now (you moved them);
+  // with the last moment they matched (the start, unless you kept a change since), that says how
+  // fast they should run for the whole film. Nearly one of the usual mix-ups (made for 25 pictures
+  // a second, say, and this one has 24): exactly that.
+  async function fixDrift() {
+    const now = await ask(['get_property', 'time-pos']);
+    const tracks = (await ask(['get_property', 'track-list'])) || [];
+    if (mode !== 'timing' || typeof now !== 'number') return;
+    const sub = tracks.find((x) => x.type === 'sub' && x.selected);
+    if (sub && /pgs|dvd_sub|dvb_sub|xsub|vobsub/i.test(sub.codec || '')) { drawTiming('These subtitles are pictures: they can only be moved. Try another track.'); return; }
+    const m = timing(); const e = ownTime(now, m);
+    const p = [...points].reverse().find((x) => now - x.t >= DRIFT_APART);
+    if (!p) { drawTiming('Too early to tell: watch a few minutes more, then try again.'); return; }
+    if (Math.abs(p.t - (p.e * m.speed + m.delay)) < 0.05) { drawTiming('First match them to the voices with ◀ ▶, then press Y.'); return; }
+    let speed = (now - p.t) / (e - p.e);
+    if (!(speed > 0.9 && speed < 1.1)) { drawTiming('That\'s too far out for a drift: they may be for another film.'); return; }
+    const usual = USUAL_SPEEDS.filter((r) => Math.abs((r - speed) * (e - p.e)) < 0.5).sort((a, b) => Math.abs(a - speed) - Math.abs(b - speed))[0];
+    if (usual) speed = usual;
+    // (Right now stays right: that's the moment you matched by ear.)
+    setTiming(now - e * speed, speed, 'Matched for the whole film. A keeps it.');
+  }
+  // A keeps it: a moment the words were right, for a later Fix drift.
+  function keepPoint() {
+    const m = timing();
+    if (m.delay === timingFrom.delay && m.speed === timingFrom.speed) return;
+    const t = state.position || 0;
+    points.push({ t, e: ownTime(t, m) });
+  }
+  function openTiming() {
+    mode = 'timing'; list = null; repeats = 0;
+    timingFrom = timing();
+    clearInterval(glideTimer);
+    drawMenu();
+    if (opts.liftSubs) opts.liftSubs('menu', false);
+    drawTiming();
   }
 
   // ---- QR codes: squares drawn as runs along each line of the code
@@ -294,6 +369,7 @@ function createControls(opts) {
       const mine = tracks.filter((t) => t.type === type);
       const name = (t) => [t.title, t.lang && t.lang.toUpperCase(), t.codec && !t.title ? t.codec : ''].filter(Boolean).join(' · ') || `Track ${t.id}`;
       title = id === 'subs' ? 'Subtitles' : 'Audio track';
+      if (id === 'subs' && mine.some((t) => t.selected)) options.push({ label: `Timing: ${timingWords(state.subDelay, state.subSpeed)}`, on: false, opens: true, choose: openTiming });
       if (id === 'subs') options.push({ label: 'Off', on: !mine.some((t) => t.selected), choose: () => send(['set_property', 'sid', 'no']) });
       options.push(...mine.map((t) => ({ label: name(t), on: Boolean(t.selected), choose: () => send(['set_property', id === 'subs' ? 'sid' : 'aid', t.id]) })));
       if (!mine.length && id === 'audio') { say('Only one audio track'); return; }
@@ -346,7 +422,7 @@ function createControls(opts) {
     // (not while QR codes are up: scanning one takes a moment).
     clearInterval(timer);
     timer = setInterval(() => {
-      if (mode !== 'qr' && Date.now() - lastPress >= MENU_IDLE_MS) { close(); return; }
+      if (mode !== 'qr' && Date.now() - lastPress >= (mode === 'timing' ? TIMING_IDLE_MS : MENU_IDLE_MS)) { close(); return; }
       if (mode === 'menu' || mode === 'playhead') drawMenu();
     }, 1000);
   }
@@ -441,9 +517,22 @@ function createControls(opts) {
         list.at = Math.max(0, Math.min(list.options.length - 1, list.at + (button === DPAD.down ? 1 : -1)));
         drawList();
       } else if (button === A && phase === 'down') {
+        if (list.options[list.at].opens) { list.options[list.at].choose(); return; }
         list.options[list.at].choose();
         mode = 'menu'; list = null; drawList(); drawMenu();
       } else if (button === B && phase === 'down') { mode = 'menu'; list = null; drawList(); drawMenu(); }
+      return;
+    }
+    if (mode === 'timing') {
+      if (button === DPAD.left || button === DPAD.right) {
+        // (A tenth of a second a press; held, it goes faster.)
+        repeats = phase === 'repeat' ? repeats + 1 : 0;
+        const step = repeats > 20 ? 1 : repeats > 5 ? 0.5 : 0.1;
+        setTiming((state.subDelay || 0) + (button === DPAD.right ? step : -step), state.subSpeed || 1);
+      } else if (phase !== 'down') return;
+      else if (button === Y) fixDrift();
+      else if (button === X) setTiming(0, 1);
+      else if (button === B) { setTiming(timingFrom.delay, timingFrom.speed); close(); } else if (button === A) { keepPoint(); close(); }
       return;
     }
     if (mode === 'qr' && phase === 'down' && (button === B || button === A)) { mode = 'menu'; qr = null; draw(POP_ID, null); drawMenu(); }
@@ -457,10 +546,12 @@ function createControls(opts) {
     close,
     showInfo,
     noteAction: (button, ms, run) => { noteAction = ms > 0 ? { button, until: Date.now() + ms, run } : null; },
+    // Another file: its subtitles are taken to be right at its start, as they're set.
+    newFile: () => { points = [{ t: 0, e: ownTime(0, timing()) }]; if (mode === 'timing') close(); },
     // Pause changed: the menu's Pause / Play follows.
     refresh: () => { if (mode !== 'normal') drawMenu(); },
     stop: () => { clearInterval(timer); clearInterval(glideTimer); },
   };
 }
 
-module.exports = { createControls, MENU_ITEMS };
+module.exports = { createControls, MENU_ITEMS, timingWords };

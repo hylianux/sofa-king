@@ -79,7 +79,11 @@ These are the defaults. Change any of them in **Settings → Controller**.
 | R2 / L2 | Click / right-click at the pointer on websites; in the app, a screenful down / up in long lists |
 | R1 / L1 | Scroll on websites; switch tabs in the app |
 
-The buttons on screen look like your controller's: PlayStation (✕ ○ □ △ in their colours, Options, Create), Xbox (A B X Y in their colours, ☰ Menu, ⧉ View, LB/RB), Nintendo (B and A swapped, +/−), the Steam Deck and the 2026 Steam Controller (☰ Menu, ⧉ View), the first Steam Controller (its ◁ ▷ arrows), or plain names for anything else. The exact model is read from the controller itself; through Steam, where every controller looks like Steam's own, it's the controller plugged in (the last one connected, if there are several). Use the keyboard and they turn into keys instead (Enter, Esc, F10, Backspace, Space, Tab); press a button and they're the controller's again. **Settings → Controller** shows which it's going by.
+**Any controller, and as many as you like.** Everything plugged in works at once, and nobody has to be "player one": gamepads, arcade sticks, flight sticks, through Steam or not. SOFA King knows the buttons of several hundred controllers. For one it doesn't know, it goes by what the system says each button is; if a button does the wrong thing, change it in **Settings → Controller**. (On Linux. The log lists each controller as it's plugged in.)
+
+**Switching one off.** **Settings → Controller → Your controllers** lists every controller SOFA King has seen, plugged in or not, with a switch for each; press a button on one and its line lights up. One that's off does nothing in SOFA King, in mpv included: for one that moves things by itself, or that somebody else is holding. Hold its Start button for 5 seconds to switch it back on. Two of the same make and model share a switch. Other apps and games still hear it, and so does the helper that turns your TV on, and mpv when it reads the controller itself.
+
+The buttons on screen look like your controller's: PlayStation (✕ ○ □ △ in their colours, Options, Create), Xbox (A B X Y in their colours, ☰ Menu, ⧉ View, LB/RB), Nintendo (B and A swapped, +/−), the Steam Deck and the 2026 Steam Controller (☰ Menu, ⧉ View), the first Steam Controller (its ◁ ▷ arrows), or plain names for anything else. The exact model is read from the controller itself; through Steam, where every controller looks like Steam's own, Steam says which one it really is (otherwise it's the last one connected, if there are several). Use the keyboard and they turn into keys instead (Enter, Esc, F10, Backspace, Space, Tab); press a button and they're the controller's again. **Settings → Controller** shows which it's going by.
 
 A keyboard works everywhere too. **Ctrl+V** (or Shift+Insert) pastes into the app's own typing screens and search boxes. **Quit SOFA King** is the last item in the menu (it asks first). B on Home opens the menu; B in the menu closes it again. You sign in to each streaming service once; it's remembered.
 
@@ -94,7 +98,7 @@ Settings has tabs across the top (**L1 / R1** switch them), each with its sectio
 | **Interface** | Screen (full screen, trailers, the screen saver, animations, screen size), layout, mood, saved themes, and advanced theming (colours, fonts, sounds, effects, backgrounds) |
 | **Playback** | **Video:** playing, skipping, *Are you still watching?*, Default display. **Music:** pictures, music services, artist pages |
 | **Apps** | YouTube: where it opens, the extras, SponsorBlock |
-| **Controller** | The controller, the on-screen keyboard, which button does what in the app and in mpv |
+| **Controller** | The controller, a switch for each one you have, the on-screen keyboard, which button does what in the app and in mpv |
 | **Advanced** | **Steam's Game Mode:** staying awake, dimming fixes, sharper websites. **Developer:** debug logging, the log, Test as a new user |
 
 **Default display** (Playback) picks the screen things open on. Picking one moves SOFA King itself there, and mpv opens there too; other apps it starts (VacuumTube, Jellyfin Desktop) open where you're working on most desktops, so they follow. Some desktops, Wayland ones especially, decide where windows go themselves.

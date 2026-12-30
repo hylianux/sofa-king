@@ -26,13 +26,21 @@ const going = () => { if (t0 == null) t0 = Date.now(); const n = Math.floor((Dat
 const m3u = '#EXTM3U\n'
   + '#EXTINF:-1 tvg-id="sa" tvg-chno="5094" group-title="Holiday",Santa Stops\nhttp://127.0.0.1:5613/play/plex/santa.m3u8\n'
   + '#EXTINF:-1 tvg-id="nd" tvg-chno="5095" group-title="Holiday",Next Door\nhttp://127.0.0.1:5613/play/roku/next.m3u8\n'
-  + '#EXTINF:-1 tvg-id="go" tvg-chno="5096" group-title="Holiday",Gone\nhttp://127.0.0.1:5613/play/roku/gone.m3u8\n';
+  + '#EXTINF:-1 tvg-id="go" tvg-chno="5096" group-title="Holiday",Gone\nhttp://127.0.0.1:5613/play/roku/gone.m3u8\n'
+  + '#EXTINF:-1 tvg-id="tr" tvg-chno="5097" group-title="Holiday",Trips Once\nhttp://127.0.0.1:5613/play/plex/trips.m3u8\n';
+let tripsAt = null; let tripped = false; // (Trips Once: stops, doesn't open the first time it's tried again, then plays)
 const asks = { santa: 0, next: 0, gone: 0 };
 http.createServer((req, res) => {
   const u = req.url.split('?')[0];
   if (u === '/list.m3u') return res.end(m3u);
   if (u === '/guide.xml') return res.end('<?xml version="1.0"?><tv></tv>');
   if (u === '/play/plex/santa.m3u8') { asks.santa += 1; res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' }); return res.end(ended); }
+  if (u === '/play/plex/trips.m3u8') {
+    if (tripsAt == null) tripsAt = Date.now();
+    const again = Date.now() - tripsAt > 4500;
+    if (again && !tripped) { tripped = true; return res.end('not a playlist'); }
+    res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' }); return res.end(again ? going() : ended);
+  }
   if (u === '/play/roku/next.m3u8') { asks.next += 1; res.writeHead(200, { 'content-type': 'application/vnd.apple.mpegurl' }); return res.end(going()); }
   if (u === '/play/roku/gone.m3u8') { asks.gone += 1; res.writeHead(404); return res.end(); }
   const f = path.join(SEG, path.basename(u));
@@ -60,8 +68,16 @@ app.whenReady().then(async () => {
     await js("window.__toasts = []; const t0 = toast; toast = (m, ms) => { if (m) __toasts.push(m); return t0(m, ms); }; 0");
     await js("show('home'); setView('live'); 0");
     let ids = null;
-    for (let i = 0; i < 40 && !ids; i++) { await wait(500); ids = await js("(() => { const c = (live.state && live.state.channels) || []; const f = (n) => (c.find((x) => x.name === n) || {}).id; return f('Santa Stops') && f('Next Door') && f('Gone') ? [f('Santa Stops'), f('Next Door'), f('Gone')] : null; })()"); }
+    for (let i = 0; i < 40 && !ids; i++) { await wait(500); ids = await js("(() => { const c = (live.state && live.state.channels) || []; const f = (n) => (c.find((x) => x.name === n) || {}).id; return f('Santa Stops') && f('Next Door') && f('Gone') ? [f('Santa Stops'), f('Next Door'), f('Gone'), f('Trips Once')] : null; })()"); }
     if (!ids) throw new Error('channels never arrived');
+
+    // One that stops, and doesn't open the first time it's tried again (owner, December 30, 2026: from
+    // the middle of a Daria episode to the next channel's music video).
+    await js(`tv.livePlay(${JSON.stringify([ids[3], ids[1]])}, '${ids[3]}'); 0`);
+    for (let i = 0; i < 50 && !tripped; i++) await wait(500);
+    await wait(6000);
+    check('one that stops, then won\'t open at first: tried again, not on to the next channel', tripped && asks.next === 0 && /Trips Once: the stream broke/.test(logText()), `Next Door asked ${asks.next}×; ${(logText().match(/Trips Once: the stream.*/g) || []).join(' / ')}`);
+    require('./quiet').killMpv(); await wait(2500); asks.next = 0;
 
     // Santa, with Next Door after it in the list.
     await js(`tv.livePlay(${JSON.stringify(ids.slice(0, 2))}, '${ids[0]}'); 0`);

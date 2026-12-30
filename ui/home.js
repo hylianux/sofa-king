@@ -823,6 +823,41 @@ document.addEventListener('tvinput', () => {
   if (typeof renderMpvBindings === 'function' && mpvBindings) renderMpvBindings();
 });
 
+// Settings → Controller → Your controllers: a switch for each one seen so far.
+function renderPads(list) {
+  if (!Array.isArray(list)) return;
+  const box = $('pad-list');
+  const focused = box.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  $('pad-none').hidden = list.length > 0;
+  box.replaceChildren(...list.map((p) => {
+    const b = el('button', { class: `pill toggle pad-line${p.on ? ' on' : ''}${p.here ? '' : ' gone'}`, nav: true });
+    b.dataset.key = p.key;
+    const name = el('span', { textContent: p.name });
+    name.append(el('small', { textContent: [p.here ? 'Plugged in' : 'Not plugged in', p.using && p.on && 'you\'re using it', !p.on && 'switched off'].filter(Boolean).join(' · ') }));
+    const sw = el('span', { class: 'switch' });
+    sw.setAttribute('aria-hidden', 'true');
+    b.append(name, sw);
+    b.addEventListener('click', async () => {
+      if (p.on && p.using && !(await askSure({
+        eyebrow: 'Your controllers', title: `Switch off ${p.name}? It's the one you're using.`, yes: 'Switch it off', no: 'Keep it on',
+        fine: 'It stops working in SOFA King straight away. To get it back, hold its Start button for 5 seconds.',
+      }))) return;
+      renderPads(await tv.setPad(p.key, !p.on));
+    });
+    return b;
+  }));
+  if (focused) box.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+}
+tv.padList().then(renderPads);
+tv.onPadList(renderPads);
+tv.onPadPressed((key) => {
+  const b = $('pad-list').querySelector(`[data-key="${CSS.escape(key)}"]`);
+  if (!b) return;
+  b.classList.add('pressed');
+  clearTimeout(b.pressedTimer);
+  b.pressedTimer = setTimeout(() => b.classList.remove('pressed'), 700);
+});
+
 // Left and right loop round each line of the search keyboard (and of its suggestions).
 document.addEventListener('keydown', (e) => {
   if (screen !== 'search' || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
@@ -2532,6 +2567,13 @@ tv.onSettings((s) => {
 // Coming back to Settings (from a website, mpv, another app). Only coming back from TMDB's site
 // looks for a freshly copied key and moves to it; anything else leaves you where you were (it used
 // to jump to General's "Use copied key" every time, wherever you'd been).
+// A remote's Home button: Home, from any screen (a question or the typing screen waits for its answer).
+tv.onHomeTop(() => {
+  if (['ask', 'sure', 'setup', 'slots', 'choose', 'update'].includes(screen)) return;
+  trail.length = 0;
+  show('home');
+  setView('home');
+});
 tv.onHomeShown(() => {
   settings.overService = false; // nothing paused underneath any more
   tellTraktLost();
@@ -4344,7 +4386,7 @@ const SETTINGS_TABS = [
     { group: 'Pictures' }, { group: 'Music services' }, { group: 'Artist pages' },
   ] },
   { id: 'apps', name: 'Apps', items: [{ label: 'YouTube' }, { group: 'Where it opens' }, { group: 'Extras' }, { group: 'SponsorBlock' }] },
-  { id: 'controller', name: 'Controller', items: [{ group: 'Controller' }, { group: 'On-screen keyboard' }, { group: 'Buttons' }, { group: 'Buttons in mpv' }] },
+  { id: 'controller', name: 'Controller', items: [{ group: 'Controller' }, { group: 'Your controllers' }, { group: 'On-screen keyboard' }, { group: 'Buttons' }, { group: 'Buttons in mpv' }] },
   { id: 'advanced', name: 'Advanced', items: [
     { label: 'Steam\'s Game Mode' },
     { group: 'Staying awake' }, { group: 'Dimming fixes' }, { group: 'Sharper websites' },

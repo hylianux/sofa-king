@@ -217,11 +217,16 @@ if (location.protocol === 'file:') {
     onBindings: listen('bindings:changed'),
     inputKind: () => ipcRenderer.invoke('input:get'),
     onInputKind: listen('input:kind'),
+    padList: () => ipcRenderer.invoke('pads:list'),
+    setPad: (key, on) => ipcRenderer.invoke('pads:set', String(key), on === true),
+    onPadList: listen('pads:list'),
+    onPadPressed: listen('pads:pressed'),
     captureButton: () => captureButton(),
     setHints: (on) => ipcRenderer.invoke('ui:set-hints', Boolean(on)),
     setPauseOnMenu: (on) => ipcRenderer.invoke('ui:set-pause-on-menu', Boolean(on)),
     onSettings: listen('settings:changed'),
     onHomeShown: listen('home:shown'),
+    onHomeTop: listen('home:top'),
     onHomeAway: listen('home:away'),
     onRemoteText: listen('remote:text'),
     onRemoteKey: listen('remote:key'),
@@ -392,13 +397,14 @@ function padFamily(id) {
   const vendor = (/vendor:\s*([0-9a-f]{4})/i.exec(s) || [])[1] || (/^([0-9a-f]{4})-/i.exec(s) || [])[1] || '';
   if (vendor === '28de' || /steam|valve/i.test(s)) return 'steam';
   if (vendor === '054c' || /playstation|dualsense|dualshock|ps[345]\b/i.test(s)) return 'playstation';
-  if (vendor === '057e' || /nintendo|switch|joy-?con|pro controller/i.test(s)) return 'nintendo';
+  if (vendor === '057e' || /nintendo|switch(?! co\b)|joy-?con|pro controller/i.test(s)) return 'nintendo'; // ("SWITCH CO.,LTD." makes others)
   if (vendor === '045e' || /xbox|x-box|xinput/i.test(s)) return 'xbox';
   return 'generic';
 }
 let inputKind = null;
 let inputId = null;
 let lastPadAt = -1e9;
+let kindAt = -1e9; // when the controller the hints are for last did something
 // (The controller's name goes along too: it holds its USB ids, which say the exact model.)
 function noteInput(kind, id = null) {
   if (kind === inputKind && (kind === 'keyboard' || id === inputId)) return;
@@ -410,20 +416,49 @@ function noteInput(kind, id = null) {
 window.addEventListener('keydown', (e) => { if (e.isTrusted && performance.now() - lastPadAt > 600) noteInput('keyboard'); }, true);
 window.addEventListener('gamepaddisconnected', () => {
   const left = (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter(Boolean);
-  if (!left.length) noteInput('keyboard');
+  if (!left.length && !ourPads.pads.length) noteInput('keyboard');
 });
+
+// With several controllers in use at once, the hints stay with one until it's been let go a moment.
+function notePad(id) {
+  const now = performance.now();
+  lastPadAt = now;
+  if (id !== inputId && inputKind !== 'keyboard' && now - kindAt < 500) return;
+  kindAt = now;
+  noteInput(padFamily(id), id);
+}
+
+// The controllers, as the app reads them itself (pads.js). Chromium's own are only used for any it
+// didn't find: they'd be the same ones again, and Chromium leaves some out.
+let ourPads = { pads: [], ids: [], off: [] };
+let ourPadsNew = false; // (told of a change: that's newer than the answer asked for at the start)
+let taps = []; // pressed since this page last looked: a quick tap counts even when a page is slow to draw
+ipcRenderer.on('pads:state', (_e, state) => {
+  if (!state || !state.pads) return;
+  ourPadsNew = true; ourPads = state;
+  if (taps.length < 50) taps.push(...state.pads.filter((p) => p.down.length).map((p) => ({ id: p.id, down: p.down, sticks: [0, 0, 0, 0] })));
+});
+ipcRenderer.invoke('pads:get').then((state) => { if (state && state.pads && !ourPadsNew) ourPads = state; }, () => {});
+const isOurs = (id) => {
+  const s = String(id || '');
+  const v = /vendor:\s*([0-9a-f]{4})/i.exec(s); const p = /product:\s*([0-9a-f]{4})/i.exec(s);
+  const key = v && p ? `${v[1]}:${p[1]}`.toLowerCase() : '';
+  return Boolean(key && (ourPads.ids.includes(key) || (ourPads.off || []).includes(key))); // (or it's switched off in Settings)
+};
 
 function readPads() {
   const active = new Set();
   const raw = new Set(); // button numbers held down, for "press a button" in Settings
   let rx = 0;
   let ry = 0;
-  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  const theirs = navigator.getGamepads ? [...navigator.getGamepads()].filter((p) => p && !isOurs(p.id)) : [];
+  const pads = [...ourPads.pads, ...taps].map((p) => ({ id: p.id, down: p.down, axes: p.sticks })).concat(theirs);
+  taps = [];
   for (const pad of pads) {
-    if (!pad) continue;
-    const before = raw.size;
-    pad.buttons.forEach((b, i) => { if (b && (b.pressed || b.value > 0.5)) raw.add(i); });
-    if (raw.size > before || pad.axes.some((v) => Math.abs(v) > STICK)) { lastPadAt = performance.now(); noteInput(padFamily(pad.id), pad.id); }
+    const down = pad.down || [];
+    if (!pad.down) pad.buttons.forEach((b, i) => { if (b && (b.pressed || b.value > 0.5)) down.push(i); });
+    for (const i of down) raw.add(i);
+    if (down.length || pad.axes.some((v) => Math.abs(v) > STICK)) notePad(pad.id);
     for (const [index, action] of Object.entries(BUTTONS)) {
       if (raw.has(Number(index))) active.add(action);
     }

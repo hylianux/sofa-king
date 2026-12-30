@@ -39,9 +39,11 @@ const ask = (cmd) => new Promise((resolve) => {
   s.on('data', (d) => { buf += d; for (const l of buf.split('\n')) { try { const m = JSON.parse(l); if (m.request_id === 7) { s.end(); resolve(m.data); } } catch { /* partial */ } } });
   s.on('error', () => resolve(null)); setTimeout(() => { s.destroy(); resolve(null); }, 3000);
 });
-const A = 0; const B = 1; const L2 = 6; const R2 = 7; const START = 9; const UP = 12; const DOWN = 13; const LEFT = 14; const RIGHT = 15;
+const A = 0; const B = 1; const X = 2; const L2 = 6; const R2 = 7; const START = 9; const UP = 12; const DOWN = 13; const LEFT = 14; const RIGHT = 15;
 app.whenReady().then(async () => {
   await wait(4500);
+  for (let i = 0; i < 120 && !(BaseWindow.getAllWindows()[0] && BaseWindow.getAllWindows()[0].contentView.children[0]); i++) await wait(500); // (a busy computer takes a while)
+  await wait(2000);
   const wc = BaseWindow.getAllWindows()[0].contentView.children[0].webContents;
   const js = (c) => wc.executeJavaScript(c);
   const pad = async (b, phase = 'down', ms = 250) => { ipcMain.emit('pad-raw', { sender: wc }, b, phase); await wait(ms); };
@@ -108,6 +110,24 @@ app.whenReady().then(async () => {
   const sid1 = await ask(['get_property', 'sid']);
   say(`subtitles: ${sid0} → ${sid1}`, sid1 === 2 ? 'PASS' : 'FAIL');
 
+  // Subtitle timing: the top of the same list (now that a subtitle is on). ▶ later, ◀ sooner, B puts
+  // it back, A keeps it, X no change; the words stay where they are; it's still up after the menu
+  // would have gone; the keyboard's z too; and it's kept for this film (checked at the end).
+  const delay = async () => Math.round((await ask(['get_property', 'sub-delay'])) * 10) / 10;
+  const toTiming = async () => { await tap(A, 600); for (let i = 0; i < 6; i++) await tap(UP, 80); await tap(A, 500); };
+  await toTiming(); await tap(RIGHT); await tap(RIGHT); await tap(RIGHT, 400);
+  const d1 = await delay(); const spos = await ask(['get_property', 'sub-pos']); await shot('timing');
+  await wait(5500); await tap(RIGHT, 400); const d2 = await delay();
+  for (let i = 0; i < 10; i++) await pad(RIGHT, i ? 'repeat' : 'down', 40);
+  await wait(300); const d3 = await delay();
+  await tap(B, 500); const d4 = await delay();
+  say(`timing: ▶ x3 ${d1}, subtitles at ${spos}, still up later ${d2}, held ${d3}, B put back ${d4}`, d1 === 0.3 && spos === 100 && d2 === 0.4 && d3 > 2 && d4 === 0 ? 'PASS' : 'FAIL');
+  await tap(UP, 500); await toTiming(); await tap(RIGHT); await tap(RIGHT); await tap(X, 300); const d5 = await delay();
+  await tap(LEFT); await tap(LEFT, 300); await tap(A, 400); const d6 = await delay(); const n0 = await pos(); await tap(RIGHT, 600); const n1 = await pos();
+  await ask(['keypress', 'z']); await wait(400); const d7 = await delay(); await shot('timing-key');
+  await tap(UP, 500); await tap(A, 600); await shot('timing-list'); await tap(B, 300);
+  say(`timing: X ${d5}, ◀ x2 then A ${d6}, ▶ skips again ${n0}→${n1}, z ${d7}`, d5 === 0 && d6 === -0.2 && n1 - n0 >= 30 && d7 === -0.3 ? 'PASS' : 'FAIL');
+
   // QR codes (three further along): TMDB's page for this film.
   for (let i = 0; i < 3; i++) await tap(RIGHT, 120);
   await tap(A, 1500); await shot('qr');
@@ -142,6 +162,13 @@ app.whenReady().then(async () => {
   for (let i = 0; i < 30 && (await ask(['get_property', 'volume'])) == null; i++) await wait(500);
   const vNext = await ask(['get_property', 'volume']);
   say('next film starts at:', vNext, vNext === 50 ? 'PASS' : 'FAIL');
+  await wait(1500); const dKept = await delay(); const saved = JSON.parse(fs.readFileSync(path.join(UD, 'config.json'), 'utf8')).subDelays;
+  say(`the same film again: subtitles ${dKept}, saved ${JSON.stringify(saved)}`, dKept === -0.3 && saved.length === 1 ? 'PASS' : 'FAIL');
+  await ask(['quit']); await wait(1500);
+  await js("tv.jfPlay('srv-living-room', 'item-arrival', 'Movie', 'Another', false)");
+  for (let i = 0; i < 30 && (await ask(['get_property', 'time-pos'])) == null; i++) await wait(500);
+  await wait(1200); const other = await ask(['get_property', 'path']);
+  say(`another film: subtitles ${await delay()}`, other && !other.includes('item-other') && (await delay()) === 0 ? 'PASS' : 'FAIL');
   await ask(['quit']); await wait(1500);
   app.exit(0);
 });

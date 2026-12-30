@@ -16,12 +16,12 @@ The first time it starts, Widevine (what Netflix and the like need) downloads in
 
 ## Adding it to Steam (and the Steam Deck)
 
-**The easy way:** in SOFA King, Settings → Setup → Steam → **Add to Steam**. It adds itself to your Steam library with all its pictures (the tiles, the banner, the logo and the icon). Steam only takes new games while it's closed, so if Steam is open the app asks whether it can close it for a moment, and starts it again straight after. In Game Mode Steam can't close (it's the whole screen), so do it from Desktop Mode. Already added it by hand? The same button puts the pictures on it, and points it at the copy you pressed it in. Then do step 2 below (Steam Input) yourself.
+**The easy way:** in SOFA King, Settings → Setup → Steam → **Add to Steam**. It adds itself to your Steam library with all its pictures (the tiles, the banner, the logo and the icon). Steam only takes new games while it's closed, so if Steam is open the app asks whether it can close it for a moment, and starts it again straight after. In Game Mode Steam can't close (it's the whole screen), so do it from Desktop Mode. Already added it by hand? The same button puts the pictures on it, and points it at the copy you pressed it in. If a controller does nothing in it, see step 2 below (Steam Input).
 
 **By hand** (on the Steam Deck, in **Desktop Mode**: Steam's artwork options are only in its desktop window):
 
 1. In Steam: **Games → Add a Non-Steam Game to My Library → Browse**, pick the AppImage, then **Add Selected Programs**.
-2. Right-click it in your library → **Properties** → **Controller**: set it to **Disable Steam Input**. Otherwise Steam keeps the controller to itself and the app can't see it.
+2. Right-click it in your library → **Properties** → **Controller**: Steam Input can be on or off, and a Steam Controller needs it on. If a controller does nothing in the app, try the other setting here.
 
 **The screen dimming during a film.** While a film, show or live channel plays, the app tells the computer someone's watching, so the screen doesn't dim or the computer go to sleep (paused, it's allowed to again). Desktops listen for this, but Steam's Game Mode doesn't, so there the dimmer still comes on. Ways round it:
 
