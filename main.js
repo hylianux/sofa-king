@@ -6612,7 +6612,9 @@ const LIVE_FIXED_SOUND = ['5.1', '7.1'];
 function setupServiceSession() {
   const s = session.fromPartition(SERVICE_PARTITION);
   // Look like plain Chrome: some services turn away browsers that announce "Electron".
-  s.setUserAgent(s.getUserAgent().replace(/\s(Electron|sofa-king)\/\S+/g, ''));
+  // Its version as Chrome itself gives it, "Chrome/156.0.0.0": Paramount+'s sign-in page answers
+  // "403 Forbidden" to the full number.
+  s.setUserAgent(s.getUserAgent().replace(/\s(Electron|sofa-king)\/\S+/g, '').replace(/(Chrome\/\d+)[\d.]*/, '$1.0.0.0'));
   const allowed = new Set(['fullscreen', 'media', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock']);
   s.setPermissionRequestHandler((_wc, permission, callback) => callback(allowed.has(permission)));
 }
