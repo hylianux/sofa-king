@@ -25,7 +25,7 @@ const tvBrands = require('./tvbrands');
 const { createTvWake } = require('./tvwake');
 const { watchMedia } = require('./medialog');
 const { createJellyfin } = require('./jellyfin');
-const { createWatchmode } = require('./watchmode');
+const { createWatchmode, soldThrough } = require('./watchmode');
 const { createTrakt } = require('./trakt');
 const player = require('./player');
 const visuals = require('./visuals');
@@ -1896,9 +1896,13 @@ function mergeWatchmode(d, sources) {
     if (svc && (src.type === 'sub' || src.type === 'free')) {
       if (!d.serviceHow[svc.id]) d.serviceHow[svc.id] = src.type === 'sub' ? 'included' : 'free';
       if (!d.onServices.includes(svc.id)) d.onServices.push(svc.id);
-      if (src.url && !d.links[svc.id]) d.links[svc.id] = allow(src.url);
       d.rentOnly = d.rentOnly.filter((r) => r.serviceId !== svc.id);
-      d.elsewhere = d.elsewhere.filter((e) => !svcRe(svc).test(e.name));
+      d.elsewhere = d.elsewhere.filter((e) => e.via || !svcRe(svc).test(e.name));
+      // Sold through another service ("Paramount+ (Via Amazon Prime)"): its link opens Amazon, so
+      // it's never the Paramount+ button's. It's listed further down, for people who have it that way.
+      const via = soldThrough(src.name);
+      if (!via) { if (src.url && !d.links[svc.id]) d.links[svc.id] = allow(src.url); }
+      else if (src.url && !d.elsewhere.some((e) => e.name === src.name)) d.elsewhere.push({ name: src.name, how: src.type === 'sub' ? 'streaming' : 'free', url: allow(src.url), via });
       continue;
     }
     if (src.type === 'rent' || src.type === 'buy') {

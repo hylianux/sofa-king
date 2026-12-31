@@ -62,6 +62,8 @@ A small bar at the bottom lists these controls. It hides while a video plays; tu
 
 The listings often miss titles on Tubi, Pluto TV and other free services. A free Watchmode key fills those gaps, and some buttons then open the title itself instead of a search. **Settings → Setup → Search → More free services** walks you through getting one. The free plan is plenty for normal use; Settings shows how much you've used.
 
+A service's own button always opens that service. If you have it through another one, like Paramount+ through Prime Video, use its entry in the other places to watch ("Paramount+ (Via Amazon Prime)"): that opens Prime Video.
+
 ## Trakt (optional)
 
 Trakt keeps track of what you watch, wherever you watch it, and suggests what's next. **Settings → Setup → Trakt → Set up Trakt** guides you through it in three steps: an account, a "developer app" on your account (Trakt requires one, and asks you to connect a free GitHub account first), then signing in with a code.

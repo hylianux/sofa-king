@@ -2121,7 +2121,8 @@ function rentBuyText(x) {
 
 function renderElsewhere(d) {
   const open = (e) => {
-    const target = matches(services, e.name) || matches(stores, e.name);
+    // (Sold through another service, like "Paramount+ (Via Amazon Prime)": it opens there.)
+    const target = e.via ? services.find((s) => s.id === e.via) : matches(services, e.name) || matches(stores, e.name);
     return () => {
       remember(d, target ? target.name : e.name);
       if (e.url) tv.openLink(e.url, target ? target.id : null);

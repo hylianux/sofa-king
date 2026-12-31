@@ -10,6 +10,18 @@ const BASE = 'https://api.watchmode.com/v1';
 const DAY = 24 * 60 * 60 * 1000;
 const KEY_PATTERN = /^[A-Za-z0-9]{20,64}$/;
 
+// A service sold or shown through another one ("Paramount+ (Via Amazon Prime)", "Starz Apple TV
+// channel", "Hulu on Disney+"): whose site its links open, by our service id. null when it's the
+// service itself.
+function soldThrough(name) {
+  const n = String(name || '').trim();
+  if (/^the roku channel$/i.test(n)) return null;
+  const via = (n.match(/\(\s*via\s+(.+?)\s*\)$/i) || n.match(/\S\s+((?:amazon|apple tv\+?|roku(?: premium)?)\s+channel)$/i) || n.match(/\S\s+on\s+((?:disney|hulu|amazon|prime|apple|roku).*)$/i) || [])[1];
+  if (!via) return null;
+  const known = [[/amazon|prime/i, 'prime'], [/apple/i, 'appletv'], [/roku/i, 'roku'], [/disney/i, 'disney'], [/hulu/i, 'hulu']].find(([re]) => re.test(via));
+  return known ? known[1] : 'other';
+}
+
 function createWatchmode({ getKey, getRegion, cacheFile }) {
   let cache = {};
   try { cache = JSON.parse(fs.readFileSync(cacheFile, 'utf8')) || {}; } catch { cache = {}; }
@@ -95,4 +107,4 @@ function createWatchmode({ getKey, getRegion, cacheFile }) {
   return { validate, status, sources, KEY_PATTERN };
 }
 
-module.exports = { createWatchmode, KEY_PATTERN };
+module.exports = { createWatchmode, soldThrough, KEY_PATTERN };
