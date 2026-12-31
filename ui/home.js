@@ -5041,7 +5041,12 @@ function fitRows() {
   const n = B().rowsPerScreen || 0;
   const rows = $('rows');
   const style = $('fit-css');
-  if (!n || !rows.offsetParent) { style.textContent = ''; rows.style.height = ''; rows.style.flex = ''; return; }
+  if (!n) { style.textContent = ''; rows.style.height = ''; rows.style.flex = ''; return; }
+  // (Home redrawn while another screen shows: nothing can be measured, so the cards keep their
+  // sizes, and they're measured again as soon as Home is back.)
+  if (!rows.offsetParent) { fitWas = ''; return; }
+  // (The names of the rows above and below are put away on other screens: they need their room too.)
+  $('row-hint-up').hidden = false; $('row-hint-down').hidden = false;
   rows.style.height = ''; rows.style.flex = '';
   style.textContent = '';
   // (A row with a single title has only the wide one: it's measured as a poster, then widened again.)

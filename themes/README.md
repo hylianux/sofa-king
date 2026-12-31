@@ -266,7 +266,7 @@ And `var(--font-display)` / `var(--font-text)` for the fonts.
 | Behaviour | Default | What it does |
 |---|---|---|
 | `featured` | `false` | Fills the big panel (`#hero`) with the selected title: its picture, name, score, overview and where to watch it. Your CSS decides where the panel goes and how it looks. |
-| `widenSelected` | `false` | Turns the selected card into a wide picture (`.card.wide`) and moves it to the front of its row. |
+| `widenSelected` | `false` | Turns the selected card into a wide picture (`.card.wide`) and moves it to the front of its row. Give `.card.wide` the same picture height as the posters (its width: the poster's × 1.5 × 16 / 9). |
 | `rowKeys` | `"free"` | How to move between rows. `"free"` goes to whatever is nearest. `"up-down"` goes straight to the row above or below, landing where you last were in it. `"left-right"` is the same, sideways (for a layout where rows are side by side, like the PS3 cross bar). |
 | `oneRowAtATime` | `false` | Marks the current row `.active`. Your CSS hides the others, with `body.layout-x .row:not(.active) { display: none; }`. |
 | `sectionBar` | `false` | Fills `#xmb-bar` with every row's name, the current one with `.on`. Your CSS shows it. |

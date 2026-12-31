@@ -25,10 +25,14 @@ body.layout-netflix .row-cards .card,
 body.layout-netflix .row-end { width: 10rem; }
 
 /* The card at the front of every row is .wide (widenSelected with carousel), selected or not, and
-   shows the wide picture */
-body.layout-netflix .row-cards .card.wide { width: 19.2rem; }
+   shows the wide picture, exactly as tall as the posters beside it (16:9 as tall as a 10rem 2:3) */
+body.layout-netflix .row-cards .card.wide { width: calc(10rem * 1.5 * 16 / 9); }
 
 body.layout-netflix .row-cards .card.wide .poster { aspect-ratio: 16 / 9; }
+
+/* Selected, it gets its ring but doesn't grow: it's big already, and growing made it taller than
+   the posters and pushed the ring off the left edge and against the next card. */
+body.layout-netflix #rows .row-cards .card.wide:focus .poster { transform: none; }
 
 /* Names get two lines (always two lines' room, so every card is the same height). */
 body.layout-netflix .row-cards .card .name { font-size: 0.85rem; -webkit-line-clamp: 2; height: 2.5em; }
